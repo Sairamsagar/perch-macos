@@ -114,7 +114,7 @@ enum Bridge {
         let completed = ["AfterAgent","Stop"].contains(type)
         let msg:JSON = ["kind":completed ? "finish":"start","agent":name,"session":session,"folder":folder,
                         "text":String((completed ? event.str("last_assistant_message")+event.str("prompt_response") : event.str("prompt")).prefix(64000))]
-        if let answer = post(msg),type == "Stop",!answer.str("reply").isEmpty {
+        if let answer = post(msg,wait:4),type == "Stop",!answer.str("reply").isEmpty {
             print(pretty(["decision":"block","reason":answer.str("reply")]))
         }
     }
@@ -154,7 +154,14 @@ enum Bridge {
                     defer { close(fd); slots.signal() }
                     var uid:uid_t = 0, gid:gid_t = 0
                     guard getpeereid(fd,&uid,&gid) == 0,uid == getuid(),
-                          let bytes = receive(fd,seconds:3),let msg = json(bytes) else { return }
+                          let bytes = receive(fd,seconds:3),var msg = json(bytes) else { return }
+                    msg["point"] = nil
+                    // The agent waits for this answer, so the files are saved before it starts.
+                    if msg.str("kind") == "start",RestorePoints.enabled,msg.str("folder").hasPrefix("/"),let agent = Agent.resolve(msg.str("agent")) {
+                        msg["point"] = RestorePoints.queue.sync {
+                            RestorePoints.capture(msg.str("folder"),session:msg.str("session"),agent:agent.rawValue,prompt:msg.str("text"))
+                        }?.tree
+                    }
                     if msg.str("kind") != "ask" {
                         let result = DispatchQueue.main.sync { event(msg) }
                         writeMessage(fd,result);return

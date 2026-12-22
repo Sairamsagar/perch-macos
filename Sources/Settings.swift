@@ -59,6 +59,8 @@ struct SettingsView:View {
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                RestoreSetting(store:store)
+                WorkspaceSetting()
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
@@ -152,6 +154,51 @@ private struct HoverSetting:View {
             if store.peekEnabled && !text.isEmpty && !valid {
                 Text("Type a number of seconds from 0.1 to 3600.").font(.caption).foregroundStyle(amber)
             }
+        }
+    }
+}
+
+private struct RestoreSetting:View {
+    @Bindable var store:Store
+    @LocalState private var confirming = false
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack {
+                Text("Save a restore point before each turn")
+                Spacer()
+                if !confirming {Button("Delete all…"){confirming = true}.buttonStyle(Press())}
+                Toggle("Save a restore point before each turn",isOn:$store.restorePoints).labelsHidden()
+            }
+            Text("Copies changed and new files, except ignored ones, to Perch’s own folder on this Mac. Your Git history isn’t touched. Perch keeps the last 60 per project, for 14 days.")
+                .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            if confirming {
+                HStack {
+                    Text("Delete every restore point? This can’t be undone.").foregroundStyle(amber)
+                    Spacer()
+                    Button("Cancel"){confirming = false}.buttonStyle(Press())
+                    Button("Delete all"){confirming = false;DispatchQueue.global(qos:.utility).async {RestorePoints.deleteAll()}}.buttonStyle(Press())
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceSetting:View {
+    @LocalState private var text = Workspaces.home
+    @FocusState private var editing:Bool
+    private func path(_ value:String)->String {(value.trimmingCharacters(in:.whitespaces) as NSString).expandingTildeInPath}
+    var body:some View {
+        let valid = path(text).hasPrefix("/") && path(text).count > 1
+        VStack(alignment:.leading,spacing:4) {
+            HStack {
+                Text("Separate copies go in")
+                Spacer()
+                TextField("Folder",text:$text).textFieldStyle(.plain).focused($editing).multilineTextAlignment(.trailing).padding(.horizontal,8).frame(width:270,height:26).surface(8)
+                    .accessibilityLabel("Folder for separate copies")
+                    .onChange(of:text) { _, value in if path(value).hasPrefix("/") && path(value).count > 1 {Workspaces.home = path(value)} }
+                    .onChange(of:editing) { _, active in if !active {text = Workspaces.home} }
+            }
+            Text(valid ? "A project can list ignored files to copy, such as .env, in a .worktreeinclude file.":"Type a full folder path.").font(.caption).foregroundStyle(valid ? muted:amber)
         }
     }
 }

@@ -66,10 +66,19 @@ extension Panel {
                 Spacer()
                 Text(s.status.rawValue).foregroundStyle(mint).font(.caption)
                 Button("Changes") {store.openChanges(s)}.buttonStyle(Press()).help("Review what changed in this folder")
-                Button("Go to window") {store.jump(s)}.buttonStyle(Press()).disabled(store.jumping).help("Bring the app or terminal running this session forward")
+                Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
                 Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
                 Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
             }
+            if let copy = store.workspace(for:s.folder) {
+                HStack(spacing:8) {
+                    Image(systemName:"arrow.triangle.branch").foregroundStyle(muted)
+                    Text(verbatim:"Separate copy of "+URL(fileURLWithPath:copy.project).lastPathComponent+", on "+copy.branch).font(.caption).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:4)
+                    Button("Merge or remove…") {store.openChanges(s);store.changesTab = .copy}.buttonStyle(Press())
+                }
+            }
+            if let run = store.checkRuns[s.id] {CheckBanner(store:store,session:s,run:run)}
             if store.stoppedAtLimit(s) {
                 HStack(spacing:8) {
                     Text(store.opens(s).map { "Stopped at a plan limit. It resets "+PlanReader.moment($0)+"." } ?? "Stopped at a plan limit that has reset.")
@@ -86,7 +95,7 @@ extension Panel {
         } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
     }
     func input(disabled:Bool)->some View {
-        let locked = disabled || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
             TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
             HStack {

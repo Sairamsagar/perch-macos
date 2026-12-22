@@ -62,6 +62,11 @@ struct NextSteps {
                 steps.append(NextStep(kind:.stopped,target:.resume(session.id),agent:session.agent,title:"Continue \(session.project)",
                     detail:opens.map { "Stopped at a plan limit · resets "+PlanReader.moment($0,now:now) } ?? "Stopped at a plan limit that has reset",
                     action:opens == nil ? "Continue now":"Continue at reset",time:session.time))
+            } else if store.checkRuns[session.id]?.state == .running {
+                continue
+            } else if session.phase == .finished,let run = store.checkRuns[session.id],run.state == .failed {
+                steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
+                    title:"Look at a failed check in \(session.project)",detail:Self.line(run.command,session.summary),action:"Open",time:session.time))
             } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))

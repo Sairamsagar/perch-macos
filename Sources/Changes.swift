@@ -155,15 +155,9 @@ enum GitReader {
     }
 
     private static func git(_ binary: String,_ folder: String,_ arguments: [String]) -> Command.Output? {
-        // A repository's own settings must not start programs or wait for input.
-        Command.run(binary,["-C",folder,"-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null","-c","core.quotePath=false"]+arguments,
-                    environment:["GIT_OPTIONAL_LOCKS":"0","GIT_TERMINAL_PROMPT":"0","GIT_NO_LAZY_FETCH":"1","GIT_PAGER":"cat","LC_ALL":"C"],
-                    seconds:20,limit:maximumOutput)
+        Git.read(folder,arguments,seconds:20,limit:maximumOutput)
     }
-    private static func text(_ output: Command.Output?) -> String? {
-        guard let output,output.status == 0 else {return nil}
-        return String(decoding:output.output,as:UTF8.self).trimmingCharacters(in:.newlines)
-    }
+    private static func text(_ output: Command.Output?) -> String? { Git.text(output) }
 
     static func read(_ folder: String,since: Date? = nil) -> Result<ChangeSet,ChangeFailure> {
         guard let binary else {return .failure(ChangeFailure(message:"Install Git to see changes."))}
@@ -224,21 +218,15 @@ extension Store {
     func openChanges(_ session: Session) {
         selected = session.id
         notice = ""
+        changesTab = .uncommitted
         screen = .changes
     }
 
     /// Sends the comments as one message, or queues it behind the current turn.
     func sendComments(_ session: Session) {
         guard let comments = changeComments[session.id],!comments.isEmpty else {return}
-        let text = ChangeComment.message(comments)
         changeComments[session.id] = nil
-        if session.phase == .working {
-            local.queue.append(Turn(session:session,text:text))
-            local.save()
-            scheduleQueueCheck()
-            screen = .detail
-            notice = "Queued"
-        } else {launch(session.agent,session.folder,text,nil,session,foreground:true)}
+        deliver(ChangeComment.message(comments),to:session)
     }
 }
 
@@ -282,6 +270,8 @@ private struct DiffRow: View {
     }
 }
 
+enum ChangesTab { case uncommitted, session, undo, check, pull, copy }
+
 struct ChangesView: View {
     let store: Store
     let session: Session
@@ -289,7 +279,6 @@ struct ChangesView: View {
     @LocalState private var changes = ChangeSet()
     @LocalState private var error = ""
     @LocalState private var loading = true
-    @LocalState private var wholeSession = false
     @LocalState private var revision = 0
     @LocalState private var opened = Set<String>()
     @LocalState private var spot: Spot?
@@ -297,17 +286,34 @@ struct ChangesView: View {
     @FocusState private var writing: Bool
     private static let shownLines = 500
 
+    private var wholeSession: Bool { store.changesTab == .session }
     private struct Load: Equatable { let session: String;let whole: Bool;let revision: Int;let time: Date }
 
     var body: some View {
         let comments = store.changeComments[session.id] ?? []
         VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:6) {
-                choice("Not committed",whole:false)
-                choice("Since this session started",whole:true)
-                Spacer(minLength:2)
-                Glyph("arrow.clockwise","Read the changes again") {revision += 1}
+            HStack(spacing:5) {
+                choice("Files",.uncommitted)
+                choice("Session",.session)
+                choice("Undo",.undo)
+                choice("Tests",.check)
+                choice("Pull request",.pull)
+                if store.workspace(for:session.folder) != nil {choice("Merge",.copy)}
+                Spacer(minLength:0)
+                if [.uncommitted,.session].contains(store.changesTab) {Glyph("arrow.clockwise","Read the changes again") {revision += 1}}
             }
+            switch store.changesTab {
+            case .uncommitted,.session: files(comments)
+            case .undo: RestoreView(store:store,session:session)
+            case .check: ChecksView(store:store,session:session)
+            case .pull: PullRequestView(store:store,session:session)
+            case .copy: if let copy = store.workspace(for:session.folder) {WorkspaceView(store:store,session:session,workspace:copy)}
+            }
+        }
+    }
+
+    private func files(_ comments: [ChangeComment]) -> some View {
+        VStack(alignment:.leading,spacing:10) {
             if !error.isEmpty {
                 Text(error).foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if changes.files.isEmpty {
@@ -343,11 +349,11 @@ struct ChangesView: View {
         return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
     }
 
-    private func choice(_ title: String,whole: Bool) -> some View {
-        let selected = wholeSession == whole
-        return Button {wholeSession = whole} label:{
-            Text(title).font(.system(size:11.5,weight:selected ? .semibold:.medium)).foregroundStyle(selected ? mint:Color.white)
-                .padding(.horizontal,10).frame(height:26)
+    private func choice(_ title: String,_ tab: ChangesTab) -> some View {
+        let selected = store.changesTab == tab
+        return Button {store.changesTab = tab} label:{
+            Text(title).font(.system(size:11.5,weight:selected ? .semibold:.medium)).foregroundStyle(selected ? mint:Color.white).lineLimit(1).fixedSize()
+                .padding(.horizontal,9).frame(height:26)
                 .background(selected ? mint.opacity(0.15):Color.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
     }

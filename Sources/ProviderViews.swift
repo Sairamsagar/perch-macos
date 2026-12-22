@@ -194,6 +194,17 @@ extension Panel {
             Button { if let url = store.pick(true) { store.folder = url.path } } label:{
                 HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
             }.buttonStyle(.plain)
+            HStack(spacing:8) {
+                VStack(alignment:.leading,spacing:2) {
+                    Text("Work in a separate copy").fontWeight(.medium)
+                    Text(store.separate ? "Starts from your last commit, on its own branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
+                }
+                Spacer(minLength:4)
+                if store.separate {
+                    TextField("Name (optional)",text:$store.workspaceName).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal,9).frame(width:150,height:28).surface(8)
+                }
+                Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
             if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {

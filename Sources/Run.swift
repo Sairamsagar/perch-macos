@@ -35,6 +35,8 @@ final class Run {
     var resolved: (UUID)->Void = { _ in }
     var done: ()->Void = {}
     var send: (JSON)->Void = { _ in }
+    /// The files before this turn, to undo it or see whether it changed any.
+    var point: RestorePoint?
     private var pending = [String:UUID]()
     private let prompt: String
     private let image: URL?
@@ -63,6 +65,7 @@ final class Run {
         done()
     }
     func start() {
+        guard !ended else { return }
         guard let binary = session.agent.binary else { finish(.failed,"Install the \(session.agent.rawValue) CLI first."); return }
         let p = Process(), input = Pipe(), output = Pipe(), err = Pipe()
         p.executableURL = URL(fileURLWithPath:binary)

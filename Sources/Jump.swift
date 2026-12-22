@@ -219,14 +219,25 @@ enum Command {
         let status: Int32
         let truncated: Bool
     }
-    static func run(_ path: String,_ arguments: [String],environment: [String:String] = [:],seconds: Double,limit: Int) -> Output? {
+    /// `input` is what the program reads. `errors` adds what it writes to its error output.
+    static func run(_ path: String,_ arguments: [String],environment: [String:String] = [:],input: Data? = nil,errors: Bool = false,
+                    folder: String? = nil,seconds: Double,limit: Int) -> Output? {
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath:path)
         process.arguments = arguments
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
+        process.standardError = errors ? pipe:FileHandle.nullDevice
+        if let folder {process.currentDirectoryURL = URL(fileURLWithPath:folder)}
+        if let input {
+            // A file rather than a pipe, so a program that answers while it reads can't stall.
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("perch-"+UUID().uuidString)
+            guard FileManager.default.createFile(atPath:url.path,contents:input,attributes:[.posixPermissions:0o600]),
+                  let file = try? FileHandle(forReadingFrom:url) else {return nil}
+            try? FileManager.default.removeItem(at:url)
+            process.standardInput = file
+        }
         do {try process.run()} catch {return nil}
         let deadline = Date(timeIntervalSinceNow:seconds), fd = pipe.fileHandleForReading.fileDescriptor
         var data = Data(), buffer = [UInt8](repeating:0,count:65536), truncated = false, finished = false
