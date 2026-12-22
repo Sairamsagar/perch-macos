@@ -16,7 +16,8 @@ struct PeekLayout {
         let mid = compact.frame.midX
         let width = min(s.width-12,2*(mid-floor(mid-ideal/2)))
         let height = crown+78
-        frame = CGRect(x:mid-width/2,y:compact.frame.maxY-height,width:width,height:height)
+        frame = compact.anchor == nil ? CGRect(x:mid-width/2,y:compact.frame.maxY-height,width:width,height:height) :
+            NotchLayout.surround(compact.frame,size:CGSize(width:width,height:height),in:s)
     }
 }
 

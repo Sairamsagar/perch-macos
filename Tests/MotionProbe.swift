@@ -234,11 +234,81 @@ final class MotionProbe:NSObject {
             print("Display",widget.placement.id,"screen",widget.placement.compact.screen,"strip",widget.window.frame)
         }
 
-        func click(_ widget: DisplayWidget) {
-            guard let event = NSEvent.mouseEvent(with:.leftMouseDown,location:CGPoint(x:12,y:12),
+        func mouse(_ kind: NSEvent.EventType, _ widget: DisplayWidget) {
+            guard let event = NSEvent.mouseEvent(with:kind,location:CGPoint(x:12,y:12),
                 modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:widget.window.windowNumber,
                 context:nil,eventNumber:1,clickCount:1,pressure:1) else {exit(1)}
             NSApp.sendEvent(event)
+        }
+        func click(_ widget: DisplayWidget) {
+            let frame = widget.window.frame
+            app.pointer = {CGPoint(x:frame.minX+12,y:frame.minY+12)}
+            mouse(.leftMouseDown,widget)
+            mouse(.leftMouseUp,widget)
+        }
+
+        // Press, move and release each strip through the app's event path, then
+        // open the tray from the new spot. Settings stay in the test app's domain.
+        func dragStrips() {
+            app.store.displaysChanged = {[weak app] in app?.display()}
+            app.store.displayPreferences = DisplayPreferences()
+            app.display()
+            for id in app.widgets.map(\.placement.id) {
+                func current() -> DisplayWidget {app.widgets.first { $0.placement.id == id }!}
+                let widget = current(), start = widget.window.frame, layout = widget.placement.compact
+                if layout.attached {
+                    print("PASS strip beside the camera stays fixed on display",id)
+                    continue
+                }
+                var hand = CGPoint(x:start.midX,y:start.midY)
+                app.pointer = {hand}
+                mouse(.leftMouseDown,widget)
+                hand.x += 2
+                mouse(.leftMouseDragged,widget)
+                guard widget.window.frame == start else {print("FAIL strip moved on a tiny jitter");exit(1)}
+                hand = CGPoint(x:layout.screen.minX+layout.screen.width*0.3,y:layout.screen.minY+layout.screen.height*0.25)
+                mouse(.leftMouseDragged,widget)
+                mouse(.leftMouseUp,widget)
+                let dropped = current().window.frame
+                guard app.activeWidget == nil,abs(dropped.midX-hand.x) <= 3,abs(dropped.midY-hand.y) <= 1,
+                      app.store.displayPreferences[current().placement.key].anchor != nil else {
+                    print("FAIL drag",dropped,"pointer",hand);exit(1)
+                }
+                app.toggle(at:hand)
+                let tray = current().window.frame
+                guard tray == current().placement.expanded.frame,layout.screen.contains(tray),tray.contains(dropped) else {
+                    print("FAIL tray at dropped strip",tray,dropped);exit(1)
+                }
+                app.collapse()
+                app.motionSettle()
+                // Far outside the display, then back beside the original spot.
+                hand = CGPoint(x:dropped.midX,y:dropped.midY)
+                mouse(.leftMouseDown,current())
+                hand = CGPoint(x:layout.screen.maxX+4000,y:layout.screen.minY-4000)
+                mouse(.leftMouseDragged,current())
+                guard layout.screen.contains(current().window.frame) else {print("FAIL strip left its display");exit(1)}
+                hand = CGPoint(x:start.midX+6,y:start.midY-5)
+                mouse(.leftMouseDragged,current())
+                mouse(.leftMouseUp,current())
+                guard current().window.frame == start,app.store.displayPreferences[current().placement.key].anchor == nil else {
+                    print("FAIL strip did not catch on its original spot",current().window.frame,start);exit(1)
+                }
+                print("PASS drag, drop, open in place, edge clamp and reset on display",id)
+            }
+            app.store.sessions = []
+            var quiet = app.store.displayPreferences
+            for display in app.store.displays {quiet[display.key].visibility = .active}
+            app.store.displayPreferences = quiet
+            app.updatePresence()
+            guard app.widgets.allSatisfy({ !$0.window.isVisible }) else {print("FAIL idle strips still visible");exit(1)}
+            app.store.sessions = [Session(agent:.codex,phase:.working)]
+            app.updatePresence()
+            guard app.widgets.allSatisfy(\.window.isVisible) else {print("FAIL busy strips hidden");exit(1)}
+            for display in app.store.displays {quiet[display.key].visibility = .hidden}
+            app.store.displayPreferences = quiet
+            guard app.widgets.count == 1 else {print("FAIL hiding every display must leave one strip");exit(1)}
+            app.store.displayPreferences = DisplayPreferences()
+            print("PASS idle strips hide, return with activity, and one always remains reachable")
         }
 
         func advance(_ index: Int) {
@@ -259,6 +329,7 @@ final class MotionProbe:NSObject {
                 app.collapse()
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
                     verify()
+                    dragStrips()
                     print("PASS",widgets.count,"real display windows, per-window clicks, pointer routing and one shared tray")
                     exit(0)
                 }

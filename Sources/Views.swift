@@ -12,8 +12,7 @@ struct QueueView:View {
                     Spacer()
                     if t.held {
                         Button("Review"){
-                            store.selected = t.session.id;store.screen = .detail;store.draft = t.text;store.attachment = t.image
-                            store.local.queue.removeAll{$0.id == t.id};store.local.save()
+                            store.review(t)
                         }.buttonStyle(Press())
                     }
                     Glyph("xmark","Cancel"){store.local.queue.removeAll{$0.id == t.id};store.local.save();store.scheduleQueueCheck()}

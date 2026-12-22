@@ -122,11 +122,11 @@ final class Run {
     }
     func begin() {
         if session.agent.acp != nil {
-            send(["jsonrpc":"2.0","id":1,"method":"initialize","params":["protocolVersion":1,"clientCapabilities":JSON(),"clientInfo":["name":"perch","version":"1.4.5"]] as JSON])
+            send(["jsonrpc":"2.0","id":1,"method":"initialize","params":["protocolVersion":1,"clientCapabilities":JSON(),"clientInfo":["name":"perch","version":appVersion]] as JSON])
             return
         }
         if session.agent == .codex {
-            send(["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":"1.4.5"],"capabilities":["experimentalApi":true]] as JSON])
+            send(["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion],"capabilities":["experimentalApi":true]] as JSON])
         } else {
             var content: [JSON] = [["type":"text","text":prompt]]
             if let url = image {

@@ -343,3 +343,94 @@ let runningSummary = PeekSummary(store:sample)
 check(!runningSummary.title.contains("Private") && !runningSummary.detail.contains("Sensitive") && runningSummary.agent == .copilot,"peek hides project and prompt text")
 sample.requests = [Request(agent:.droid,folder:"/Confidential",name:"Review",details:"Private",decide:{_,_ in})]
 check(PeekSummary(store:sample).attention && PeekSummary(store:sample).agent == .droid,"pending review takes priority")
+
+// Eight displays of different shapes, each with a strip in every preset and
+// a dragged spot. One rule has to hold for any number of monitors.
+let wall = [(0,0,1920,1080),(1920,0,2560,1440),(-2560,-300,2560,1440),(4480,0,1080,1920),
+            (0,1080,3440,1440),(0,-1080,1280,720),(-3840,1140,3840,2160),(5560,200,1024,768)]
+let spots = StripAnchor.presets.map(\.anchor)+[StripAnchor(x:0.31,y:0.62)]
+for (index,(x,y,w,h)) in wall.enumerated() {
+    let origin = CGPoint(x:x,y:y)
+    var fits = true, grows = true, returns = true
+    for spot in spots {
+        let strip = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:false,origin:origin,anchor:spot)
+        let tray = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:true,origin:origin,anchor:spot)
+        let peek = PeekLayout(strip).frame
+        fits = fits && [strip.frame,peek,tray.frame].allSatisfy { strip.screen.contains($0) && $0.origin.x == $0.origin.x.rounded() && $0.origin.y == $0.origin.y.rounded() }
+        grows = grows && peek.contains(strip.frame) && tray.frame.contains(peek) && strip.frame.size == strip.home.size
+        guard let spot else {fits = fits && strip.frame == strip.home;continue}
+        let saved = NotchLayout.anchor(for:strip.frame,in:strip.screen)
+        returns = returns && NotchLayout.place(strip.frame.size,at:saved,in:strip.screen) == strip.frame && abs(saved.x-spot.x) < 0.01
+    }
+    check(fits,"display \(index+1) of 8 keeps every strip, preview and tray on screen")
+    check(grows,"display \(index+1) of 8 opens the tray around its strip")
+    check(returns,"display \(index+1) of 8 restores a dropped position")
+}
+let corner = StripAnchor(x:1,y:1)
+for (w,h) in [(2560,1440),(1280,720)] {
+    let moved = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:false,anchor:corner).frame
+    check(moved.maxX == CGFloat(w)-NotchLayout.edge && moved.minY == NotchLayout.edge,"corner strip stays in the corner at \(w) points")
+}
+check(NotchLayout.fixture(1512,982,185,32,expanded:false,anchor:corner) == .fixture(1512,982,185,32,expanded:false),"camera display ignores a saved position")
+check(StripAnchor(x:.nan,y:7) == StripAnchor(x:0.5,y:1),"unsafe saved position is clamped")
+
+let suite = "perch.tests."+UUID().uuidString
+let defaults = UserDefaults(suiteName:suite)!
+var wanted = DisplayPreferences()
+wanted["left"].anchor = corner
+wanted["right"].visibility = .active
+wanted.save(defaults)
+check(DisplayPreferences.read(defaults) == wanted && DisplayPreferences.read(defaults)["left"].anchor == corner,"each display remembers its own settings")
+check(wanted["never seen"] == DisplayPreference(),"a new monitor starts with the default strip")
+wanted["left"].anchor = nil
+check(wanted.displays.count == 1,"a reset display is no longer stored")
+defaults.set(Data("broken".utf8),forKey:DisplayPreferences.storageKey)
+check(DisplayPreferences.read(defaults) == DisplayPreferences(),"unreadable display settings fall back to defaults")
+defaults.removePersistentDomain(forName:suite)
+check(ConnectedDisplay.unique(["a","b","a","a"]) == ["a","b","a#2","a#3"],"identical monitors keep separate positions")
+
+// The dashboard orders work by what it blocks, and never by provider.
+let desk = Store()
+desk.local = LocalStateFile()
+let clock = Date()
+func sample(_ id:String,_ phase:Phase,_ age:TimeInterval,parent:String = "")->Session {
+    Session(parent:parent,id:id,agent:.claude,folder:"/Projects/"+id,title:"Task "+id,phase:phase,time:clock.addingTimeInterval(-age))
+}
+desk.sessions = [sample("older",.finished,900),sample("newer",.finished,60),sample("live",.working,5),
+                 sample("child",.finished,30,parent:"live"),sample("broken",.failed,300),sample("stale",.finished,13*3600)]
+desk.local.queue = [Turn(session:sample("older",.finished,900),text:"follow up",held:true)]
+var askFirst = Request(agent:.codex,folder:"/Projects/Orchard",name:"Run a command",details:"",decide:{_,_ in})
+askFirst.sessionID = "live"
+desk.requests = [askFirst,Request(agent:.gemini,folder:"/Projects/Tide",name:"Edit a file",details:"",decide:{_,_ in})]
+var plan = NextSteps(store:desk,now:clock)
+check(plan.steps.filter { $0.kind != .setup }.map(\.kind) == [.review,.review,.failed,.paused,.reply],"next steps put blocked agents first")
+check(plan.steps.last { $0.kind == .reply }?.target == .session("newer"),"a paused message replaces its session’s reply")
+check(!plan.steps.contains { $0.target == .session("child") } && !plan.steps.contains { $0.target == .session("stale") },"subagents and old sessions stay out of Next")
+check(plan.working.isEmpty && plan.waiting.count == 4,"a session waiting on a review is not listed as working")
+desk.open(plan.steps[1])
+check(desk.screen == .approval && desk.requests.first?.agent == .gemini && desk.requests.count == 2,"open the chosen review")
+desk.requests = []
+plan = NextSteps(store:desk,now:clock)
+check(plan.working.map(\.id) == ["live"],"working list follows the answer")
+desk.clear(plan.steps)
+plan = NextSteps(store:desk,now:clock)
+check(!plan.steps.contains(where:\.clearable) && LocalStateFile.read().reviewed?.count == 2,"cleared replies stay cleared after a relaunch")
+desk.sessions[1].time = clock.addingTimeInterval(5)
+check(NextSteps(store:desk,now:clock.addingTimeInterval(6)).steps.contains { $0.target == .session("newer") },"a new reply makes a session unread")
+var capped = Session(agent:.codex)
+capped.setLimits(["primary":["used_percent":91.0,"window_minutes":300,"resets_at":Int(clock.timeIntervalSince1970)+600]])
+desk.sessions.append(capped)
+check(NextSteps(store:desk,now:clock).steps.contains { $0.kind == .limit } && NextSteps(store:desk,now:clock).tightest?.limit.used == 91,"warn before a plan window runs out")
+check(!NextSteps(store:desk,now:clock.addingTimeInterval(700)).steps.contains { $0.kind == .limit },"drop the warning after the reset")
+let before = desk.local.cards.count
+desk.finished(sample("child",.finished,0,parent:"live"))
+check(desk.local.cards.count == before,"a finished subagent does not interrupt")
+desk.review(Turn(session:sample("gone",.stopped,10),text:"keep this text",held:true))
+check(desk.screen == .composer && desk.draft == "keep this text" && desk.folder == "/Projects/gone","paused message survives a missing session")
+desk.requests = [askFirst]
+check(desk.hasActivity,"a request brings back strips that hide while idle")
+
+// Read a file from before 2.0. A failed decode would erase the user’s inbox.
+let legacy = Data(#"{"cards":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Old","message":"m","time":0,"session":"","paths":[]}],"queue":[],"rules":[],"chats":[],"messages":{},"keepImages":true}"#.utf8)
+try legacy.write(to:LocalStateFile.file)
+check(LocalStateFile.read().cards.count == 1 && LocalStateFile.read().keepImages && LocalStateFile.read().reviewed == nil,"1.4 inbox opens in 2.0")

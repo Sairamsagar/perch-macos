@@ -22,7 +22,7 @@
 <main>
 <header class="hero wrap">
   <div class="intro">
-    <p class="eyebrow"><span class="light"></span>Perch 1.4.5 for macOS</p>
+    <p class="eyebrow"><span class="light"></span>Perch 2.0 for macOS</p>
     <h1>Your agents,<br> <span>one notch.</span></h1>
     <p class="lead">Start a chat, approve a command, or check a running session from the top of your Mac. Perch works with 13 coding agents.</p>
     <div class="actions"><a class="action solid" href="Perch.zip" download>Download for Mac</a>
@@ -45,11 +45,11 @@
           <path fill="url(#wave)" d="M780 317C503 485 622 381 0 588V629H780Z"/>
         </svg>
         <div class="menubar"><span>Finder</span><span>9:41</span></div>
-        <img id="shot" alt="Perch with all 13 provider choices in a 14-inch MacBook Pro layout" src="preview/14-Providers.png">
+        <img id="shot" alt="Perch’s Next page with a paused message to review, a finished reply and a working session" src="preview/14-Next.png">
       </div>
     </div>
     <div class="switches" aria-label="Sample panel previews">
-      <div class="views"><button aria-pressed="true">Providers</button><button>Sessions</button><button>Usage</button><button>Chat</button><button>Compact</button><button>Peek</button></div>
+      <div class="views"><button aria-pressed="true">Next</button><button>Providers</button><button>Sessions</button><button>Usage</button><button>Chat</button><button>Compact</button><button>Peek</button></div>
       <div class="sizes"><button aria-label="14-inch MacBook Pro" aria-pressed="true">14″</button><button aria-label="16-inch MacBook Pro">16″</button></div>
     </div>
   </div>
@@ -74,6 +74,7 @@
   <p>Search for a project, read the latest response, or queue a follow-up while a session is running.</p>
   <div class="chooser" id="companions" aria-label="Companion colors"></div><p class="fine">Prefer a companion? Pick from 13 in Settings.</p></div>
   <div class="list">
+    <article><h3>See your next step</h3><p>Next puts blocked agents first, then failed runs, paused messages and finished replies, with one button for the first thing to do.</p></article>
     <article><h3>Track usage</h3><p>See local sessions and reported tokens for every provider. Codex and Claude Code also support plan windows and scheduled follow-ups.</p></article>
     <article><h3>Review changes</h3><p>Drag a divider between two screenshots or highlight changed pixels. Capture the iOS Simulator when Xcode is installed.</p></article>
     <article><h3>Manage local servers</h3><p>Start, restart, and stop project scripts. Read their logs or open a localhost address in the browser.</p></article>
@@ -83,7 +84,7 @@
   <h2>Good to know.</h2>
   <div>
     <details><summary>How do I get started?</summary><p>Open Perch on your Mac. Press Control Option Space, choose a provider, and select New chat. You’ll need that provider’s CLI installed and signed in. The download includes the widget. Each CLI is installed separately.</p></details>
-    <details><summary>Does it fit my display?</summary><p>Perch measures the camera housing and menu bar, including on scaled displays. On screens without a notch, it switches to a floating compact panel.</p></details>
+    <details><summary>Does it fit my display?</summary><p>Perch measures the camera housing and menu bar, including on scaled displays. On screens without a notch, it switches to a small floating strip. Drag it anywhere on that screen. Each display remembers its own spot, however many you connect.</p></details>
     <details><summary>Can I connect an existing terminal session?</summary><p>Perch reads compatible local history. For supported hooks, open Settings, review the exact file and confirm the connection, then restart the CLI. Other providers connect directly when you start a chat in Perch.</p></details>
     <details><summary>What stays on my Mac?</summary><p>Perch stores local sessions, project rules, queued messages, and Inbox items on your Mac. Each CLI sends your prompts and attachments according to that provider’s account and privacy settings.</p></details>
     <details><summary>Is this build signed?</summary><p>This is a locally signed, ad hoc Apple silicon build. It hasn’t been notarized by Apple. The project includes Swift source and a build script.</p></details>

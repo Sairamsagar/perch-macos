@@ -54,7 +54,7 @@ print('PASS 13 matching vector marks in app and site, plus 15 4096px exports')
 for screen,expected in [('14',(1208,992)),('16',(1324,1096))]:
     for preview in ('Peek','Review'):
         assert size(site/'preview'/(screen+'-'+preview+'.png'))==((820,220) if screen=='14' else (872,220))
-    for view in ['Providers' ,'Usage','Sessions','Chat','Compact']:
+    for view in ['Next','Providers' ,'Usage','Sessions','Chat','Compact']:
         path=site/'preview'/(screen+'-'+view+'.png')
         assert size(path)==((568,64) if view=='Compact' else expected),(path,size(path))
-print('PASS 14 Retina previews at 14-inch and 16-inch sizes')
+print('PASS 16 Retina previews at 14-inch and 16-inch sizes')

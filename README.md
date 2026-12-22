@@ -1,17 +1,22 @@
-# Perch 1.4.5 for Mac
+# Perch 2.0 for Mac
 
 Perch is an independent SwiftUI app inspired by [Mote](https://trymote.app/). It targets Apple silicon and macOS 14 or later. Connect your own provider CLIs to see sessions, review requests, browse your inbox and start follow-ups.
+
+![Perch’s Next page, with sample sessions](Site/preview/14-Next.png)
 
 **Build and install.** On an Apple silicon Mac with current Xcode command-line tools, run `./build.sh`. Unzip `Site/Perch.zip` and move Perch.app into Applications. The generated app is ad hoc signed for local use. A public installer needs Developer ID signing and notarization. Launch Perch or press **Control Option Space** once it is running. Perch launches compact. Click either side of the camera to open the full tray immediately, even during the hover delay. Escape and the × button collapse it. Pin keeps it open. Settings contains Quit Perch and the optional animated companions. Turning on companions restores the previously selected character.
 
 **Peek on hover** is enabled by default. Rest the pointer over the collapsed strip for 2.5 seconds. A small preview shows active work, pending reviews or provider availability. Move into it to keep it open. Move away for 210 ms to retract it, or click to open the full panel. Hover leaves keyboard focus in your editor. After you press Escape, move out and back to peek again. Disable Peek on hover in Settings to use clicks alone. Reduce Motion in macOS skips the animations and keeps the same wait.
 
-**Multiple displays.** A compact Perch appears on each extended display. On displays without a notch it sits below the menu bar. Click a strip or move the pointer to that display and press **Control Option Space** to open the tray there. All displays share Sessions, Inbox and your draft. Mirrored screens share the source widget.
+**Multiple displays.** A compact Perch strip appears on each extended display, for any number of displays. On a MacBook display it stays beside the camera. On a display without a notch it starts below the menu bar, and you can drag it anywhere on that screen. The tray opens from wherever you leave it. Drop the strip near its original spot to reset it. **Settings → Displays** also sets a position from a menu, shows a strip only while agents are busy, or hides it. Perch remembers each display separately, so unplugging a monitor or changing its resolution keeps your layout.
+
+Click a strip or move the pointer to that display and press **Control Option Space** to open the tray there. All displays share Sessions, Inbox and your draft. Mirrored screens share the source widget.
 
 See the [design sources, architecture and motion measurements](Design/README.md) or open the [offline preview](Site/index.html) to compare 14-inch and 16-inch layouts.
 
 ## Getting started
 
+- **Next** opens first and answers one question: what should I do now? A request that blocks an agent comes first, then failed runs, paused messages, finished replies from the last 12 hours, and plan windows above 85%. Opening a session marks its reply as read. Use the check mark or **Clear replies** to dismiss them, and a newer reply brings a session back.
 - **Providers** shows every supported CLI. The featured provider follows your last selection in the composer. Select any card for its local launch command, setup guide, sessions and New chat. The copy icon beside the path gives you a quoted Terminal command for first-time sign-in.
 - **New chat** lets you choose an installed CLI and a trusted project folder. Type a message and press Command Return. Sign in through the CLI first. The project’s code, instructions and tools can run with your local permissions. Prompts and attachments use the CLI’s provider and plan.
 - **Sessions** shows work that needs a response first, then running and completed sessions. Click a row for the latest reply, usage, elapsed session time and available subagent details. Use the Terminal icon to copy a resume command. Use the paperclip, clipboard button or Command V for an image where supported.
@@ -81,6 +86,6 @@ python3 Tests/assets.py
 ./Design/preview.sh
 ```
 
-The optional --providers flag asserts that all 13 CLIs are available locally. The motion test briefly displays a separate widget with synthetic data. The live hover check positions a temporary panel under the system pointer for about four seconds. Keep the pointer still during that check. Run ./Tests/motion.sh --live-click to click the expanded preview in the temporary test. The preview script writes 44 Retina renders to a temporary directory. Both run separately from the release build.
+The optional --providers flag asserts that all 13 CLIs are available locally. The motion test briefly displays a separate widget with synthetic data. The live hover check positions a temporary panel under the system pointer for about four seconds. Keep the pointer still during that check. Run ./Tests/motion.sh --live-click to click the expanded preview in the temporary test. The preview script writes 48 Retina renders to a temporary directory. Both run separately from the release build.
 
 The build script signs and verifies the staged app before generating Site/Perch.zip. A synced workspace can add Finder metadata to its app copy. Use the ZIP for a clean installation. The icon is included. To regenerate it, run `node Design/export-icons.cjs` with Sharp installed, then `iconutil -c icns /tmp/PerchNext.iconset -o Perch.icns`.

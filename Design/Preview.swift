@@ -12,9 +12,15 @@ extension AppController {
         let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
         store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
 
+        store.displays = [ConnectedDisplay(key:"a",name:"Built-in Display",movable:false),
+                          ConnectedDisplay(key:"b",name:"Studio Display",movable:true),
+                          ConnectedDisplay(key:"c",name:"Desk Monitor",movable:true)]
+        store.local.queue = [Turn(session:store.sessions[2],text:"Update the baseline images",held:true)]
+        // Text renders at the scale of the window’s display, which may not be the main one.
+        guard let retina = NSScreen.screens.first(where:{ $0.backingScaleFactor >= 2 }) else {print("Previews need a Retina display");exit(1)}
         print("Vector marks loaded",Artwork.all.count)
         let screens:[(String,Page,Screen)] = [
-            ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
+            ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
             ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home)
         ]
@@ -29,7 +35,7 @@ extension AppController {
                 let original = store.sessions
                 if name == "Idle" { store.sessions = [] }
                 let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
-                let win = NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:.borderless,backing:.buffered,defer:false)
+                let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
                 h.sizingOptions = []

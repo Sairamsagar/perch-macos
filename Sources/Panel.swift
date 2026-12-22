@@ -39,9 +39,10 @@ struct Panel:View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
         let visible = layout.expanded && playback.visible
-        let timestampPage = [.sessions,.inbox,.chats].contains(store.page)
+        let timestampPage = [.next,.sessions,.inbox,.chats].contains(store.page)
         let detailShowsAges = store.screen == .detail || (store.screen == .provider && store.page == .usage)
         let updateAges = visible && ((store.screen == .home && timestampPage) || detailShowsAges)
+        let read = visible && store.screen == .detail ? store.current.flatMap { $0.status == .working ? nil:$0 }:nil
         return VStack(spacing:0) {
             Crown(store:store,layout:layout,playback:playback)
             if layout.expanded {
@@ -102,6 +103,9 @@ struct Panel:View {
         .clipShape(IslandShape(shoulder:layout.shoulder,radius:layout.corner))
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(mint)
         .onChange(of:updateAges,initial:true) { _, enabled in playback.setAgeUpdates(enabled) }
+        .onChange(of:read.map { ReadMark(id:$0.id,time:$0.time) }) { _, mark in
+            if mark != nil,let read {store.markReviewed([read])}
+        }
         .onDisappear { if layout.expanded { playback.setAgeUpdates(false) } }
     }
     private func bar(review:Bool)->some View {
@@ -113,10 +117,10 @@ struct Panel:View {
                     Dot(color:store.installed.isEmpty ? amber:mint)
                     Text("\(store.installed.count) installed").font(.system(size:12,weight:.medium)).foregroundStyle(muted)
                     Glyph("arrow.clockwise","Check installed providers"){store.refreshProviders()}
-                case .sessions,.chats:
+                case .next,.sessions,.chats:
                     Button {store.startNew(store.providerFilter ?? store.agent)} label:{
                         HStack(spacing:5) { Image(systemName:"plus");Text("New chat") }
-                    }.buttonStyle(Press(primary:true))
+                    }.buttonStyle(Press(primary:store.page != .next))
                 case .usage:
                     Text("On this Mac").font(.caption).foregroundStyle(muted)
                 default: EmptyView()
@@ -156,6 +160,10 @@ struct Panel:View {
     // scroll position. Only start the simulator while it is actually visible.
     private func workspace(showing: Bool) -> some View {
         ZStack(alignment:.topLeading) {
+            // Next reads every session, so it is mounted only while selected.
+            if store.page == .next {
+                NextView(store:store).environment(\.activityClock,showing ? playback:nil)
+            }
             ProviderGrid(store:store).onPage(.providers,store.page)
             VStack(spacing:12) {SessionList(store:store)}
                 .environment(\.activityClock,showing && store.page == .sessions ? playback:nil)
@@ -197,6 +205,11 @@ struct Panel:View {
                 .accessibilityHidden(!editing)
         }
     }
+}
+
+private struct ReadMark:Equatable {
+    let id:String
+    let time:Date
 }
 
 private extension View {

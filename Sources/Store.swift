@@ -31,7 +31,7 @@ struct Listener: Identifiable {
     }
 }
 enum Page: String, CaseIterable {
-    case sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
+    case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
 enum Screen { case home, settings, composer, detail, approval, provider }
 
@@ -40,7 +40,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     var external = [String:Session]()
     let servers = Servers()
     let sim = Simulator()
-    var page = Page.providers {
+    var page = Page.next {
         willSet { if page != newValue {resignEditor()} }
     }
     private func resignEditor() {
@@ -66,6 +66,16 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
+    var displayPreferences = DisplayPreferences.read() {
+        didSet {
+            guard displayPreferences != oldValue else {return}
+            displayPreferences.save()
+            displaysChanged()
+        }
+    }
+    var displays = [ConnectedDisplay]()
+    @ObservationIgnored var displaysChanged: ()->Void = {}
+    var hasActivity: Bool { !requests.isEmpty || busy > 0 }
     private var discoveryID = 0
     func refreshProviders() {
         discoveryID += 1
@@ -122,6 +132,9 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             UserDefaults.standard.set(!watch,forKey:"hideHistory")
             if monitoring { configureHistory() }
         }
+    }
+    var sounds = UserDefaults.standard.bool(forKey:"attentionSound") {
+        didSet { UserDefaults.standard.set(sounds,forKey:"attentionSound") }
     }
     var show: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
@@ -309,6 +322,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         if local.rules.contains(where:{$0.matches(request)}) {request.decide(true,[:]);return}
         requests.append(request)
         merge()
+        if sounds { NSSound(named:"Glass")?.play() }
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }

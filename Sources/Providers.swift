@@ -1,5 +1,8 @@
 import Foundation
 
+/// Info.plist is the only place that sets the version.
+let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
+
 /// A single source for command discovery, transport, hooks, help and presentation.
 let providerRoot = home + "/Library/Application Support/Perch/Providers"
 let searchPaths = [home+"/.local/bin",home+"/.opencode/bin",home+"/.amp/bin",home+"/.droid/bin",

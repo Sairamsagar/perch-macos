@@ -11,6 +11,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     var local: Any?
     var autoHide: DispatchWorkItem?
     var expansionTime = Date.distantPast
+    private struct StripDrag {
+        let widget: DisplayWidget
+        let start: CGPoint
+        var grab: CGPoint
+        var moved = false
+    }
+    private var drag: StripDrag?
+    var pointer: ()->CGPoint = {NSEvent.mouseLocation}
 
     #if PERCH_MOTION
     private var probeWidget: DisplayWidget {activeWidget ?? widgets[0]}
@@ -20,8 +28,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         set {probeWidget.motion = newValue}
     }
     var expanded: Bool {activeWidget != nil}
+    func motionSettle() {for widget in widgets where widget !== activeWidget {widget.motion.show(false,animated:false)}}
     var screen: NSScreen {
-        NSScreen.screens.first { DisplayPlacement(screen:$0)?.id == probeWidget.placement.id } ?? NSScreen.screens[0]
+        NSScreen.screens.first { DisplayPlacement.identifier($0) == probeWidget.placement.id } ?? NSScreen.screens[0]
     }
     #endif
 
@@ -51,6 +60,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         store.show = { [weak self] in self?.open($0) }
         store.hide = { [weak self] in self?.collapse() }
+        // Settings lives in a window this can replace, so let its menu finish first.
+        store.displaysChanged = { [weak self] in self?.perform(#selector(AppController.display),with:nil,afterDelay:0,inModes:[.common]) }
         var hot = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in delegateApp.toggle(); return noErr },1,&hot,nil,nil)
         store.shortcut = RegisterEventHotKey(UInt32(kVK_Space),UInt32(controlKey | optionKey),EventHotKeyID(signature:0x50524348,id:1),GetApplicationEventTarget(),0,&shortcut) == noErr
@@ -63,11 +74,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(motionSettings),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         display()
         store.monitor()
+        watchActivity()
     }
 
     func installPanelInput() {
-        local = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.keyDown]) { [weak self] event in
+        local = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.keyDown]) { [weak self] event in
             guard let self else {return event}
+            if event.type == .leftMouseDragged || event.type == .leftMouseUp {
+                return self.continueDrag(ended:event.type == .leftMouseUp) ? nil:event
+            }
             let widget = self.widgets.first { $0.window === event.window }
             // App-directed keyboard events can bypass Carbon's system hotkey.
             if event.type == .keyDown, event.window == nil || widget != nil,
@@ -78,7 +93,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             guard let widget else {return event}
             if self.activeWidget !== widget {
-                if event.type == .leftMouseDown && !self.store.choosing {self.open(true,on:widget)}
+                if event.type == .leftMouseDown && !self.store.choosing {self.press(widget)}
                 return nil
             }
             self.autoHide?.cancel()
@@ -88,6 +103,68 @@ final class AppController: NSObject, NSApplicationDelegate {
             if event.type == .leftMouseDown && Date().timeIntervalSince(self.expansionTime) < 0.35 { return nil }
             return event
         }
+    }
+
+    /// A strip beside the camera opens at once. One that can move waits for the
+    /// button to come up, because the same press may start a drag.
+    private func press(_ widget: DisplayWidget) {
+        guard !widget.placement.compact.attached else {open(true,on:widget);return}
+        let point = pointer(), frame = widget.placement.compact.frame
+        // A press on the wider hover preview still lands inside the strip.
+        drag = StripDrag(widget:widget,start:point,
+                         grab:CGPoint(x:max(0,min(frame.width,point.x-frame.minX)),
+                                      y:max(0,min(frame.height,point.y-frame.minY))))
+    }
+
+    private func continueDrag(ended: Bool) -> Bool {
+        guard var current = drag else {return false}
+        // A review may have opened this strip, or its display may be gone.
+        guard activeWidget !== current.widget, widgets.contains(where:{$0 === current.widget}) else {
+            drag = nil
+            return true
+        }
+        let point = pointer()
+        if !current.moved && hypot(point.x-current.start.x,point.y-current.start.y) > 4 {
+            current.moved = true
+            current.widget.motion.show(false,animated:false)
+        }
+        if current.moved {current.widget.drag(to:CGPoint(x:point.x-current.grab.x,y:point.y-current.grab.y))}
+        drag = ended ? nil:current
+        guard ended else {return true}
+        if current.moved {
+            let key = current.widget.placement.key, anchor = current.widget.draggedAnchor
+            if store.displayPreferences[key].anchor == anchor {
+                // Dropped where it started, so there is no change to reconcile.
+                current.widget.motion.show(false,animated:false)
+            } else {store.displayPreferences[key].anchor = anchor}
+        } else {open(true,on:current.widget)}
+        return true
+    }
+
+    /// Strips set to appear with activity leave the screen while agents are idle.
+    private func presents(_ widget: DisplayWidget) -> Bool {
+        widget.placement.visibility != .active || widget === activeWidget || widget === drag?.widget || store.hasActivity
+    }
+
+    func updatePresence() {
+        for widget in widgets where widget !== activeWidget {
+            if presents(widget) {
+                if !widget.window.isVisible {widget.motion.show(false,animated:false)}
+            } else if widget.window.isVisible, widget.motion.current == .compact, !widget.motion.moving {
+                widget.window.orderOut(nil)
+            }
+        }
+    }
+
+    private func watchActivity() {
+        withObservationTracking { _ = store.hasActivity } onChange: { [weak self] in
+            self?.performSelector(onMainThread:#selector(AppController.activityChanged),with:nil,waitUntilDone:false)
+        }
+    }
+
+    @objc private func activityChanged() {
+        updatePresence()
+        watchActivity()
     }
 
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
@@ -153,7 +230,20 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func currentDisplays() -> [DisplayPlacement] {
         var ids = Set<CGDirectDisplayID>()
-        return NSScreen.screens.compactMap(DisplayPlacement.init(screen:)).filter { ids.insert($0.id).inserted }
+        let screens = NSScreen.screens.filter { screen in
+            DisplayPlacement.identifier(screen).map { ids.insert($0).inserted } ?? false
+        }
+        let keys = ConnectedDisplay.unique(screens.map { ConnectedDisplay.hardwareKey(DisplayPlacement.identifier($0)!) })
+        let found = zip(screens,keys).compactMap { screen, key in
+            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key])
+        }
+        let listed = zip(screens,found).map { screen, placement in
+            ConnectedDisplay(key:placement.key,name:screen.localizedName,movable:!placement.compact.attached)
+        }
+        if store.displays != listed {store.displays = listed}
+        let shown = found.filter { $0.visibility != .hidden }
+        // Unplugging the only display with a strip must not leave Perch unreachable.
+        return shown.isEmpty ? Array(found.prefix(1)):shown
     }
 
     func reconcile(_ displays: [DisplayPlacement]) {
@@ -163,13 +253,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         widgets = displays.map { placement in
             previous.first { $0.placement == placement } ?? DisplayWidget(placement:placement,store:store,tray:tray)
         }
+        for widget in widgets where !widget.window.isVisible && presents(widget) {
+            widget.motion.show(false,animated:false)
+        }
+        // Close replaced windows last so that a moved strip never blinks.
         for widget in previous where !widgets.contains(where:{$0 === widget}) {
             widget.relinquishFocus()
             widget.motion.retire()
             widget.window.close()
         }
-        for widget in widgets where !widget.window.isVisible {
-            widget.motion.show(false,animated:false)
+        for widget in widgets {
+            widget.motion.collapsed = { [weak self] in
+                // The panel reports before it finishes settling.
+                DispatchQueue.main.async {self?.updatePresence()}
+            }
         }
         if let previousActive, !widgets.contains(where:{$0 === previousActive}) {
             activeWidget = widgets.first { $0.placement.id == previousActive.placement.id } ?? widget(at:NSEvent.mouseLocation)
@@ -187,7 +284,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc func motionSettings() {
         guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {return}
-        for widget in widgets {widget.motion.show(widget === activeWidget,animated:false)}
+        for widget in widgets where widget.window.isVisible {widget.motion.show(widget === activeWidget,animated:false)}
     }
 }
 signal(SIGPIPE,SIG_IGN)

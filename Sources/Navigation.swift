@@ -2,6 +2,7 @@ import SwiftUI
 extension Page {
     var icon:String {
         switch self {
+        case .next:return "checklist"
         case .sessions:return "rectangle.stack"
         case .providers:return "square.grid.2x2"
         case .inbox:return "tray"
@@ -42,7 +43,7 @@ struct Sidebar:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     let store:Store
     var layout:NotchLayout
-    private let workspace:[Page] = [.providers,.sessions,.inbox,.chats,.usage]
+    private let workspace:[Page] = [.next,.sessions,.inbox,.chats,.providers,.usage]
     private let utilities:[Page] = [.ports,.simulator,.compare]
     private var spacing:CGFloat {layout.dense ? 2:4}
     private var selectionY:CGFloat {

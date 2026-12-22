@@ -14,16 +14,43 @@ struct NotchLayout: Equatable {
     let corner:CGFloat
     let gap:CGFloat
     let wing:CGFloat
+    /// Set when the user placed this strip. The tray then grows from the strip.
+    let anchor:StripAnchor?
+    /// The untouched spot under the menu bar. Dropping a strip near it resets the position.
+    let home:CGRect
     var attached:Bool { camera.height > 0 }
     var bodyHeight:CGFloat { frame.height-crown }
     var railWidth:CGFloat { frame.width >= 640 ? 132 : 124 }
     var dense:Bool {frame.width < 560 || bodyHeight < 425}
-    init(on screen:NSScreen, expanded:Bool) {
+    static let edge:CGFloat = 4
+    static func roaming(_ screen:CGRect)->CGRect {screen.insetBy(dx:edge,dy:edge)}
+    /// Keep a panel around the strip and inside the display. It opens down from
+    /// a strip in the upper half and up from one in the lower half. Every size
+    /// uses this rule, so a larger panel always covers the smaller ones.
+    static func surround(_ strip:CGRect,size:CGSize,in screen:CGRect)->CGRect {
+        let room = roaming(screen)
+        let x = max(room.minX,min(room.maxX-size.width,floor(strip.midX-size.width/2)))
+        let desired = strip.midY >= screen.midY ? strip.maxY-size.height:strip.minY
+        let y = max(room.minY,min(room.maxY-size.height,desired))
+        return CGRect(origin:CGPoint(x:x,y:y),size:size)
+    }
+    static func place(_ size:CGSize,at anchor:StripAnchor,in screen:CGRect)->CGRect {
+        let room = roaming(screen)
+        return CGRect(x:(room.minX+(room.width-size.width)*anchor.x).rounded(),
+                      y:(room.maxY-size.height-(room.height-size.height)*anchor.y).rounded(),
+                      width:size.width,height:size.height)
+    }
+    static func anchor(for strip:CGRect,in screen:CGRect)->StripAnchor {
+        let room = roaming(screen)
+        return StripAnchor(x:(strip.minX-room.minX)/max(1,room.width-strip.width),
+                           y:(room.maxY-strip.maxY)/max(1,room.height-strip.height))
+    }
+    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil) {
         self.init(screen:screen.frame,scale:screen.backingScaleFactor,inset:screen.safeAreaInsets.top,
                   left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded,
-                  menuBarHeight:NSStatusBar.system.thickness)
+                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor)
     }
-    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24) {
+    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil) {
         let factor = max(1,scale)
         func aligned(_ v:CGFloat)->CGFloat { (v*factor).rounded()/factor }
         self.screen = screen;self.scale = factor;self.expanded = expanded
@@ -37,6 +64,8 @@ struct NotchLayout: Equatable {
         } else {cut = CGRect(x:screen.midX,y:screen.maxY,width:0,height:0)}
         camera = cut
         let mounted = cut.height>0
+        // The camera fixes the strip on a MacBook display.
+        anchor = mounted ? nil:requested
         let flare:CGFloat = mounted ? (expanded ? 14:9) : 0
         shoulder = flare
         corner = mounted ? (expanded ? 26:min(13,inset*0.4)):(expanded ? 23:14)
@@ -56,16 +85,22 @@ struct NotchLayout: Equatable {
         let h = expanded ? min(screen.height-margin-24,panelHeight) : head
         let x = aligned(max(screen.minX,min(screen.maxX-w,cut.midX-w/2)))
         let top = aligned(screen.maxY-margin)
-        frame = CGRect(x:x,y:top-h,width:w,height:h)
+        home = CGRect(x:x,y:top-h,width:w,height:h)
+        if !mounted, let requested {
+            let strip = Self.place(CGSize(width:92,height:28),at:requested,in:screen)
+            frame = expanded ? Self.surround(strip,size:CGSize(width:w,height:h),in:screen):strip
+        } else {
+            frame = home
+        }
         wing = (w-2*flare-space)/2
     }
     /// Representative logical resolutions for offline layout regression tests.
-    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero)->Self {
+    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil)->Self {
         let screen = CGRect(origin:origin,size:CGSize(width:width,height:height))
         let side = (width-gap)/2
         let l = CGRect(x:screen.minX,y:screen.maxY-inset,width:side,height:inset)
         let r = CGRect(x:screen.maxX-side,y:screen.maxY-inset,width:side,height:inset)
-        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded)
+        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor)
     }
 }
 

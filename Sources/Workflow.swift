@@ -54,6 +54,8 @@ struct LocalStateFile:Codable {
     var messages = [String:[String]]()
     var claudeUsage:Session?
     var keepImages = false
+    /// Optional, so state files written before 2.0 still decode.
+    var reviewed: [String:Date]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -79,11 +81,13 @@ extension Store {
         local.cards.insert(Card(title:title,message:message,session:id,paths:paths),at:0)
         local.save()
         if expand && alerts {
-            if screen == .home && !pinned {page = .inbox}
+            if screen == .home && !pinned {page = id.isEmpty ? .inbox:.next}
             show(false)
         }
     }
     func finished(_ s:Session) {
+        // The parent session is still working and reports the result itself.
+        guard s.parent.isEmpty else {return}
         if local.cards.first(where:{$0.session == s.id}).map({abs($0.time.timeIntervalSince(s.time))<5 && $0.message == s.last}) != true {
             card(s.project+" · "+s.phase.rawValue,s.last,id:s.id)
         }

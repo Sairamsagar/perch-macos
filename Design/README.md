@@ -17,6 +17,8 @@ The design references are public examples and product descriptions. The native i
 | Running agents | [Run.swift](../Sources/Run.swift) | One process per turn, protocol negotiation, scoped request IDs, immediate decisions and completion |
 | Session state | [Store.swift](../Sources/Store.swift), [History.swift](../Sources/History.swift), [Workflow.swift](../Sources/Workflow.swift) | Background log reads, merged session updates, queued work and persisted history |
 | Terminal integration | [Connections.swift](../Sources/Connections.swift), [Bridge.swift](../Sources/Bridge.swift) | Optional hook installation with backups and a per-user socket |
+| Next steps | [NextSteps.swift](../Sources/NextSteps.swift) | Orders requests, failures, paused messages, replies and limits, and remembers what was read |
+| Displays | [DisplayPreferences.swift](../Sources/DisplayPreferences.swift), [DisplayWidgets.swift](../Sources/DisplayWidgets.swift) | Per-display position and visibility keyed by display UUID, one window for each display |
 | Window | [main.swift](../Sources/main.swift), [NotchLayout.swift](../Sources/NotchLayout.swift) | Monitor changes, global shortcut, keyboard focus, camera clearance and compact geometry |
 | Motion | [PanelMotion.swift](../Sources/PanelMotion.swift) | Persistent compact, peek and expanded hosts, interruptible shape and opacity animations, reduced motion |
 | Views | [Panel.swift](../Sources/Panel.swift), [DesignSystem.swift](../Sources/DesignSystem.swift), [Navigation.swift](../Sources/Navigation.swift) | Cached primary pages, reusable controls and artwork, native focus and accessibility |
@@ -24,7 +26,7 @@ The design references are public examples and product descriptions. The native i
 
 ## Fit
 
-Perch reads the screen’s top safe-area inset and the inner edges of the two [AppKit auxiliary areas](https://developer.apple.com/documentation/appkit/nsscreen/auxiliarytoprightarea-gr2n). The center remains empty. When AppKit rounds the window origin, Perch extends the two side regions equally. Layout recomputes when monitor configuration changes. Screens without a cutout use a floating pill.
+Perch reads the screen’s top safe-area inset and the inner edges of the two [AppKit auxiliary areas](https://developer.apple.com/documentation/appkit/nsscreen/auxiliarytoprightarea-gr2n). The center remains empty. When AppKit rounds the window origin, Perch extends the two side regions equally. Layout recomputes when monitor configuration changes. Screens without a cutout use a floating pill that the user can drag. A dropped position is stored as a fraction of the free space around the strip, so it holds at any resolution. The preview and tray surround the strip, open toward the larger half of the screen and stay inside it.
 
 | Case | Screen in points | Camera in points | Compact | Expanded |
 |---|---:|---:|---:|---:|

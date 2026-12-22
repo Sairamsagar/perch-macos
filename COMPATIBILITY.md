@@ -1,4 +1,4 @@
-# Mote baseline and Perch 1.4.5 coverage
+# Mote baseline and Perch 2.0 coverage
 
 Checked December 17, 2026 against the [product page](https://trymote.app/), [agent table](https://trymote.app/compatibility), [usage guide](https://trymote.app/guides/claude-code-usage-limits), [approval guide](https://trymote.app/guides/approve-claude-code-permissions-without-terminal), [privacy description](https://trymote.app/privacy) and [release notes](https://github.com/aryanpxcr7/mote-releases/releases).
 
@@ -28,7 +28,7 @@ The log reader scans uncompressed local Codex and Claude JSONL files and compati
 
 ## Validation
 
-- The build passed 175 local checks, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
+- The 2.0 build passed 239 local checks on December 22, 2026, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
 - The live app exposed all 13 providers in Providers, Usage and New chat. All eight tabs were exercised, along with changing agents, switching image support, and reopening with the global shortcut. [Motion measurements and display coverage](Design/README.md) describe the separate performance run.
 - Xcode and a booted iOS runtime were unavailable. Simulator device parsing was tested against a fixture. Live preview, capture, recording and appearance changes remain unverified.
 - Perch displays plan windows for Codex and Claude Code. Each of the 13 rows includes local session counts and any reported tokens. The other providers have no account-level quota integration in this build. Claude limits use CLI status updates. The account polling and credential-reading behavior described by Mote is not replicated. The reset scheduler is manually armed per session. No actual paid continuation was sent.

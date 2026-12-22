@@ -27,6 +27,7 @@ struct SettingsView:View {
                     Text("After 2.5 seconds").font(.caption).foregroundStyle(muted)
                     Toggle("Peek on hover",isOn:$store.peekEnabled).labelsHidden()
                 }
+                DisplaySettings(store:store)
                 HStack {Text("Show an animated companion");Spacer();Toggle("Show an animated companion",isOn:$store.useCompanion).labelsHidden()}
                 if store.useCompanion {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:7),spacing:6){
@@ -42,6 +43,7 @@ struct SettingsView:View {
                 }
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
+                HStack {Text("Play a sound when an agent needs you");Spacer();Toggle("Play a sound when an agent needs you",isOn:$store.sounds).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
                 Divider()
@@ -93,12 +95,65 @@ struct SettingsView:View {
                 ForEach(store.local.rules){ rule in
                     HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
                 }
-                Text("Perch 1.4.5  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
+                Text("Perch \(appVersion)  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
             }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
         }
         .task(id:store.screen == .settings ? revision:nil) {
             if store.screen == .settings {await loadStatus()}
             else {status = [:]}
         }
+    }
+}
+
+/// Every connected display has its own strip. Dragging is the quick way to
+/// place one. The menus do the same by keyboard and VoiceOver.
+private struct DisplaySettings:View {
+    @Bindable var store:Store
+    var body:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Displays").font(.headline)
+            if store.displays.contains(where:\.movable) {
+                Text("Drag the small Perch strip anywhere on a display without a notch. Each display remembers its own spot.")
+                    .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            }
+            ForEach(store.displays) { display in row(display) }
+        }
+    }
+    private func row(_ display:ConnectedDisplay)->some View {
+        let preference = store.displayPreferences[display.key]
+        let others = store.displays.filter { $0.movable && $0.key != display.key }
+        return HStack(spacing:8) {
+            Image(systemName:display.movable ? "display":"laptopcomputer").foregroundStyle(muted).frame(width:18)
+            VStack(alignment:.leading,spacing:1) {
+                Text(display.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Text(display.movable ? StripAnchor.name(preference.anchor):"Beside the camera").font(.caption).foregroundStyle(muted)
+            }
+            Spacer(minLength:4)
+            Menu {
+                Picker("Show Perch",selection:Binding(get:{store.displayPreferences[display.key].visibility},set:{store.displayPreferences[display.key].visibility = $0})) {
+                    ForEach(StripVisibility.allCases,id:\.self) { Text($0.label).tag($0) }
+                }.pickerStyle(.inline)
+                if display.movable {
+                    Menu("Position") {
+                        ForEach(StripAnchor.presets,id:\.name) { preset in
+                            Button(preset.name) {store.displayPreferences[display.key].anchor = preset.anchor}
+                        }
+                    }
+                    if !others.isEmpty {
+                        Button("Use on every display without a notch") {
+                            var all = store.displayPreferences
+                            for other in others {all[other.key] = all[display.key]}
+                            store.displayPreferences = all
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Text(preference.visibility.label).lineLimit(1)
+                    Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
+                }.contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Perch on "+display.name)
+        }.padding(.horizontal,10).padding(.vertical,7).surface(11)
     }
 }
