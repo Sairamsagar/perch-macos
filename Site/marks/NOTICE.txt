@@ -1,0 +1,4 @@
+Perch uses vector provider marks for identification. All trademarks belong to their owners.
+Twelve marks are from Lobe Icons, @lobehub/icons-static-svg 1.107.0, https://github.com/lobehub/lobe-icons (MIT, see Lobe-LICENSE.txt).
+Factory Droid comes from https://cdn.agentclientprotocol.com/registry/v1/latest/factory-droid.svg, https://github.com/agentclientprotocol/registry (Apache 2.0, see Registry-LICENSE.txt).
+Files have local names, explicit render dimensions and colors for dark backgrounds. Perch has no affiliation with these providers.

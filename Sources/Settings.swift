@@ -1,0 +1,104 @@
+import SwiftUI
+struct SettingsView:View {
+    @Bindable var store:Store
+    let playback: TrayPlayback
+    @LocalState var pendingConnection:Agent?
+    @LocalState var connectionMessage = ""
+    @LocalState var enabling = false
+    let connections = Connections()
+    @LocalState private var status:[Agent:(connected:Bool,update:Bool)] = [:]
+    @LocalState private var revision = 0
+    private func loadStatus() async {
+        let reader = connections
+        let result = await Task.detached(priority:.utility) {
+            Dictionary(uniqueKeysWithValues:Agent.allCases.filter{$0.settings != nil}.map {
+                ($0,(reader.connected($0),reader.needsUpdate($0)))
+            })
+        }.value
+        if !Task.isCancelled {status = result}
+    }
+
+    var body:some View {
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Text("Peek on hover")
+                    Spacer()
+                    Text("After 2.5 seconds").font(.caption).foregroundStyle(muted)
+                    Toggle("Peek on hover",isOn:$store.peekEnabled).labelsHidden()
+                }
+                HStack {Text("Show an animated companion");Spacer();Toggle("Show an animated companion",isOn:$store.useCompanion).labelsHidden()}
+                if store.useCompanion {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:7),spacing:6){
+                    ForEach(names.indices,id:\.self) { i in
+                        Button {store.bird = i;store.useCompanion = true} label:{
+                            VStack(spacing:3) {
+                                Companion(index:i,mood:i == store.bird ? .working:.idle,animated:i == store.bird && store.screen == .settings && playback.visible).frame(width:34,height:32)
+                                Text(names[i]).font(.caption2).foregroundStyle(i == store.bird ? mint:muted)
+                            }.frame(maxWidth:.infinity).padding(.vertical,5).background(store.bird == i ? card:.clear,in:RoundedRectangle(cornerRadius:9))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                }
+                HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
+                HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
+                HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
+                Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
+                Divider()
+                Text("Terminal connections").font(.headline)
+                Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)
+                if !connectionMessage.isEmpty { Text(connectionMessage).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true) }
+                if let target = pendingConnection {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(enabling ? "Enable Perch hooks for \(target.rawValue)?" : "Remove this Perch hook from \(target.rawValue)?").bold()
+                        Text("Perch will back up the existing file beside it, then update \(connections.path(target).path).").foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                        HStack {
+                            Button("Cancel") { pendingConnection = nil }.buttonStyle(Press())
+                            Button(enabling ? "Confirm connection":"Remove hook") {
+                                do {
+                                    try connections.set(target,enabled:enabling)
+                                    revision += 1
+                                    connectionMessage = enabling && target == .codex ? "Restart Codex and review the hook with /hooks." : "Updated. Restart the CLI to apply."
+                                } catch { connectionMessage = error.localizedDescription }
+                                pendingConnection = nil
+                            }.buttonStyle(Press(primary:true))
+                        }
+                    }.padding(10).background(card,in:RoundedRectangle(cornerRadius:12))
+                }
+                ForEach(Agent.allCases.filter{$0.settings != nil},id:\.self) { agent in
+                    HStack {
+                        AgentIcon(agent:agent)
+                        VStack(alignment:.leading) {
+                            Text(agent.rawValue).bold()
+                            Text("~/"+(agent.settings ?? "")).foregroundStyle(muted).font(.caption)
+                        }
+                        Spacer()
+                        Glyph("doc.on.doc","Copy hook JSON") { store.copy(Bridge.config(agent)) }
+                        let connected = status[agent]?.connected ?? false
+                        if status[agent]?.update == true {
+                            Button("Update"){connectionMessage = "";enabling = true;pendingConnection = agent}.buttonStyle(Press(primary:true))
+                        }
+                        Button(connected ? "Disconnect":"Connect") {
+                            connectionMessage = ""; enabling = !connected; pendingConnection = agent
+                        }.buttonStyle(Press()).disabled(status[agent] == nil || (!store.ready && !connected))
+                    }
+                }
+                Divider()
+                Text("Direct connections").font(.headline)
+                Text("Use New chat for agents with a direct CLI connection. Grok’s optional pre-tool check can decline a tool but still respects its CLI permissions.").foregroundStyle(muted)
+                ForEach(Agent.allCases.filter{$0.settings == nil},id:\.self){a in
+                    Button {store.choose(a)} label:{HStack { AgentIcon(agent:a,size:28);Text(a.rawValue);Spacer();Text(!store.installed.contains(a) ? "CLI not found":"Installed").foregroundStyle(!store.installed.contains(a) ? muted:mint);Image(systemName:"chevron.right").font(.caption).foregroundStyle(muted) }.contentShape(Rectangle())}.buttonStyle(.plain)
+                }
+                Button("Copy perch shell alias"){store.copy("alias perch="+quoteShell(Bundle.main.executableURL!.path))}.buttonStyle(Press())
+                ForEach(store.local.rules){ rule in
+                    HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
+                }
+                Text("Perch 1.4.4  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
+            }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
+        }
+        .task(id:store.screen == .settings ? revision:nil) {
+            if store.screen == .settings {await loadStatus()}
+            else {status = [:]}
+        }
+    }
+}

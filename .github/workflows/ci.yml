@@ -1,0 +1,49 @@
+name: macOS checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+    tags: ['v*']
+  schedule:
+    - cron: '23 15 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Build and test on Apple silicon
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check public source and workflow configuration
+        run: python3 Tests/public_tree.py
+      - name: Build and verify
+        run: ./build.sh
+      - name: Test with synthetic fixtures
+        run: ./test.sh --file-events --server --bridge
+      - name: Verify packaged artwork and web demo
+        run: |
+          python3 Tests/assets.py
+          node --check Site/demo.js
+          shasum -a 256 Site/Perch.zip > Site/Perch.zip.sha256
+      - name: Stage a test build for maintainers
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Perch-Apple-Silicon-local-build
+          path: |
+            Site/Perch.zip
+            Site/Perch.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

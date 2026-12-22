@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+ <defs>
+  <linearGradient id="wing" x1=".32" y1="0" x2=".53" y2=".97"><stop stop-color="#d5fff3"/><stop offset=".42" stop-color="#72f8d3"/><stop offset="1" stop-color="#11a899"/></linearGradient>
+  <linearGradient id="body" x1="1" y1=".24" x2=".1" y2=".7"><stop stop-color="#defff6"/><stop offset=".37" stop-color="#7ef5d9"/><stop offset="1" stop-color="#26c1c1"/></linearGradient>
+  <linearGradient id="tail" x1=".4" y1="1" x2=".73" y2=".18"><stop stop-color="#54b0ff"/><stop offset=".5" stop-color="#2977b9"/><stop offset="1" stop-color="#103c63"/></linearGradient>
+ </defs>
+ <path fill="url(#tail)" d="M20 166c79 11 186 41 247 105l-63 77C134 305 59 234 20 166Z"/>
+ <path fill="url(#wing)" d="M88 39c144 43 222 108 244 230l-96 57C147 251 103 147 88 39Z"/>
+ <path fill="#083f4c" opacity=".32" d="M152 210c50 54 124 49 173 22l17 58-92 62z"/>
+ <path fill="url(#body)" d="M29 438c100-64 174-141 247-208 65-60 125-71 176-17l49 17-57 12c-31 10-61 50-97 83-69 63-136 84-216 82z"/>
+ <path fill="url(#tail)" d="M29 438c55-2 103-10 153-23 66-17 113-41 165-90-66 41-147 53-212 47Z"/>
+ <path fill="#baffef" d="M29 438c100-64 174-141 247-208 47-44 108-76 165-27-57-39-112-7-160 38-76 70-156 149-252 197Z"/>
+ <circle cx="398" cy="221" r="11" fill="#042330"/>
+</svg>

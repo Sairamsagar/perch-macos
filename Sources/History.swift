@@ -1,0 +1,365 @@
+import Foundation
+
+typealias JSON = [String: Any]
+extension Dictionary where Key == String, Value == Any {
+    func str(_ k: String) -> String { self[k] as? String ?? "" }
+    func obj(_ k: String) -> JSON { self[k] as? JSON ?? [:] }
+    func rows(_ k: String) -> [JSON] { self[k] as? [JSON] ?? [] }
+    func num(_ k: String) -> Int { (self[k] as? NSNumber)?.intValue ?? 0 }
+}
+func json(_ data: Data) -> JSON? { (try? JSONSerialization.jsonObject(with: data)) as? JSON }
+func pretty(_ value: Any) -> String {
+    guard let d = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]) else { return "" }
+    return String(decoding: d, as: UTF8.self)
+}
+let home = FileManager.default.homeDirectoryForCurrentUser.path
+enum Phase: String, Codable {
+    case working = "Working", finished = "Finished", idle = "Recent", stopped = "Stopped", failed = "Failed"
+}
+struct Limit: Codable,Equatable {
+    var minutes: Int
+    var used: Double
+    var reset: Date
+    init?(_ value: JSON) {
+        minutes = value.num("window_minutes") + value.num("windowDurationMins")
+        used = (value["used_percent"] as? Double) ?? (value["usedPercent"] as? Double) ?? 0
+        reset = Date(timeIntervalSince1970: Double(value.num("resets_at") + value.num("resetsAt")))
+        if minutes == 0 || reset.timeIntervalSince1970 == 0 { return nil }
+    }
+    var label: String { minutes == 10080 ? "Weekly" : minutes % 60 == 0 ? "\(minutes/60) hours" : "\(minutes) minutes" }
+}
+struct PromptUsage: Codable, Equatable {
+    var input: Int
+    var cached: Int
+    var output: Int
+
+    var hitRate: Double? { input > 0 ? Double(cached)/Double(input):nil }
+
+    static func codex(_ counts: JSON) -> Self? {
+        let input = counts.num("input_tokens")+counts.num("inputTokens")
+        let cached = counts.num("cached_input_tokens")+counts.num("cachedInputTokens")
+        let output = counts.num("output_tokens")+counts.num("outputTokens")
+        guard input > 0 || output > 0 else {return nil}
+        return Self(input:input,cached:max(0,min(input,cached)),output:output)
+    }
+
+    static func claude(_ counts: JSON) -> Self? {
+        let fresh = counts.num("input_tokens")
+        let written = counts.num("cache_creation_input_tokens")
+        let cached = counts.num("cache_read_input_tokens")
+        let output = counts.num("output_tokens")
+        guard fresh+written+cached+output > 0 else {return nil}
+        return Self(input:fresh+written+cached,cached:cached,output:output)
+    }
+
+    static func + (lhs: Self, rhs: Self) -> Self {
+        Self(input:lhs.input+rhs.input,cached:lhs.cached+rhs.cached,output:lhs.output+rhs.output)
+    }
+
+    static func - (lhs: Self, rhs: Self) -> Self {
+        Self(input:lhs.input-rhs.input,cached:lhs.cached-rhs.cached,output:lhs.output-rhs.output)
+    }
+
+    static let zero = Self(input:0,cached:0,output:0)
+}
+
+struct Session: Identifiable, Codable,Equatable {
+    var started = Date()
+    var parent = ""
+    var subagents = [String]()
+    var activity = ""
+    var resumable = true
+    var duration:String {
+        let seconds = max(0,Int((status == .working ? Date() : time).timeIntervalSince(started)))
+        return seconds >= 3600 ? "\(seconds/3600)h \(seconds/60%60)m" : seconds >= 60 ? "\(seconds/60)m" : "\(seconds)s"
+    }
+    var tokenText:String { tokens > 0 ? tokens.formatted(.number.notation(.compactName))+" tok":"Usage unavailable" }
+    var handoff:String { "cd "+quoteShell(folder)+" && "+([agent.binary ?? agent.cli]+agent.resumeArgs(id)).map(quoteShell).joined(separator:" ") }
+
+    var id = UUID().uuidString
+    var agent: Agent
+    var folder = ""
+    var title = ""
+    var last = ""
+    var model = ""
+    var tokens = 0
+    var promptUsage: PromptUsage?
+    var cost: Double?
+    var phase = Phase.idle
+    var time = Date()
+    var limits = [Limit]()
+    var limitsDate = Date.distantPast
+    var project: String { folder.isEmpty ? agent.rawValue : URL(fileURLWithPath: folder).lastPathComponent }
+    var summary: String { title.isEmpty ? (last.isEmpty ? agent.rawValue : last) : title }
+    // Approximate equivalent at standard API rates, not a charge to a subscription.
+    mutating func recordCodexUsage(_ counts: JSON) {
+        let total = counts.num("total_tokens")+counts.num("totalTokens")
+        if total > 0 {tokens = total}
+        guard let usage = PromptUsage.codex(counts) else {return}
+        promptUsage = usage
+        let rates:[String:(Double,Double,Double)] = ["gpt-6.3-astra":(8,40,0.4),"gpt-6.2-sol":(2,10,0.1),"gpt-6.1-terra":(1,5,0.05),"gpt-6-luna":(0.1,0.5,0.01)]
+        guard let (input,output,cache) = rates[model] else{return}
+        cost = (Double(usage.input-usage.cached)*input+Double(usage.cached)*cache+Double(usage.output)*output)/1_000_000
+    }
+    var status: Phase { phase == .working && time.timeIntervalSinceNow < -900 ? .idle : phase }
+
+    mutating func setLimits(_ info: JSON) {
+        var limits = ["primary","secondary"].compactMap { Limit(info.obj($0)) }
+        for (name,duration) in [("five_hour",300),("seven_day",10080)] {
+            var window = info.obj(name)
+            window["used_percent"] = window["used_percentage"]
+            window["window_minutes"] = duration
+            if let l = Limit(window) { limits.append(l) }
+        }
+        if !limits.isEmpty { self.limits = limits; limitsDate = time }
+    }
+}
+
+struct Transcript {
+    var session: Session
+    var offset: UInt64 = 0
+    var fileIdentifier: UInt64?
+    var tail = Data()
+    var usage = [String:PromptUsage]()
+    var sawStart = false
+    var firstDate = false
+
+    mutating func read(_ url: URL, date: Date, size: UInt64, identifier: UInt64? = nil) {
+        if size < offset || identifier != fileIdentifier || (size == offset && offset > 0 && date != session.time) {
+            self = Transcript(session:Session(agent:session.agent))
+        }
+        fileIdentifier = identifier
+        guard size > offset, let h = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? h.close() }
+        session.time = date
+        try? h.seek(toOffset: offset)
+        while offset < size {
+            guard let data = try? h.read(upToCount: Int(min(512*1024,size-offset))), !data.isEmpty else { break }
+            offset += UInt64(data.count)
+            tail.append(data)
+            var start = tail.startIndex
+            while let end = tail[start...].firstIndex(of: 10) {
+                let line = tail[start..<end]
+                if line.count < 8_000_000, let event = json(line) { consume(event) }
+                start = end+1
+            }
+            tail = Data(tail[start...])
+            if tail.count > 10_000_000 { tail.removeAll() }
+        }
+    }
+
+    mutating func consume(_ e: JSON) {
+        let p = e.obj("payload"), type = e.str("type")
+        if !firstDate, !e.str("timestamp").isEmpty {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+            if let time = formatter.date(from:e.str("timestamp")) ?? ISO8601DateFormatter().date(from:e.str("timestamp")) {
+                firstDate = true; session.started = time
+            }
+        }
+        if session.agent == .codex {
+            switch type {
+            case "session_meta":
+                if !p.str("id").isEmpty { session.id = p.str("id") }
+                session.folder = p.str("cwd")
+                session.parent = p.str("parent_thread_id")
+            case "response_item" where p.str("type").hasSuffix("tool_call") || p.str("type") == "function_call":
+                session.activity = p.str("name")
+                if ["spawn_agent","spawn_agents_on_csv"].contains(p.str("name")), let args = json(Data(p.str("arguments").utf8)) {
+                    session.subagents.append(String((args.str("task_name")+" "+args.str("message")).prefix(180)))
+                }
+            case "turn_context": session.model = p.str("model")
+            case "response_item" where p.str("type") == "message":
+                let msg = p.rows("content").map { $0.str("text") }.joined(separator:"\n")
+                if p.str("role") == "user", !msg.hasPrefix("<"), !msg.hasPrefix("# AGENTS.md"), !msg.isEmpty {
+                    session.title = String(msg.prefix(300))
+                }
+                if p.str("role") == "assistant", !msg.isEmpty { session.last = String(msg.suffix(32000)) }
+            case "event_msg":
+                switch p.str("type") {
+                case "task_started": session.phase = .working; sawStart = true
+                case "task_complete":
+                    session.phase = .finished
+                    if !p.str("last_agent_message").isEmpty { session.last = String(p.str("last_agent_message").suffix(32000)) }
+                case "turn_aborted": session.phase = .stopped
+                case "user_message": session.title = String(p.str("message").prefix(300))
+                case "agent_message": session.last = String(p.str("message").suffix(32000))
+                case "token_count":
+                    session.recordCodexUsage(p.obj("info").obj("total_token_usage"))
+                    session.setLimits(p.obj("rate_limits"))
+                default: break
+                }
+            default: break
+            }
+        } else {
+            if !e.str("sessionId").isEmpty { session.id = e.str("sessionId") }
+            if !e.str("cwd").isEmpty { session.folder = e.str("cwd") }
+            let message = e.obj("message")
+            switch type {
+            case "user":
+                let t = message.str("content")
+                if !t.isEmpty, !t.hasPrefix("<") { session.title = String(t.prefix(300)) }
+                session.phase = .working
+            case "assistant":
+                let u = message.obj("usage")
+                let key = message.str("id")
+                if let reported = PromptUsage.claude(u) {
+                    let delta = reported - (key.isEmpty ? .zero:(usage[key] ?? .zero))
+                    let total = (session.promptUsage ?? .zero) + delta
+                    session.promptUsage = total
+                    session.tokens = total.input+total.output
+                    if !key.isEmpty {usage[key] = reported}
+                }
+                session.model = message.str("model")
+                for block in message.rows("content") {
+                    if block.str("type") == "text" {
+                        session.last = String(block.str("text").suffix(32000))
+                        session.phase = .finished
+                    } else if block.str("type") == "tool_use" {
+                        session.phase = .working; session.activity = block.str("name")
+                        if ["Task","Agent"].contains(block.str("name")) {
+                            let label = block.obj("input").str("description")
+                            if !label.isEmpty && !session.subagents.contains(label) { session.subagents.append(label) }
+                        }
+                    }
+                }
+            case "cost-state": session.cost = e["totalCostUSD"] as? Double
+            case "system" where e.str("subtype") == "turn_duration": session.phase = .finished
+            default: break
+            }
+        }
+    }
+}
+
+final class History {
+    private var cache = [URL:Transcript]()
+    private let databases = Databases()
+    private let base:String
+    private let roots: [(URL, Agent)]
+
+    init(base: String = home) {
+        self.base = URL(fileURLWithPath:base).resolvingSymlinksInPath().path
+        roots = [(URL(fileURLWithPath: self.base+"/.codex/sessions"), .codex),
+                 (URL(fileURLWithPath: self.base+"/.claude/projects"), .claude)]
+    }
+
+    static func affectsHistory(_ path: String, base: String = home) -> Bool {
+        let base = URL(fileURLWithPath:base).resolvingSymlinksInPath().path
+        let transcriptRoot = [base+"/.codex/sessions", base+"/.claude/projects"]
+        let url = URL(fileURLWithPath: path)
+        if transcriptRoot.contains(where: { path == $0 || path.hasPrefix($0+"/") }) {
+            return !url.pathComponents.contains("subagents") &&
+                (url.pathExtension == "jsonl" || url.pathExtension.isEmpty)
+        }
+        return Databases.paths.values.contains { file in
+            let db = base+"/.local/share/"+file
+            return path == db || path == db+"-wal" || path == URL(fileURLWithPath:db).deletingLastPathComponent().path
+        }
+    }
+
+    func clear() {
+        cache.removeAll()
+        databases.clear()
+    }
+
+    // A missing change list requests a full index. Ordinary writes only
+    // touch changed files, and each parse releases its Foundation temporaries.
+    func poll(changes: Set<String>? = nil) -> [Session] {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
+        let rescan = changes?.contains { path in
+            roots.contains { path == $0.0.path || path.hasPrefix($0.0.path+"/") } && !path.hasSuffix(".jsonl")
+        } ?? true
+        if rescan {
+            var found = Set<URL>()
+            for (root, agent) in roots {
+                guard let walker = FileManager.default.enumerator(at:root, includingPropertiesForKeys:Array(keys), options:[.skipsHiddenFiles]) else {continue}
+                for case let url as URL in walker {
+                    if url.lastPathComponent == "subagents" { walker.skipDescendants(); continue }
+                    guard url.pathExtension == "jsonl" else {continue}
+                    let file = URL(fileURLWithPath:url.path)
+                    found.insert(file)
+                    autoreleasepool { update(file, agent, keys) }
+                }
+            }
+            cache = cache.filter { found.contains($0.key) }
+        } else if let changes {
+            for path in changes where path.hasSuffix(".jsonl") {
+                guard let (_, agent) = roots.first(where: { path.hasPrefix($0.0.path+"/") }) else {continue}
+                autoreleasepool { update(URL(fileURLWithPath:path), agent, keys) }
+            }
+        }
+        let stored = autoreleasepool { databases.poll(base) }
+        return (stored + cache.values.compactMap { transcript -> Session? in
+            let session = transcript.session
+            return session.folder.isEmpty || session.model == "codex-auto-review" ? nil : session
+        }).sorted { $0.time > $1.time }
+    }
+
+    private func update(_ url: URL, _ agent: Agent, _ keys: Set<URLResourceKey>) {
+        guard let values = try? url.resourceValues(forKeys:keys),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size >= 0, let date = values.contentModificationDate else {
+            cache[url] = nil
+            return
+        }
+        if let cached = cache[url], cached.offset == UInt64(size), cached.session.time == date { return }
+        var transcript = cache.removeValue(forKey:url) ?? Transcript(session:Session(agent:agent))
+        let attributes = try? FileManager.default.attributesOfItem(atPath:url.path)
+        let identifier = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
+        transcript.read(url,date:date,size:UInt64(size),identifier:identifier)
+        cache[url] = transcript
+    }
+}
+
+import SQLite3
+/// Only read visible session summaries and the last assistant text, never tool outputs.
+final class Databases {
+    var stamp = [Agent:Date]()
+    var cache = [Agent:[Session]]()
+    static let paths: [Agent:String] = [.opencode:"opencode/opencode.db", .kilo:"kilo/kilo.db", .devin:"devin/cli/sessions.db"]
+    func clear() { stamp.removeAll(); cache.removeAll() }
+
+    func poll(_ root:String)->[Session] {
+        for (agent,file) in Self.paths {
+            let path = root+"/.local/share/"+file
+            guard FileManager.default.fileExists(atPath:path) else {cache[agent] = nil;stamp[agent] = nil;continue}
+            let time = [path,path+"-wal"].compactMap { (try? FileManager.default.attributesOfItem(atPath:$0)[.modificationDate]) as? Date }.max()
+            if time == stamp[agent] {continue}
+            if let result = read(path,agent){ cache[agent] = result;stamp[agent] = time }
+        }
+        return cache.values.flatMap{$0}
+    }
+    func read(_ path:String,_ agent:Agent)->[Session]? {
+        var db:OpaquePointer?,stmt:OpaquePointer?
+        defer {sqlite3_finalize(stmt);sqlite3_close(db)}
+        guard sqlite3_open_v2(path,&db,SQLITE_OPEN_READONLY,nil) == SQLITE_OK else{return nil}
+        let devin = """
+        SELECT id,working_directory,title,created_at,last_activity_at,model,NULL,0,NULL,
+        (SELECT json_extract(chat_message,'$.content') FROM message_nodes
+        WHERE session_id=sessions.id AND json_extract(chat_message,'$.role')='assistant' ORDER BY created_at DESC LIMIT 1),
+        (SELECT json_extract(chat_message,'$.role') FROM message_nodes WHERE session_id=sessions.id ORDER BY created_at DESC LIMIT 1)
+        FROM sessions WHERE hidden=0 ORDER BY last_activity_at DESC
+        """
+        let open = """
+        SELECT id,directory,title,time_created/1000,time_updated/1000,CASE WHEN json_valid(model) THEN json_extract(model,'$.modelID') ELSE model END,parent_id,
+        tokens_input+tokens_output+tokens_reasoning+tokens_cache_read+tokens_cache_write,cost,
+        (SELECT json_extract(p.data,'$.text') FROM message m JOIN part p ON p.message_id=m.id
+        WHERE m.session_id=session.id AND json_extract(m.data,'$.role')='assistant' AND json_extract(p.data,'$.type')='text'
+        ORDER BY m.time_created DESC,p.time_created DESC LIMIT 1),
+        (SELECT CASE WHEN json_extract(data,'$.finish') IN ('stop','length','end_turn') THEN 'assistant' ELSE 'other' END
+        FROM message WHERE session_id=session.id ORDER BY time_created DESC LIMIT 1)
+        FROM session WHERE time_archived IS NULL ORDER BY time_updated DESC
+        """
+        guard sqlite3_prepare_v2(db,agent == .devin ? devin:open,-1,&stmt,nil) == SQLITE_OK else{return nil}
+        func field(_ i:Int32)->String {sqlite3_column_text(stmt,i).map{String(cString:$0)} ?? ""}
+        var output = [Session]()
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let start = Date(timeIntervalSince1970:sqlite3_column_double(stmt,3))
+            let end = Date(timeIntervalSince1970:sqlite3_column_double(stmt,4))
+            let state:Phase = field(10) == "assistant" ? .finished:.working
+            let cost:Double? = sqlite3_column_type(stmt,8) == SQLITE_NULL ? nil:sqlite3_column_double(stmt,8)
+            output.append(Session(started:start,parent:field(6),id:field(0),agent:agent,folder:field(1),title:field(2),last:String(field(9).suffix(64000)),model:field(5),tokens:Int(sqlite3_column_int64(stmt,7)),cost:cost,phase:state,time:end))
+        }
+        return output
+    }
+}

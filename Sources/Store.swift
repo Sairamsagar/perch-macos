@@ -1,0 +1,405 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Listener: Identifiable {
+    var pid: String
+    var name: String
+    var port: Int
+    var id: String { pid+"-"+String(port) }
+    static func scan() -> [Listener] {
+        let proc = Process(), pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath:"/usr/sbin/lsof")
+        proc.arguments = ["-nP","-iTCP","-sTCP:LISTEN","-Fpcn"]
+        proc.standardOutput = pipe; proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return [] }
+        let text = String(decoding:pipe.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self)
+        var seen = [String:Listener](), pid = "", name = ""
+        for line in text.components(separatedBy:"\n") {
+            switch line.first {
+            case "p": pid = String(line.dropFirst())
+            case "c": name = String(line.dropFirst())
+            case "n":
+                let parts = line.dropFirst().split(separator:":")
+                if let last = parts.last,let port = Int(last),line.hasPrefix("n*:") || line.hasPrefix("n127.0.0.1:") || line.hasPrefix("n[::1]:") {
+                    let item = Listener(pid:pid,name:name,port:port)
+                    seen[item.id] = item
+                }
+            default: break
+            }
+        }
+        return seen.values.sorted { $0.port < $1.port }
+    }
+}
+enum Page: String, CaseIterable {
+    case sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
+}
+enum Screen { case home, settings, composer, detail, approval, provider }
+
+@Observable final class Store {
+    var local = LocalStateFile.read()
+    var external = [String:Session]()
+    let servers = Servers()
+    let sim = Simulator()
+    var page = Page.providers {
+        willSet { if page != newValue {resignEditor()} }
+    }
+    private func resignEditor() {
+        if let window = NSApp?.keyWindow,window.firstResponder is NSTextView {
+            window.makeFirstResponder(nil)
+        }
+    }
+    private static func discover() -> [Agent:String] {
+        Dictionary(uniqueKeysWithValues:Agent.allCases.compactMap { a in a.binary.map { (a,$0) } })
+    }
+    #if PERCH_PREVIEW
+    var providerPaths = Store.discover()
+    #else
+    private(set) var providerPaths = Store.discover()
+    #endif
+    var installed:Dictionary<Agent,String>.Keys {providerPaths.keys}
+    var focusedAgent:Agent?
+    var providerFilter:Agent?
+    var query = ""
+    var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
+        didSet {UserDefaults.standard.set(!peekEnabled,forKey:"disablePeek")}
+    }
+    var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
+        didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
+    }
+    private var discoveryID = 0
+    func refreshProviders() {
+        discoveryID += 1
+        let found = Store.discover()
+        if providerPaths != found {providerPaths = found}
+    }
+    func detectChanges() {
+        discoveryID += 1
+        let id = discoveryID
+        DispatchQueue.global(qos:.utility).async { [weak self] in
+            let found = Store.discover()
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.discoveryID == id,self.providerPaths != found else {return}
+                self.providerPaths = found
+            }
+        }
+    }
+    func navigate(_ target:Page) {
+        if screen != .home {goHome()}
+        if providerFilter != nil {providerFilter = nil}
+        if !query.isEmpty {query = ""}
+        if !notice.isEmpty {notice = ""}
+        page = target
+        if target == .ports {scan()}
+        if target == .providers {detectChanges()}
+    }
+    func choose(_ a:Agent) {
+        goHome();focusedAgent = a;screen = .provider
+    }
+    var screen = Screen.home {
+        willSet { if screen != newValue {resignEditor()} }
+    }
+    var sessions = [Session]()
+    var requests = [Request]()
+    var listeners = [Listener]()
+    var selected = ""
+    var folder = ""
+    var agent = Agent.codex
+    var draft = ""
+    var attachment: URL?
+    var pinned = false
+    var notice = ""
+    var scanning = true
+    var ready = false
+    var shortcut = false
+    var reading = true
+    var before: NSImage?
+    var after: NSImage?
+    var bird = UserDefaults.standard.integer(forKey:"bird") { didSet { UserDefaults.standard.set(bird,forKey:"bird") } }
+    var alerts = !UserDefaults.standard.bool(forKey:"muted") { didSet { UserDefaults.standard.set(!alerts,forKey:"muted") } }
+    var watch = !UserDefaults.standard.bool(forKey:"hideHistory") {
+        didSet {
+            guard watch != oldValue else { return }
+            UserDefaults.standard.set(!watch,forKey:"hideHistory")
+            if monitoring { configureHistory() }
+        }
+    }
+    var show: (Bool)->Void = { _ in }
+    var hide: ()->Void = {}
+    var choosing = false
+    var quitting = false
+    private let history = History()
+    private var disk = [Session]()
+    private var owned = [UUID:Session]()
+    var runs = [UUID:Run]()
+    private let queue = DispatchQueue(label:"perch.history",qos:.utility)
+    private var monitoring = false
+    private var polling = false
+    private var historyEvents: HistoryEvents?
+    private var historyTimer: Timer?
+    private var queueTimer: Timer?
+    private var wakeObserver: NSObjectProtocol?
+    private var historyGeneration = 0
+    private var fullRefresh = false
+    private var changedHistory = Set<String>()
+    private var statusTimer: Timer?
+    private var activityRevision = 0
+    var current:Session? { sessions.first { $0.id == selected } }
+    var busy: Int {
+        _ = activityRevision
+        return sessions.lazy.filter { $0.status == .working }.count
+    }
+    var limits:Session? { sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }.max { $0.limitsDate < $1.limitsDate } }
+    func monitor() {
+        ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
+        monitoring = true
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName:NSWorkspace.didWakeNotification, object:nil, queue:.main
+        ) { [weak self] _ in
+            guard let self else {return}
+            if self.watch { self.refreshHistory(nil) }
+            else { self.drain() }
+        }
+        merge()
+        configureHistory()
+    }
+
+    private func configureHistory() {
+        historyGeneration += 1
+        historyEvents = nil
+        historyTimer?.invalidate()
+        historyTimer = nil
+        fullRefresh = false
+        changedHistory.removeAll()
+        guard watch else {
+            reading = false
+            disk.removeAll()
+            queue.async { [history] in history.clear() }
+            merge()
+            return
+        }
+        reading = disk.isEmpty
+        historyEvents = HistoryEvents { [weak self] paths in
+            self?.refreshHistory(paths)
+        }
+        // Recover from missing roots, unsupported mounts or missed events.
+        let interval: TimeInterval = historyEvents?.running == true ? 90 : 12
+        let timer = Timer.scheduledTimer(withTimeInterval:interval,repeats:true) { [weak self] _ in
+            self?.refreshHistory(nil)
+        }
+        timer.tolerance = interval * 0.2
+        historyTimer = timer
+        refreshHistory(nil)
+    }
+
+    private func refreshHistory(_ paths: [String]?) {
+        guard watch, !quitting else { return }
+        if let paths {
+            changedHistory.formUnion(paths.filter { History.affectsHistory($0) })
+        } else {
+            fullRefresh = true
+        }
+        guard !polling, fullRefresh || !changedHistory.isEmpty else { return }
+        let changes = fullRefresh ? nil : changedHistory
+        let generation = historyGeneration
+        fullRefresh = false
+        changedHistory.removeAll()
+        polling = true
+        queue.async { [self] in
+            let items = history.poll(changes:changes)
+            DispatchQueue.main.async { [self] in
+                polling = false
+                if watch && generation == historyGeneration {
+                    if disk != items {
+                        let ownedIDs = Set(owned.values.map(\.id))
+                        let workingIDs = Set(disk.lazy.filter { $0.status == .working }.map(\.id))
+                        let completed = items.filter {
+                            $0.phase == .finished && workingIDs.contains($0.id) && !ownedIDs.contains($0.id)
+                        }
+                        disk = items
+                        merge()
+                        for item in completed { finished(item) }
+                    }
+                    if reading { reading = false }
+                    drain()
+                }
+                // Writes received while reading are still pending.
+                refreshHistory([])
+            }
+        }
+    }
+
+    func scheduleQueueCheck() {
+        queueTimer?.invalidate()
+        queueTimer = nil
+        guard monitoring, !quitting else { return }
+        let now = Date()
+        guard let next = local.queue.lazy.filter({ !$0.held }).map({ $0.at ?? now }).min() else {return}
+        let delay = next > now ? next.timeIntervalSince(now) : 15
+        let timer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { [weak self] _ in
+            guard let self else { return }
+            if self.watch { self.refreshHistory(nil) }
+            else { self.drain() }
+        }
+        timer.tolerance = 1
+        queueTimer = timer
+    }
+
+    private func scheduleStatusExpiry() {
+        statusTimer?.invalidate()
+        statusTimer = nil
+        let now = Date()
+        guard let next = sessions.lazy.filter({ $0.phase == .working })
+            .map({ $0.time.addingTimeInterval(900.1) }).filter({ $0 > now }).min() else {return}
+        let timer = Timer(fire:next, interval:0, repeats:false) { [weak self] _ in
+            guard let self else {return}
+            self.activityRevision += 1
+            self.scheduleStatusExpiry()
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer,forMode:.common)
+        statusTimer = timer
+    }
+    func merge() {
+        var all = [String:Session]()
+        for s in local.chats.reversed() {all[s.id] = s}
+        for s in Array(disk.reversed())+Array(external.values) {
+            if let cached = all[s.id],cached.time > s.time {continue}
+            var s = s
+            if let cached = all[s.id] {
+                if s.last.isEmpty && s.phase != .working {s.last = cached.last}
+                if s.title.isEmpty {s.title = cached.title}
+                if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost}
+                if s.promptUsage == nil {s.promptUsage = cached.promptUsage}
+                if s.limits.isEmpty {s.limits = cached.limits;s.limitsDate = cached.limitsDate}
+                if s.subagents.isEmpty {s.subagents = cached.subagents}
+            }
+            all[s.id] = s
+        }
+        for s in owned.values.sorted(by:{ $0.time < $1.time }) {
+            var s = s
+            if let cached = all[s.id] {
+                if s.subagents.isEmpty {s.subagents = cached.subagents}
+                if s.activity.isEmpty {s.activity = cached.activity}
+                if cached.time.timeIntervalSince(s.time) > 3 && s.phase != .working { continue }
+                if s.limitsDate < cached.limitsDate { s.limits = cached.limits; s.limitsDate = cached.limitsDate }
+                if s.promptUsage == nil || cached.tokens > s.tokens {s.promptUsage = cached.promptUsage ?? s.promptUsage}
+                s.tokens = max(cached.tokens,s.tokens)
+            }
+            all[s.id] = s
+        }
+        func rank(_ s:Session)->Int {
+            if requests.contains(where:{$0.sessionID == s.id}) {return 0}
+            switch s.status {case .working:return 1;case .finished,.failed:return 2;default:return 3}
+        }
+        let ranked = all.values.map{ (rank($0),$0) }.sorted {
+            if $0.0 != $1.0 {return $0.0 < $1.0}
+            if $0.1.time == $1.1.time {return $0.1.id < $1.1.id}
+            return $0.1.time > $1.1.time
+        }.map{$0.1}
+        if sessions != ranked { sessions = ranked; scheduleStatusExpiry() }
+    }
+    func scan() {
+        scanning = true
+        DispatchQueue.global(qos:.utility).async {
+            let ports = Listener.scan()
+            DispatchQueue.main.async { self.listeners = ports; self.scanning = false }
+        }
+    }
+    func ask(_ request:Request) {
+        if local.rules.contains(where:{$0.matches(request)}) {request.decide(true,[:]);return}
+        requests.append(request)
+        merge()
+        if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
+        show(false)
+    }
+    func remove(_ id:UUID) {
+        requests.removeAll { $0.id == id }
+        if requests.isEmpty && screen == .approval { screen = current == nil ? .home : .detail }
+    }
+    func goHome() {
+        screen = .home;selected = "";draft = "";attachment = nil;notice = ""
+    }
+    func pick(_ directory:Bool = false) -> URL? {
+        choosing = true
+        defer { choosing = false; show(true) }
+        let p = NSOpenPanel()
+        p.canChooseDirectories = directory; p.canChooseFiles = !directory
+        if !directory { p.allowedContentTypes = [.png,.jpeg,.webP] }
+        NSApp.activate(ignoringOtherApps:true)
+        return p.runModal() == .OK ? p.url : nil
+    }
+    func startNew(_ choice:Agent? = nil) {
+        goHome()
+        if let choice {agent = choice}
+        detectChanges()
+        screen = .composer
+        if folder.isEmpty { folder = UserDefaults.standard.string(forKey:"project") ?? "" }
+    }
+    func send() {
+        let old = screen == .detail ? current : nil
+        let project = old?.folder ?? folder, kind = old?.agent ?? agent
+        let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty, !project.isEmpty else {return}
+        guard kind.images || attachment == nil else {notice = "Remove the image for this CLI.";return}
+        if let old,old.phase == .working {
+            local.queue.append(Turn(session:old,text:text,image:attachment))
+            draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
+        }
+        launch(kind,project,text,attachment,old,foreground:true)
+    }
+    func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool) {
+        guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return }
+        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id)
+        if old == nil { UserDefaults.standard.set(project,forKey:"project") }
+        let key = run.key
+        runs[key] = run
+        if foreground {
+            selected = run.session.id
+            draft = ""; attachment = nil; notice = ""; screen = .detail
+        }
+        if let old {run.session.started = old.started}
+        if old == nil && !kind.canReply {run.session.resumable = false}
+        let update = { [weak self,weak run] in
+            guard let self,let run else { return }
+            if let previous = self.owned[key]?.id,previous != run.session.id {
+                if self.selected == previous {self.selected = run.session.id}
+                for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
+            }
+            self.owned[key] = run.session
+            self.merge()
+        }
+        run.changed = update
+        run.ask = ask
+        run.resolved = remove
+        run.done = { [weak self] in
+            update()
+            guard let self,let latest = self.runs.removeValue(forKey:key)?.session else {return}
+            if self.quitting {return}
+            self.keep(latest)
+            self.owned.removeValue(forKey:key)
+            self.merge()
+            self.finished(latest)
+            self.drain()
+        }
+        update()
+        run.start()
+    }
+    var active: Run? { runs.values.first { $0.session.id == selected } }
+    func stopAll() {
+        quitting = true
+        historyEvents = nil
+        historyTimer?.invalidate()
+        queueTimer?.invalidate()
+        statusTimer?.invalidate()
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        for server in servers.all { server.stop() }
+        if sim.recording { sim.record() }
+        for run in Array(runs.values) { run.finish(.stopped) }
+    }
+    func copy(_ text:String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text,forType:.string)
+        notice = "Copied"
+        DispatchQueue.main.asyncAfter(deadline:.now()+1.6) { if self.notice == "Copied" { self.notice = "" } }
+    }
+}

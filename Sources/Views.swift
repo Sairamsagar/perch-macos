@@ -1,0 +1,217 @@
+import SwiftUI
+import ImageIO
+
+struct QueueView:View {
+    let store:Store
+    var id:String?
+    var body:some View {
+        ForEach(store.local.queue.filter{id == nil || $0.session.id == id}) { t in
+            VStack(alignment:.leading,spacing:5) {
+                HStack {
+                    Text(t.held ? "Paused · Review before sending" : t.at.map{"Autopilot · "+$0.formatted()} ?? "Queued · "+t.session.project).foregroundStyle(amber).font(.caption.bold())
+                    Spacer()
+                    if t.held {
+                        Button("Review"){
+                            store.selected = t.session.id;store.screen = .detail;store.draft = t.text;store.attachment = t.image
+                            store.local.queue.removeAll{$0.id == t.id};store.local.save()
+                        }.buttonStyle(Press())
+                    }
+                    Glyph("xmark","Cancel"){store.local.queue.removeAll{$0.id == t.id};store.local.save();store.scheduleQueueCheck()}
+                }
+                Text(t.text).lineLimit(3).textSelection(.enabled)
+            }.padding(9).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        }
+    }
+}
+struct ActivityView:View {
+    let store:Store
+    @LocalState private var full:UUID?
+    var body:some View {
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:10) {
+                QueueView(store:store)
+                ForEach(store.local.cards) { item in
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack {
+                            Circle().fill(mint).frame(width:7,height:7)
+                            Text(item.title).bold().lineLimit(1)
+                            Spacer()
+                            ActivityAge(date:item.time).foregroundStyle(muted).font(.caption)
+                            Glyph("xmark","Dismiss"){store.local.cards.removeAll{$0.id == item.id};store.local.save()}
+                        }
+                        Text(verbatim:item.message).lineLimit(full == item.id ? nil:3).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        if !item.paths.isEmpty {
+                            ScrollView(.horizontal) { HStack {
+                                ForEach(item.paths.indices,id:\.self){ i in
+                                    let url = URL(fileURLWithPath:item.paths[i])
+                                    Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label:{
+                                        AttachmentThumbnail(url:url,visible:store.page == .inbox)
+                                    }.buttonStyle(.plain)
+                                }
+                            } }
+                        }
+                        HStack {
+                            if !item.message.isEmpty {Button(full == item.id ? "Less":"Read full"){full = full == item.id ? nil:item.id}}
+                            if item.paths.count == 2 {Button("Compare"){
+                                store.before = NSImage(contentsOfFile:item.paths[0]);store.after = NSImage(contentsOfFile:item.paths[1]);store.page = .compare
+                            }}
+                            Spacer()
+                            if store.sessions.contains(where:{$0.id == item.session}) {
+                                Button("Open session"){store.selected = item.session;store.screen = .detail}.buttonStyle(Press(primary:true))
+                            }
+                        }.buttonStyle(Press())
+                    }.padding(12).background(card,in:RoundedRectangle(cornerRadius:14))
+                }
+                if store.local.cards.isEmpty && store.local.queue.isEmpty {
+                    Text("Finished sessions, photos and queued replies appear here.").foregroundStyle(muted).padding(.top,64)
+                }
+            }
+        }
+    }
+}
+struct ServerList:View {
+    @ObservedObject var servers:Servers
+    let pick:()->URL?
+    var body:some View {
+        HStack {Text("Project scripts").bold();Spacer();Button("Add project"){if let dir = pick(){servers.load(dir)}}.buttonStyle(Press(primary:true))}
+        if !servers.error.isEmpty {Text(servers.error).foregroundStyle(amber)}
+        ForEach(servers.all){ServerRow(server:$0)}
+    }
+}
+struct Plans:View {
+    let store:Store
+    let agent:Agent
+    let conn = Connections()
+    @LocalState var status = ""
+    @LocalState var confirm = false
+    var body:some View {
+        if agent == .codex || agent == .claude {
+            let report = agent == .codex ? store.limits:store.claudeLimits
+            HStack {
+                Text(agent.rawValue+" limits").bold()
+                Spacer()
+                if let report {Text(report.limitsDate.formatted()).foregroundStyle(muted).font(.caption)}
+            }
+            if let report {
+                ForEach(report.limits,id:\.minutes){window in
+                    let stale = window.reset < Date()
+                    VStack(alignment:.leading,spacing:6) {
+                        HStack{Text(window.label);Spacer();Text(stale ? "Waiting for update":"\(max(0,100-Int(window.used)))% left").foregroundStyle(window.used>85 ? amber:mint)}
+                        ProgressView(value:min(100,max(0,window.used)),total:100).tint(window.used>85 ? amber:mint)
+                        Text((stale ? "Last reset ":"Resets ")+window.reset.formatted()).font(.caption).foregroundStyle(muted)
+                    }.padding(12).background(card,in:RoundedRectangle(cornerRadius:12))
+                }
+            } else {Text("Waiting for the CLI to report usage.").foregroundStyle(muted)}
+        }
+        if agent == .claude {
+        let enabled = conn.hasLimits()
+        Button(enabled ? "Disconnect Claude limits":"Connect Claude limits"){confirm.toggle()}.buttonStyle(Press())
+        if confirm {
+            Text("Updates Claude Code’s status line in ~/.claude/settings.json. Perch saves a backup and leaves custom status lines untouched. Restart Claude after changing this.").foregroundStyle(muted)
+            Button("Confirm"){do {try conn.enableLimits(!enabled);status = enabled ? "Disconnected":"Connected"; if enabled {store.local.claudeUsage = nil;store.local.save()}} catch {status = "Unable to update settings. Check for an existing custom status line."};confirm = false}.buttonStyle(Press(primary:true))
+        }
+        if !status.isEmpty {Text(status).foregroundStyle(muted)}
+        }
+        if agent == .codex || agent == .claude {
+        Text("Autopilot").font(.headline)
+        Text("Choose a session to schedule a single follow-up one minute after a reported reset. Your Mac can sleep normally. Perch checks the schedule when it wakes.").font(.caption).foregroundStyle(muted)
+        QueueView(store:store)
+        }
+    }
+}
+struct SessionBody:View {
+    let store:Store
+    var s:Session
+    @LocalState private var showSchedule = false
+    @LocalState private var expanded = false
+    var body:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    Text(s.duration+"  ·  "+s.tokenText+(s.cost.map{"  ·  "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption).foregroundStyle(muted)
+                    Spacer()
+                    if s.resumable && s.agent.canReply {
+                        Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
+                        if [.codex,.claude].contains(s.agent) && s.phase != .working {
+                            Button("Autopilot"){showSchedule.toggle()}.buttonStyle(Press())
+                        }
+                    }
+                }
+                if showSchedule {
+                    let report = s.agent == .codex ? store.limits:store.claudeLimits
+                    let future = (report?.limits ?? []).filter{$0.reset>Date()}
+                    Text(future.isEmpty ? "No upcoming reset reported." : "Send “Continue where you left off.” once, one minute after reset. Choose a time only if the CLI won’t resume automatically. This uses your plan.").foregroundStyle(amber)
+                    ForEach(future,id:\.minutes) { l in
+                        Button("Schedule · "+l.reset.addingTimeInterval(60).formatted()) {store.schedule(s,limit:l);showSchedule = false}.buttonStyle(Press())
+                    }
+                }
+                if let usage = s.promptUsage { PromptUsageView(usage:usage) }
+                QueueView(store:store,id:s.id)
+                let children = store.sessions.filter{$0.parent == s.id}
+                if !children.isEmpty || !s.subagents.isEmpty {
+                    DisclosureGroup("Subagents") {
+                        ForEach(children) { child in
+                            Button {store.selected = child.id} label:{SessionRow(s:child)}.buttonStyle(.plain)
+                        }
+                        ForEach(s.subagents.indices,id:\.self) { i in Text(s.subagents[i]).font(.caption).foregroundStyle(muted) }
+                    }
+                }
+                if let messages = store.local.messages[s.id],messages.count > 2 {
+                    DisclosureGroup("Earlier messages",isExpanded:$expanded) {
+                        ForEach(0..<max(0,messages.count-(s.phase == .working ? 0:2)),id:\.self) { i in
+                            Text(verbatim:messages[i]).foregroundStyle(i%2 == 0 ? mint:Color.white).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                    }
+                }
+                if !s.title.isEmpty { Text(verbatim:s.title).fontWeight(.medium).padding(10).background(card,in:RoundedRectangle(cornerRadius:10)).textSelection(.enabled) }
+                if s.status == .working && !s.activity.isEmpty { Text(s.activity).lineLimit(2).foregroundStyle(mint) }
+                Text(verbatim:s.last.isEmpty ? (s.status == .working ? "Working…":"No response recorded yet."):s.last).lineSpacing(3).textSelection(.enabled)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+}
+struct ChatList:View {
+    let store:Store
+    var body:some View {
+        ScrollView {
+            LazyVStack {
+                ForEach(store.local.chats){s in
+                    HStack {
+                        Button{store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)
+                        Glyph("trash","Delete local chat copy"){
+                            store.local.chats.removeAll{$0.id == s.id};store.local.messages[s.id] = nil
+                            store.local.cards.removeAll{$0.session == s.id};store.local.save();store.merge()
+                        }
+                    }
+                }
+                if store.local.chats.isEmpty {
+                    Text("Start a chat with an installed agent. Use the Terminal button in a session to copy the resume command.").foregroundStyle(muted).padding()
+                }
+            }
+        }
+    }
+}
+
+/// Decode only a bounded thumbnail on a worker, and only if Inbox is visible.
+private struct AttachmentThumbnail:View {
+    let url:URL
+    let visible:Bool
+    @LocalState private var preview:NSImage?
+    var body:some View {
+        Group {
+            if let preview { Image(nsImage:preview).resizable().scaledToFit().frame(height:90) }
+            else { Label(url.lastPathComponent,systemImage:"doc").lineLimit(1) }
+        }
+        .task(id:visible) {
+            guard visible,preview == nil else {return}
+            let location = url
+            let result = await Task.detached(priority:.utility) { () -> CGImage? in
+                guard let source = CGImageSourceCreateWithURL(location as CFURL,nil) else {return nil}
+                let options:[CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:520,kCGImageSourceShouldCacheImmediately:true]
+                return CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary)
+            }.value
+            guard !Task.isCancelled,let result else {return}
+            preview = NSImage(cgImage:result,size:.zero)
+        }
+    }
+}

@@ -1,0 +1,93 @@
+Run 1
+screen (0.0, 0.0, 1512.0, 982.0) refresh ceiling 120 reduceMotion false stage flipped true mask flipped false
+Peek open gap ms 19 elapsed 6.9866589166922495
+PASS pass-through, dwell, pointer retention, leave grace, collapse, promotion, focus and suppression
+open height samples [32, 54, 79, 131, 181, 228, 270, 306, 337, 362, 383, 401, 415, 427, 446, 453, 460, 465, 470, 473, 477, 480, 482, 485, 487, 488, 490, 491, 492, 493, 493, 494, 494, 495, 495, 495, 495, 496]
+close height samples [496, 494, 487, 477, 438, 408, 373, 332, 292, 253, 219, 188, 162, 140, 120, 104, 90, 78, 67, 59, 52, 46, 41, 37, 35, 33, 32, 32]
+Route provider gap ms 21 after selection ms 17
+Route composer gap ms 23 after selection ms 17
+Route settings gap ms 18 after selection ms 29
+Route servers gap ms 18 after selection ms 10
+Route return gap ms 25 after selection ms 19
+close display-link intervals n=167 median 8.33 ms p95 8.34 ms max 16.66 ms >25 ms 0
+compact display-link intervals n=707 median 8.33 ms p95 8.35 ms max 16.66 ms >25 ms 0
+open display-link intervals n=205 median 8.33 ms p95 8.34 ms max 21.44 ms >25 ms 0
+peek display-link intervals n=258 median 8.33 ms p95 12.51 ms max 19.38 ms >25 ms 0
+reversal display-link intervals n=76 median 8.33 ms p95 8.35 ms max 16.32 ms >25 ms 0
+routes display-link intervals n=452 median 8.33 ms p95 11.70 ms max 25.01 ms >25 ms 1
+scroll display-link intervals n=356 median 8.33 ms p95 8.35 ms max 16.67 ms >25 ms 0
+tabs display-link intervals n=302 median 8.33 ms p95 12.51 ms max 17.49 ms >25 ms 0
+warmup display-link intervals n=105 median 8.33 ms p95 12.50 ms max 19.92 ms >25 ms 0
+First Sessions max 12.56 ms
+toggle dispatch median 3.79 ms max 5.15 ms
+Distinct session rows rendered 20
+PASS 8 transitions, 2 reversals, 10 tab changes, 11 routes, 6 scrolls, instant endpoints, injected Reduce Motion
+
+Run 2
+screen (0.0, 0.0, 1512.0, 982.0) refresh ceiling 120 reduceMotion false stage flipped true mask flipped false
+Peek open gap ms 19 elapsed 6.978368458279874
+PASS pass-through, dwell, pointer retention, leave grace, collapse, promotion, focus and suppression
+open height samples [32, 46, 99, 150, 199, 244, 284, 318, 347, 371, 390, 406, 420, 431, 453, 456, 462, 467, 471, 475, 478, 481, 483, 485, 487, 489, 490, 491, 492, 493, 494, 494, 495, 495, 495, 495, 495, 496]
+close height samples [496, 494, 487, 477, 461, 408, 373, 333, 292, 253, 219, 188, 162, 140, 120, 104, 90, 78, 67, 59, 52, 46, 41, 37, 35, 33, 32, 32]
+Route settings gap ms 24 after selection ms 24
+Route approval gap ms 24 after selection ms 19
+Route approval gap ms 21 after selection ms 41
+Route return gap ms 24 after selection ms 23
+close display-link intervals n=170 median 8.33 ms p95 8.35 ms max 16.66 ms >25 ms 0
+compact display-link intervals n=704 median 8.33 ms p95 8.35 ms max 16.67 ms >25 ms 0
+open display-link intervals n=205 median 8.33 ms p95 8.36 ms max 21.58 ms >25 ms 0
+peek display-link intervals n=259 median 8.33 ms p95 10.70 ms max 19.59 ms >25 ms 0
+reversal display-link intervals n=75 median 8.33 ms p95 8.35 ms max 16.51 ms >25 ms 0
+routes display-link intervals n=454 median 8.33 ms p95 12.51 ms max 24.99 ms >25 ms 0
+scroll display-link intervals n=363 median 8.33 ms p95 8.35 ms max 24.99 ms >25 ms 0
+tabs display-link intervals n=302 median 8.33 ms p95 12.50 ms max 17.10 ms >25 ms 0
+warmup display-link intervals n=104 median 8.33 ms p95 8.53 ms max 19.12 ms >25 ms 0
+First Sessions max 13.36 ms
+toggle dispatch median 2.19 ms max 5.52 ms
+Distinct session rows rendered 20
+PASS 8 transitions, 2 reversals, 10 tab changes, 11 routes, 6 scrolls, instant endpoints, injected Reduce Motion
+
+Run 3
+screen (0.0, 0.0, 1512.0, 982.0) refresh ceiling 120 reduceMotion false stage flipped true mask flipped false
+Peek peek gap ms 24 elapsed 2.76589049998438
+Peek open gap ms 22 elapsed 6.996379166666884
+PASS pass-through, dwell, pointer retention, leave grace, collapse, promotion, focus and suppression
+open height samples [32, 36, 88, 140, 190, 236, 277, 312, 342, 366, 387, 403, 417, 440, 447, 454, 461, 466, 470, 474, 477, 480, 483, 485, 487, 488, 490, 491, 492, 493, 494, 494, 495, 495, 495, 495, 495, 496]
+close height samples [496, 494, 487, 477, 438, 409, 373, 332, 292, 253, 219, 188, 162, 140, 120, 104, 90, 77, 67, 59, 52, 46, 41, 37, 35, 33, 32, 32]
+Change 1 Usage gap ms 24 after selection ms 24
+Route detail gap ms 23 after selection ms 17
+Route sessions gap ms 24 after selection ms 24
+Route provider gap ms 25 after selection ms 23
+Route composer gap ms 27 after selection ms 23
+Route simulator gap ms 18 after selection ms 11
+Route approval gap ms 25 after selection ms 20
+close display-link intervals n=167 median 8.33 ms p95 8.34 ms max 16.67 ms >25 ms 0
+compact display-link intervals n=703 median 8.33 ms p95 8.36 ms max 16.67 ms >25 ms 0
+open display-link intervals n=204 median 8.33 ms p95 8.35 ms max 20.40 ms >25 ms 0
+peek display-link intervals n=255 median 8.33 ms p95 8.39 ms max 24.99 ms >25 ms 0
+reversal display-link intervals n=76 median 8.33 ms p95 12.50 ms max 18.12 ms >25 ms 0
+routes display-link intervals n=451 median 8.33 ms p95 12.51 ms max 27.47 ms >25 ms 3
+scroll display-link intervals n=364 median 8.33 ms p95 8.34 ms max 16.66 ms >25 ms 0
+tabs display-link intervals n=300 median 8.33 ms p95 12.50 ms max 24.99 ms >25 ms 0
+warmup display-link intervals n=105 median 8.33 ms p95 12.50 ms max 21.23 ms >25 ms 0
+First Sessions max 12.52 ms
+toggle dispatch median 3.83 ms max 6.54 ms
+Distinct session rows rendered 20
+PASS 8 transitions, 2 reversals, 10 tab changes, 11 routes, 6 scrolls, instant endpoints, injected Reduce Motion
+
+screen (0.0, 0.0, 1512.0, 982.0) refresh ceiling 120 reduceMotion false stage flipped true mask flipped false
+Native entry
+PASS compact during dwell
+Live dwell 2.501 s
+PASS retained peek without focus
+Native exit
+Live exit 0.211 s
+PASS native tracking and dismissal
+
+screen (0.0, 0.0, 1512.0, 982.0) refresh ceiling 120 reduceMotion false stage flipped true mask flipped false
+Native entry
+PASS compact during dwell
+Live dwell 2.501 s
+PASS retained peek without focus
+Click the preview to expand
+PASS native click opened full tray (604.0, 496.0) key true

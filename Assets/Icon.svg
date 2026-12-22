@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="4096" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="base" x1=".43" y1="0" x2=".6" y2="1"><stop stop-color="#1a2c3c"/><stop offset=".52" stop-color="#0b141f"/><stop offset="1" stop-color="#080b14"/></linearGradient>
+  <linearGradient id="edge" x1="0" y1="0" x2=".13" y2="1"><stop stop-color="#7f9ca7"/><stop offset=".46" stop-color="#2b3e4f"/><stop offset="1" stop-color="#152033"/></linearGradient>
+  <radialGradient id="glow" cx=".46" cy=".26" r=".71"><stop stop-color="#2ac3bf" stop-opacity=".24"/><stop offset="1" stop-color="#2ac3bf" stop-opacity="0"/></radialGradient>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="175%"><feGaussianBlur stdDeviation="17"/></filter>
+  <path id="squircle" d="M512 86H385C266 86 206 96 155 147S86 266 86 385V639C86 758 96 818 147 869S266 938 385 938H639C758 938 818 928 869 877S938 758 938 639V385C938 266 928 206 877 155S758 86 639 86Z"/>
+</defs>
+<use href="#squircle" filter="url(#shadow)" transform="translate(0 22)" opacity=".44"/>
+<use href="#squircle" fill="url(#base)" stroke="url(#edge)" stroke-width="5"/>
+<use href="#squircle" fill="url(#glow)"/>
+<g transform="translate(139 167) scale(1.44)"><!--mark--></g></svg>

@@ -1,0 +1,49 @@
+import SwiftUI
+
+// Build separately with Design/preview.sh. Sample sessions never ship in Perch.app.
+extension AppController {
+    func preview() {
+        store.local = LocalStateFile()
+        store.reading = false; store.shortcut = true;store.ready = true
+        store.sessions = [
+            Session(started:Date(timeIntervalSinceNow:-413),agent:.codex,folder:"/Projects/Orchard",title:"Add keyboard navigation to the gallery",tokens:43281,cost:0.35,phase:.working),
+            Session(started:Date(timeIntervalSinceNow:-870),agent:.claude,folder:"/Projects/Fieldnotes",title:"Review the new offline sync flow",tokens:71241,cost:0.82,phase:.finished,time:Date(timeIntervalSinceNow:-240)),
+            Session(started:Date(timeIntervalSinceNow:-952),agent:.codex,folder:"/Projects/Tide",title:"Run the snapshot tests on macOS",tokens:17342,cost:0.15,phase:.finished,time:Date(timeIntervalSinceNow:-720))]
+        let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
+        store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
+
+        print("Vector marks loaded",Artwork.all.count)
+        let screens:[(String,Page,Screen)] = [
+            ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
+            ("Chat",.providers,.composer), ("Settings",.providers,.settings),
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home)
+        ]
+        for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
+            for (name,page,scr) in screens {
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:name != "Compact")
+                store.page = page;store.screen = scr;store.focusedAgent = .gemini
+                store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
+                let isPeek = ["Peek","Review","Idle"].contains(name)
+                let peek = PeekLayout(NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:false))
+                let size = isPeek ? peek.frame.size:layout.frame.size
+                let original = store.sessions
+                if name == "Idle" { store.sessions = [] }
+                let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                let win = NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:.borderless,backing:.buffered,defer:false)
+                win.isOpaque = false
+                win.backgroundColor = .clear
+                h.sizingOptions = []
+                win.contentView = h
+                h.appearance = NSAppearance(named:.darkAqua)
+                h.frame = NSRect(origin:.zero,size:size)
+                h.layoutSubtreeIfNeeded()
+                if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
+                    h.cacheDisplay(in:h.bounds,to:rep)
+                    try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
+                }
+                if name == "Idle" {store.sessions = original}
+            }
+        }
+        exit(0)
+    }
+}

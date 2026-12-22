@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible problem with Perch
+title: "[Bug] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Perch version, macOS version, Mac model and provider
+      description: Include the CLI version if it is relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce and what happened
+      description: Use a sample project and redact names, local paths, session IDs and account details.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

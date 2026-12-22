@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Perch — Coding agents in your Mac’s notch</title>
+<meta name="description" content="Switch between 13 coding agents, review tool requests, and pick up a session from the top of your Mac.">
+<link rel="icon" href="marks/Perch.svg">
+<link rel="stylesheet" href="perch.css">
+</head>
+<body id="top">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="pet" viewBox="-1 -1 17 15"><g shape-rendering="crispEdges"><path fill="#152d3a" d="M6-1h2v1h4v2h1v3h2v1h1v2h-3v2h-2v1H9v3H3v-2H2v-2H0V9h-1V5h2v1h1V2h1V1h2V0h1Z"/><path fill="var(--body,#7be2bc)" d="M6 0h2v1h3v1h-1v1h2v7h-2v1H4v-1H2V9H1V8H0V6h1v1h2V3h1V2h2Z"/><path fill="var(--wing,#3aaf90)" d="M1 7h3V6h3v2H6v1H3V8H1Z"/><path fill="#fff9e9" d="M8 6h4v3h-1v1H6V9h1V8h1Z"/><path fill="#13212e" d="M9 4h2v2H9z"/><path fill="white" d="M9 4h1v1H9z"/><path fill="#ffb647" d="M12 5h2v1h1v1h-3zM5 11h1v2H4v-1h1zM8 11h1v2H7v-1h1z"/></g></symbol>
+</defs></svg>
+<nav class="wrap">
+  <a class="brand" href="#top"><img src="marks/Perch.svg" alt="" width="38" height="38">Perch</a>
+  <div class="links"><a href="#providers">Providers</a><a href="#demo">Demo</a><a href="#features">Features</a><a href="#faq">FAQ</a></div>
+  <a class="action small" href="Perch.zip" download><svg width="17" height="17"><use href="#down"/></svg>Download</a>
+</nav>
+<main>
+<header class="hero wrap">
+  <div class="intro">
+    <p class="eyebrow"><span class="light"></span>Perch 1.4.4 for macOS</p>
+    <h1>Your agents,<br> <span>one notch.</span></h1>
+    <p class="lead">Start a chat, approve a command, or check a running session from the top of your Mac. Perch works with 13 coding agents.</p>
+    <div class="actions"><a class="action solid" href="Perch.zip" download>Download for Mac</a>
+      <a class="more" href="#demo">Try the demo <span>↘</span></a></div>
+    <div class="meta">Apple silicon <b>·</b> macOS 14+ <b>·</b> Local build</div>
+  </div>
+  <div class="device">
+    <div class="bezel">
+      <div class="screen">
+        <svg class="wall" viewBox="0 0 780 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky" x2=".08" y2="1"><stop stop-color="#142847"/><stop offset=".42" stop-color="#215c83"/><stop offset="1" stop-color="#63eaca"/></linearGradient>
+            <linearGradient id="wave" x1=".45" y1=".2" x2=".7" y2="1"><stop stop-color="#5bdec7"/><stop offset=".48" stop-color="#156397"/><stop offset="1" stop-color="#091528"/></linearGradient>
+            <linearGradient id="edge" x1=".3" y1=".02" x2=".65" y2=".9"><stop stop-color="#b2fcf6"/><stop offset=".055" stop-color="#57cfcc"/><stop offset=".5" stop-color="#194960"/><stop offset="1" stop-color="#081727"/></linearGradient>
+          </defs>
+          <path fill="url(#sky)" d="M0 0H780V600H0Z"/>
+          <path fill="url(#wave)" d="M0 69C174 401 395 394 780 53V600H0Z"/>
+          <path fill="url(#edge)" d="M0 108C101 211 90 463 594 464L780 620H0Z"/>
+          <path fill="url(#edge)" d="M780 171C700 223 696 460 0 502V625H780Z"/>
+          <path fill="url(#wave)" d="M780 317C503 485 622 381 0 588V629H780Z"/>
+        </svg>
+        <div class="menubar"><span>Finder</span><span>9:41</span></div>
+        <img id="shot" alt="Perch with all 13 provider choices in a 14-inch MacBook Pro layout" src="preview/14-Providers.png">
+      </div>
+    </div>
+    <div class="switches" aria-label="Sample panel previews">
+      <div class="views"><button aria-pressed="true">Providers</button><button>Sessions</button><button>Usage</button><button>Chat</button><button>Compact</button><button>Peek</button></div>
+      <div class="sizes"><button aria-label="14-inch MacBook Pro" aria-pressed="true">14″</button><button aria-label="16-inch MacBook Pro">16″</button></div>
+    </div>
+  </div>
+</header>
+<section id="providers" class="wrap section providers">
+  <p class="eyebrow">Providers</p><h2>Which agent are you using?</h2>
+  <p>Choose a logo to see how the app connects to that agent.</p>
+  <div class="marks" aria-label="Supported providers"></div>
+  <div class="selected" aria-live="polite"><strong id="provider-name">Codex</strong><span id="transport">App server</span></div>
+</section>
+<section id="demo" class="wrap section split">
+  <div><p class="eyebrow">Interactive demo</p><h2>Stay in your editor.</h2><p>Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> to open Perch. Rest the pointer over the notch for 2.5 seconds to preview activity. Click at any time to open the full tray.</p>
+  <div class="modes" aria-label="Demo views"><button>Approvals</button><button>Replies</button><button>Sessions</button><button>Usage</button></div>
+  <p class="fine">This demo uses sample data. No commands run.</p></div>
+  <div class="live">
+    <div class="agent"><img id="agent-logo" src="marks/claude.svg" alt="" width="26" height="26"><span id="agent">Claude Code</span><small id="status">Needs you</small><button aria-label="Reset demo" id="reset">↻</button></div>
+    <div aria-live="polite" class="demo"></div>
+  </div>
+</section>
+<section id="features" class="wrap section split details">
+  <div><p class="eyebrow">Features</p><h2>Pick up where<br>you left off.</h2>
+  <p>Search for a project, read the latest response, or queue a follow-up while a session is running.</p>
+  <div class="chooser" id="companions" aria-label="Companion colors"></div><p class="fine">Prefer a companion? Pick from 13 in Settings.</p></div>
+  <div class="list">
+    <article><h3>Track usage</h3><p>See local sessions and reported tokens for every provider. Codex and Claude Code also support plan windows and scheduled follow-ups.</p></article>
+    <article><h3>Review changes</h3><p>Drag a divider between two screenshots or highlight changed pixels. Capture the iOS Simulator when Xcode is installed.</p></article>
+    <article><h3>Manage local servers</h3><p>Start, restart, and stop project scripts. Read their logs or open a localhost address in the browser.</p></article>
+  </div>
+</section>
+<section class="wrap section split faq" id="faq">
+  <h2>Good to know.</h2>
+  <div>
+    <details><summary>How do I get started?</summary><p>Open Perch on your Mac. Press Control Option Space, choose a provider, and select New chat. You’ll need that provider’s CLI installed and signed in. The download includes the widget. Each CLI is installed separately.</p></details>
+    <details><summary>Does it fit my display?</summary><p>Perch measures the camera housing and menu bar, including on scaled displays. On screens without a notch, it switches to a floating compact panel.</p></details>
+    <details><summary>Can I connect an existing terminal session?</summary><p>Perch reads compatible local history. For supported hooks, open Settings, review the exact file and confirm the connection, then restart the CLI. Other providers connect directly when you start a chat in Perch.</p></details>
+    <details><summary>What stays on my Mac?</summary><p>Perch stores local sessions, project rules, queued messages, and Inbox items on your Mac. Each CLI sends your prompts and attachments according to that provider’s account and privacy settings.</p></details>
+    <details><summary>Is this build signed?</summary><p>This is a locally signed, ad hoc Apple silicon build. It hasn’t been notarized by Apple. The project includes Swift source and a build script.</p></details>
+  </div>
+</section>
+</main>
+<footer class="wrap"><a href="#top" class="brand"><img src="marks/Perch.svg" alt="" width="34" height="34">Perch</a><a href="marks/NOTICE.txt">Icon credits</a><a href="#top">Back to top ↑</a></footer>
+<script src="demo.js"></script>
+</body></html>

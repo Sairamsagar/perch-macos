@@ -1,0 +1,96 @@
+import SwiftUI
+extension Panel {
+    func empty(_ symbol:String,_ title:String,_ text:String) -> some View {
+        VStack(spacing:9) {
+            Spacer()
+            Image(systemName:symbol).font(.title).foregroundStyle(mint)
+            Text(title).font(.headline)
+            Text(text).foregroundStyle(muted).multilineTextAlignment(.center)
+            Spacer()
+        }.frame(maxWidth:.infinity).padding()
+    }
+    var ports:some View {
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:8) {
+            ServerList(servers:store.servers){store.pick(true)}
+            Divider()
+            HStack { Text("Local TCP listeners").bold(); Spacer(); Glyph("arrow.clockwise","Refresh") { store.scan() } }
+            if store.scanning { ProgressView().controlSize(.small) }
+            else if store.listeners.isEmpty { empty("network","No listeners found","Refresh after starting your dev server.") }
+            Group {
+                Group {
+                    ForEach(store.listeners) { l in
+                        HStack {
+                            Text(":\(String(l.port))").font(.system(.body,design:.monospaced)).foregroundStyle(mint).frame(width:64,alignment:.leading)
+                            Text(l.name).lineLimit(1)
+                            Spacer()
+                            Text("PID \(l.pid)").font(.caption).foregroundStyle(muted)
+                            Glyph("arrow.up.right.square","Open localhost in browser") { NSWorkspace.shared.open(URL(string:"http://localhost:\(l.port)")!) }
+                        }.padding(9).background(card,in:RoundedRectangle(cornerRadius:11))
+                    }
+                }
+            }
+            Text("Open HTTP servers only. This list also includes system services.").foregroundStyle(muted).font(.caption)
+            }
+        }
+    }
+    var compare:some View {
+        VStack(spacing:12) {
+            HStack {
+                Button("Choose before") { if let u = store.pick() { store.before = NSImage(contentsOf:u) } }.buttonStyle(Press())
+                Button("Choose after") { if let u = store.pick() { store.after = NSImage(contentsOf:u) } }.buttonStyle(Press())
+                Spacer()
+                Toggle("Difference",isOn:$difference).toggleStyle(.switch).controlSize(.mini)
+            }
+            if let a = store.before,let b = store.after {
+                GeometryReader { geo in
+                    ZStack(alignment:.leading) {
+                        Image(nsImage:a).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                        Image(nsImage:b).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                            .mask(alignment:.leading) { Rectangle().frame(width:geo.size.width*(difference ? 1:split)) }.blendMode(difference ? .difference:.normal)
+                        if !difference { Rectangle().fill(mint).frame(width:2).offset(x:geo.size.width*split) }
+                    }.compositingGroup().contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged { split = min(1,max(0,$0.location.x/geo.size.width)) })
+                }
+                if !difference { Slider(value:$split,in:0...1) }
+            } else { empty("rectangle.split.2x1","Compare two screenshots",store.before != nil ? "Before selected. Choose an after image." : store.after != nil ? "After selected. Choose a before image." : "Drag across two images or highlight changed pixels.") }
+        }
+    }
+    @ViewBuilder var detail:some View {
+        if let s = store.current {
+            HStack {
+                AgentIcon(agent:s.agent)
+                VStack(alignment:.leading) {
+                    Text(s.project).font(.headline).lineLimit(1)
+                    Text(s.folder).font(.caption).foregroundStyle(muted).lineLimit(1).truncationMode(.middle).help(s.folder)
+                }
+                Spacer()
+                Text(s.status.rawValue).foregroundStyle(mint).font(.caption)
+                Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
+                Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
+            }
+            SessionBody(store:store,s:s)
+            if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
+            if s.agent.canReply && s.resumable {
+                Text(s.phase == .working ? "Queue a reply for the next available turn." : "Follow-ups resume this session through its CLI.").font(.caption).foregroundStyle(muted)
+            }
+        } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
+    }
+    func input(disabled:Bool)->some View {
+        let locked = disabled || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        return VStack(spacing:8) {
+            TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
+            HStack {
+                if (store.current?.agent ?? store.agent).images {
+                    Glyph("paperclip","Attach a screenshot") { if let u = store.pick() { store.attachment = u } }
+                    Glyph("doc.on.clipboard","Paste screenshot"){if !store.pasteImage(){store.notice = "No image on clipboard"}}
+                }
+                if let file = store.attachment {
+                    Text(file.lastPathComponent).lineLimit(1).font(.caption)
+                    Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
+                }
+                Spacer()
+                Button(store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { store.send() }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked)
+            }
+        }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
+    }
+}

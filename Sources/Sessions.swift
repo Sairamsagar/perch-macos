@@ -1,0 +1,76 @@
+import SwiftUI
+struct SessionRow:View {
+    let s:Session
+    @LocalState private var hover = false
+    var body:some View {
+        HStack(spacing:11) {
+            AgentIcon(agent:s.agent)
+            VStack(alignment:.leading,spacing:5) {
+                HStack(spacing:6) {
+                    Text(s.project).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    Text(s.agent.rawValue).font(.caption).foregroundStyle(muted)
+                    Spacer()
+                    if s.status == .working { Dot();Text("Working").foregroundStyle(mint).font(.caption) }
+                    else { ActivityAge(date:s.time).font(.caption).foregroundStyle(muted).lineLimit(1) }
+                }
+                Text(s.duration+" · "+s.tokenText+(s.cost.map{" · "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption2).foregroundStyle(muted)
+                Text(s.summary).foregroundStyle(Color(white:0.75)).lineLimit(1).font(.system(size:12))
+            }
+            Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+        }.padding(11).surface(14,hover:hover)
+            .contentShape(Rectangle()).onHover { hover = $0 }
+    }
+}
+
+struct SessionList:View {
+    @Bindable var store:Store
+    var body:some View {
+        let filtered = store.sessions.filter { s in
+            (store.providerFilter == nil || s.agent == store.providerFilter) &&
+            (store.query.isEmpty || (s.folder+" "+s.agent.rawValue+" "+s.summary).localizedCaseInsensitiveContains(store.query))
+        }
+        HStack(spacing:7) {
+            Image(systemName:"magnifyingglass").foregroundStyle(muted)
+            TextField("Search sessions",text:$store.query).textFieldStyle(.plain)
+            if !store.query.isEmpty {Glyph("xmark.circle.fill","Clear"){store.query = ""}}
+            Menu {
+                Picker("Provider",selection:$store.providerFilter) {
+                    Text("All providers").tag(nil as Agent?)
+                    ForEach(Agent.allCases){a in Text(a.rawValue).tag(Optional(a))}
+                }.pickerStyle(.inline)
+            } label: {
+                HStack(spacing:6) {
+                    Text(store.providerFilter?.rawValue ?? "All providers").lineLimit(1)
+                    Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
+                }.contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Provider")
+        }.padding(.horizontal,10).frame(height:36).surface(10)
+        if filtered.isEmpty {
+            VStack(spacing:10) {
+                Image(systemName:"rectangle.stack").font(.title).foregroundStyle(muted)
+                Text(store.reading ? "Reading sessions…":"No matching sessions").font(.headline)
+                Text("Start a chat or change the filters.").foregroundStyle(muted)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        } else {
+            ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing:7) {
+                    ForEach(filtered) { s in
+                        Button {store.selected = s.id;store.screen = .detail;store.notice = ""} label:{SessionRow(s:s)}.buttonStyle(.plain)
+                        #if PERCH_MOTION
+                        .onAppear {MotionProbe.probe?.visibleRows.insert(s.id)}
+                        #endif
+                    }
+                }
+            }
+            #if PERCH_MOTION
+            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("PerchScrollProbe"))) { message in
+                if let idx = message.object as? Int, filtered.indices.contains(idx) {
+                    withAnimation(.linear(duration:0.46)) {proxy.scrollTo(filtered[idx].id,anchor:.top)}
+                }
+            }
+            #endif
+            }
+        }
+    }
+}
