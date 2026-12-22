@@ -28,10 +28,19 @@ The log reader scans uncompressed local Codex and Claude JSONL files and compati
 
 ## Validation
 
-- The 2.0 build passed 239 local checks on December 22, 2026, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
+- The 2.0 build passed 254 local checks on December 22, 2026, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
 - The live app exposed all 13 providers in Providers, Usage and New chat. All eight tabs were exercised, along with changing agents, switching image support, and reopening with the global shortcut. [Motion measurements and display coverage](Design/README.md) describe the separate performance run.
 - Xcode and a booted iOS runtime were unavailable. Simulator device parsing was tested against a fixture. Live preview, capture, recording and appearance changes remain unverified.
-- Perch displays plan windows for Codex and Claude Code. Each of the 13 rows includes local session counts and any reported tokens. The other providers have no account-level quota integration in this build. Claude limits use CLI status updates. The account polling and credential-reading behavior described by Mote is not replicated. The reset scheduler is manually armed per session. No actual paid continuation was sent.
+- Perch displays account plan windows for Claude Code, Codex, Antigravity and Grok Build. Each was checked against a signed-in account on December 22, 2026:
+
+  | CLI | Version | How Perch asks |
+  |---|---|---|
+  | Claude Code | 2.1.332 | `get_usage` control request in stream-json mode |
+  | Codex | 0.163.0 | `account/rateLimits/read` on the app server |
+  | Antigravity | 1.5.9 | `agy --print /usage --output-format json` |
+  | Grok Build | 1.0.116 | `_x.ai/billing` over the Agent Client Protocol |
+
+  The Claude and Grok requests can change without notice. Perch then keeps the last answer and says so. The other providers have no account-level quota integration in this build. Perch does not read credentials. The reset scheduler is manually armed per session. No actual paid continuation was sent.
 - The 13 animated companions are original Perch artwork. Mote branding, checkout, licence activation and its hosted software update service are outside this local build.
 
 ## Protocol references

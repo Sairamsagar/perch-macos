@@ -4,7 +4,10 @@
 
 - Added **Next**, the page Perch opens on. It lists what needs you in order: requests that block an agent, failed runs, paused messages, finished replies and plan windows close to their limit.
 - Drag the compact strip anywhere on a display without a notch. The tray opens from that spot. Every display keeps its own position across restarts, reconnects and resolution changes, with no limit on the number of displays.
-- Added per-display settings to always show a strip, show it only while agents are busy, or hide it. The same menu sets a position without dragging and copies it to your other external displays.
+- Added per-display settings to always show a strip, show it only while agents are busy, or hide it. You can also pick a position without dragging and copy the setup to your other external displays.
+- **Usage** shows your plan, each limit and its reset time for Claude Code, Codex, Antigravity and Grok Build, plus free resets that Codex has granted you. Each CLI answers with its own sign-in. A check sends no prompt.
+- The hover preview shows plan usage while no agent is running.
+- Choose how long to hover before the preview opens, from 0.1 to 3600 seconds. The default is now 0.5 seconds instead of 2.5.
 - Added an optional sound when an agent needs you.
 - A finished subagent no longer opens the tray or adds an Inbox card. The parent session reports the result.
 - A paused message whose session is gone now opens in a new chat instead of being lost.

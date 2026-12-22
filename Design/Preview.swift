@@ -9,6 +9,12 @@ extension AppController {
             Session(started:Date(timeIntervalSinceNow:-413),agent:.codex,folder:"/Projects/Orchard",title:"Add keyboard navigation to the gallery",tokens:43281,cost:0.35,phase:.working),
             Session(started:Date(timeIntervalSinceNow:-870),agent:.claude,folder:"/Projects/Fieldnotes",title:"Review the new offline sync flow",tokens:71241,cost:0.82,phase:.finished,time:Date(timeIntervalSinceNow:-240)),
             Session(started:Date(timeIntervalSinceNow:-952),agent:.codex,folder:"/Projects/Tide",title:"Run the snapshot tests on macOS",tokens:17342,cost:0.15,phase:.finished,time:Date(timeIntervalSinceNow:-720))]
+        let hour = 3600.0
+        store.local.plans = [
+            "claude":PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"5-hour",minutes:300,used:32,reset:Date(timeIntervalSinceNow:2*hour)),PlanWindow(label:"Week",minutes:10080,used:47,reset:Date(timeIntervalSinceNow:61*hour))]),
+            "codex":PlanReport(agent:.codex,plan:"ChatGPT Plus",windows:[PlanWindow(label:"5-hour",minutes:300,used:88,reset:Date(timeIntervalSinceNow:hour)),PlanWindow(label:"Week",minutes:10080,used:21,reset:Date(timeIntervalSinceNow:88*hour))],notes:["1 free reset · next expires Fri, Jan 8"]),
+            "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))]),
+            "grok":PlanReport(agent:.grok,plan:"Free",windows:[PlanWindow(label:"Weekly credits",minutes:0,used:nil,reset:Date(timeIntervalSinceNow:40*hour))],notes:["Grok reports no percentage for this plan"])]
         let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
         store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
 

@@ -10,15 +10,20 @@ These choices came from public issues in other notch apps, checked December 22, 
 |---|---|---|
 | Move the strip freely and remember it per display | [Vibe Island #180](https://github.com/vibeislandapp/vibe-island/issues/180), [Mio Island #12](https://github.com/MioMioOS/MioIsland/issues/12) | Drag anywhere, saved per display |
 | Show it on every screen | [Vibe Island #10](https://github.com/vibeislandapp/vibe-island/issues/10) | Any number of displays, each configurable |
-| Hide it while nothing runs | [Notchi #36](https://github.com/sk-ruban/notchi/issues/36) | Only when agents are busy |
+| Hide it while nothing runs | [Notchi #36](https://github.com/sk-ruban/notchi/issues/36) | Show it only when busy |
 | Hear when an agent needs an answer | [Vibe Notch #50](https://github.com/farouqaldori/vibe-notch/issues/50) | Optional sound |
+| See plan limits and resets without opening each tool | [Claude Code #80261](https://github.com/anthropics/claude-code/issues/80261), [Codex #1986](https://github.com/openai/codex/issues/1986) | Usage page and hover preview |
 | Stay quiet when only a subagent finishes | [Vibe Notch #36](https://github.com/farouqaldori/vibe-notch/issues/36), [Vibe Island #223](https://github.com/vibeislandapp/vibe-island/issues/223) | Parent session reports |
 
 ## Candidates for the next round
 
-- Show remaining plan usage in the compact strip. ([Vibe Island #26](https://github.com/vibeislandapp/vibe-island/issues/26), [Codex Island #32](https://github.com/ericjypark/codex-island/issues/32))
-- Show several agents in the strip on wide displays. ([Notchi #24](https://github.com/sk-ruban/notchi/issues/24))
-- Follow sessions on another machine over SSH. ([Notchi #33](https://github.com/sk-ruban/notchi/issues/33), [Vibe Island #60](https://github.com/vibeislandapp/vibe-island/issues/60))
+- Jump to the exact terminal or editor window of a session. ([Open Island #173](https://github.com/Octane0411/open-vibe-island/issues/173))
+- Review what an agent changed before accepting it. ([Codex #2998](https://github.com/openai/codex/issues/2998))
+- Alerts on a phone when an agent finishes or needs approval. ([Claude Code #29438](https://github.com/anthropics/claude-code/issues/29438), [#28765](https://github.com/anthropics/claude-code/issues/28765))
+- Continue automatically after a limit resets, or use a banked Codex reset. ([Codex #21073](https://github.com/openai/codex/issues/21073), [#32218](https://github.com/openai/codex/issues/32218))
+- Show plan usage in the compact strip. ([Vibe Island #26](https://github.com/vibeislandapp/vibe-island/issues/26), [Codex Island #32](https://github.com/ericjypark/codex-island/issues/32))
+- Start each chat in its own Git worktree. ([Codex #12862](https://github.com/openai/codex/issues/12862))
+- Follow sessions on another machine over SSH. ([Codex #10450](https://github.com/openai/codex/issues/10450), [Notchi #33](https://github.com/sk-ruban/notchi/issues/33), [Vibe Island #60](https://github.com/vibeislandapp/vibe-island/issues/60))
 
 ## Ongoing work
 

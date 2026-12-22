@@ -218,7 +218,7 @@ struct NextView: View {
             Stat(value:"\(next.working.count)",label:"Working",tint:next.working.isEmpty ? .white:mint) {store.navigate(.sessions)}
             Stat(value:"\(next.finishedToday)",label:"Done today",tint:.white) {store.navigate(.sessions)}
             if let tight = next.tightest {
-                Stat(value:"\(max(0,100-Int(tight.limit.used)))%",label:"\(tight.agent == .claude ? "Claude":"Codex") left",
+                Stat(value:"\(max(0,100-Int(tight.limit.used)))%",label:"\(tight.agent.short) left",
                      tint:tight.limit.used >= NextSteps.nearLimit ? amber:.white) {store.navigate(.usage)}
             }
         }

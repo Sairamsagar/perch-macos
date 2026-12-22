@@ -20,6 +20,7 @@ struct Limit: Codable,Equatable {
     var minutes: Int
     var used: Double
     var reset: Date
+    init(minutes: Int,used: Double,reset: Date) { self.minutes = minutes;self.used = used;self.reset = reset }
     init?(_ value: JSON) {
         minutes = value.num("window_minutes") + value.num("windowDurationMins")
         used = (value["used_percent"] as? Double) ?? (value["usedPercent"] as? Double) ?? 0

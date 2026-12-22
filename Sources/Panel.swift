@@ -39,7 +39,7 @@ struct Panel:View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
         let visible = layout.expanded && playback.visible
-        let timestampPage = [.next,.sessions,.inbox,.chats].contains(store.page)
+        let timestampPage = [.next,.sessions,.inbox,.chats,.usage].contains(store.page)
         let detailShowsAges = store.screen == .detail || (store.screen == .provider && store.page == .usage)
         let updateAges = visible && ((store.screen == .home && timestampPage) || detailShowsAges)
         let read = visible && store.screen == .detail ? store.current.flatMap { $0.status == .working ? nil:$0 }:nil
@@ -122,7 +122,7 @@ struct Panel:View {
                         HStack(spacing:5) { Image(systemName:"plus");Text("New chat") }
                     }.buttonStyle(Press(primary:store.page != .next))
                 case .usage:
-                    Text("On this Mac").font(.caption).foregroundStyle(muted)
+                    Glyph("arrow.clockwise","Check plan usage now"){store.refreshPlans()}
                 default: EmptyView()
                 }
             } else {
@@ -139,7 +139,7 @@ struct Panel:View {
     }
     private var count:Int? {
         switch store.page {
-        case .providers,.usage:return Agent.allCases.count
+        case .providers:return Agent.allCases.count
         case .chats:return store.local.chats.count
         case .sessions:return store.sessions.count
         case .inbox:return store.local.queue.count+store.local.cards.count
@@ -168,7 +168,9 @@ struct Panel:View {
             VStack(spacing:12) {SessionList(store:store)}
                 .environment(\.activityClock,showing && store.page == .sessions ? playback:nil)
                 .onPage(.sessions,store.page)
-            UsageView(store:store).onPage(.usage,store.page)
+            UsageView(store:store)
+                .environment(\.activityClock,showing && store.page == .usage ? playback:nil)
+                .onPage(.usage,store.page)
             ActivityView(store:store)
                 .environment(\.activityClock,showing && store.page == .inbox ? playback:nil)
                 .onPage(.inbox,store.page)

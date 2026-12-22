@@ -56,6 +56,7 @@ struct LocalStateFile:Codable {
     var keepImages = false
     /// Optional, so state files written before 2.0 still decode.
     var reviewed: [String:Date]?
+    var plans: [String:PlanReport]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -75,7 +76,7 @@ struct LocalStateFile:Codable {
 }
 extension Store {
     var claudeLimits:Session? {
-        (sessions.filter{$0.agent == .claude && !$0.limits.isEmpty}+[local.claudeUsage].compactMap{$0}).max{$0.limitsDate < $1.limitsDate}
+        (sessions.filter{$0.agent == .claude && !$0.limits.isEmpty}+[local.claudeUsage,planSession(.claude)].compactMap{$0}).max{$0.limitsDate < $1.limitsDate}
     }
     func card(_ title:String,_ message:String,id:String = "",paths:[String] = [],expand:Bool = true) {
         local.cards.insert(Card(title:title,message:message,session:id,paths:paths),at:0)

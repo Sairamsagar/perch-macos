@@ -144,6 +144,7 @@ final class PanelMotion {
         viewport.addSubview(stage)
         hover.frame = b.frame
         hover.peekFrame = layout.frame
+        hover.enterDelay = { [weak store] in store?.hoverDelay ?? 0.5 }
         hover.changed = { [weak self] show in
             guard let self,self.destination != .open else {return}
             self.transition(show ? .peek:.compact,animated:true)

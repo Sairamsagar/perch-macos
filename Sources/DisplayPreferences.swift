@@ -35,7 +35,7 @@ enum StripVisibility: String, Codable, CaseIterable {
     var label: String {
         switch self {
         case .always: return "Always show"
-        case .active: return "Only when agents are busy"
+        case .active: return "When busy"
         case .hidden: return "Hide"
         }
     }

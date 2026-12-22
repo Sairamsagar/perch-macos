@@ -34,10 +34,10 @@ struct SessionList:View {
             TextField("Search sessions",text:$store.query).textFieldStyle(.plain)
             if !store.query.isEmpty {Glyph("xmark.circle.fill","Clear"){store.query = ""}}
             Menu {
-                Picker("Provider",selection:$store.providerFilter) {
-                    Text("All providers").tag(nil as Agent?)
-                    ForEach(Agent.allCases){a in Text(a.rawValue).tag(Optional(a))}
-                }.pickerStyle(.inline)
+                // Buttons stay available when the panel is not the key window.
+                Button("All providers") {store.providerFilter = nil}
+                Divider()
+                ForEach(Agent.allCases){a in Button(a.rawValue) {store.providerFilter = a}}
             } label: {
                 HStack(spacing:6) {
                     Text(store.providerFilter?.rawValue ?? "All providers").lineLimit(1)

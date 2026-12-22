@@ -47,7 +47,7 @@ struct PeekSummary {
             agent = nil
             let n = store.installed.count, total = store.sessions.count
             title = n == 0 ? "Set up a provider":"\(n) provider"+(n == 1 ? "":"s")+" ready"
-            detail = total == 0 ? "Click to open Perch":"\(total) local session"+(total == 1 ? "":"s")
+            detail = store.planLine ?? (total == 0 ? "Click to open Perch":"\(total) local session"+(total == 1 ? "":"s"))
             status = "Perch"
         }
     }

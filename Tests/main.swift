@@ -319,8 +319,9 @@ check(changes.isEmpty,"ignore drags")
 down = false
 intent.track();point.x = 180;intent.track();advance(0.16)
 check(changes.isEmpty,"fly-by cancels pending peek")
-point = CGPoint(x:40,y:30);intent.track();advance(2.25)
-check(changes.isEmpty,"no preview during the first 2.25 seconds")
+point = CGPoint(x:40,y:30);intent.enterDelay = {0.6}
+intent.track();advance(0.35)
+check(changes.isEmpty,"no preview before the chosen delay")
 point.x += 1;intent.track();advance(0.45)
 check(changes == [true],"upper edge activates preview after dwell")
 point.y = -45;intent.track();advance(0.25)
@@ -329,13 +330,58 @@ point.y = -100;intent.track();advance(0.04);point.y = -35;intent.track();advance
 check(changes == [true],"grace period survives reentry")
 point.y = -140;intent.track();advance(0.25)
 check(changes == [true,false],"dismiss preview on exit")
-point.y = 17;intent.track();intent.cancel(suppressUntilExit:true);intent.track();advance(2.70)
+point.y = 17;intent.track();intent.cancel(suppressUntilExit:true);intent.track();advance(0.80)
 check(changes == [true,false],"no reopen after escape while the pointer stays inside")
-point.y = -144;intent.track();point.y = 12;intent.track();advance(2.7)
+point.y = -144;intent.track();point.y = 12;intent.track();advance(0.8)
 check(changes == [true,false,true],"new hover after leaving")
 intent.cancel()
-intent.track();advance(0.12);intent.cancel();advance(2.60)
+intent.track();advance(0.12);intent.cancel();advance(0.70)
 check(changes == [true,false,true] && !intent.peeking,"click during dwell cancels the pending preview")
+intent.enterDelay = {0.1}
+point = CGPoint(x:400,y:400);intent.track();changes = []
+point = CGPoint(x:40,y:20);intent.track();advance(0.2)
+check(changes == [true],"a tenth of a second opens the preview")
+intent.cancel()
+check(Store.hover(typed:"99") == 99 && Store.hover(typed:"0.1") == 0.1 && Store.hover(typed:"1,5 s") == 1.5,"typed hover delays")
+check(["","0","0.05","-1","abc","nan","99999"].allSatisfy { Store.hover(typed:$0) == nil },"reject unusable hover delays")
+check(Store.hover(0) == 0.1 && Store.hover(1e9) == 3600 && Store.hover(.nan) == 0.5,"clamp stored hover delays")
+
+let checked = Date(timeIntervalSince1970:1_797_980_000)
+func planned(_ agent:Agent,_ text:String)->PlanReport? {
+    guard let line = json(Data(text.utf8)),let answer = PlanReader.answer(agent,line),case .success(let report) = PlanReader.parse(agent,answer,now:checked) else {return nil}
+    return report
+}
+let claudePlan = planned(.claude,#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"subscription_type":"pro","rate_limits":{"five_hour":{"utilization":15,"resets_at":"2026-12-23T03:10:00+00:00"},"seven_day":{"utilization":23,"resets_at":"2026-12-25T17:00:00.123+00:00"},"seven_day_opus":null,"extra_usage":{"is_enabled":false}}}}}"#)
+check(claudePlan?.plan == "Pro" && claudePlan?.windows.map(\.label) == ["5-hour","Week"] && claudePlan?.windows.compactMap(\.used) == [15,23] && claudePlan?.windows.allSatisfy { $0.reset != nil } == true,"Claude plan report")
+let codexPlan = planned(.codex,#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":99,"windowDurationMins":300,"resetsAt":1797984047},"secondary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":1798570847},"credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"planType":"plus"},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":99,"windowDurationMins":300,"resetsAt":1797984047}},"other":{"limitId":"other","limitName":"Large model","primary":{"usedPercent":4,"windowDurationMins":300,"resetsAt":1797984047}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"x","status":"available","expiresAt":1798265058}]}}}"#)
+check(codexPlan?.plan == "ChatGPT Plus" && codexPlan?.windows.map(\.label) == ["5-hour","Week","5-hour · Large model"],"Codex plan report")
+check(codexPlan?.notes.first?.hasPrefix("1 free reset · next expires") == true && codexPlan?.limits.count == 2,"Codex free resets")
+let geminiPlan = planned(.agy,#"{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-29T22:40:56Z"},{"window":"five_hour"}]}]}}}"#)
+check(geminiPlan?.windows.first?.used == 25 && geminiPlan?.windows.last?.used == nil,"Antigravity quota, with missing data left unknown")
+let grokPlan = planned(.grok,#"{"jsonrpc":"2.0","id":2,"result":{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-12-24T00:00:00+00:00"}},"subscription_tier":"Free"}}"#)
+check(grokPlan?.plan == "Free" && grokPlan?.windows.first?.label == "Weekly credits" && grokPlan?.windows.first?.used == nil,"Grok free plan has no percentage")
+check(planned(.codex,#"{"id":2,"error":{"code":-32600,"message":"not signed in"}}"#) == nil && planned(.claude,#"{"type":"system"}"#) == nil,"no report without limits")
+if case .failure = PlanReader.read(.agy,binary:"/usr/bin/true",seconds:5) {check(true,"silent CLI is a clear failure")} else {check(false,"silent CLI is a clear failure")}
+let slow = Date()
+if case .failure(let failure) = PlanReader.read(.codex,binary:"/usr/bin/yes",seconds:1) {check(Date().timeIntervalSince(slow) < 4 && !failure.message.isEmpty,"a runaway CLI is stopped")} else {check(false,"a runaway CLI is stopped")}
+let metering = Store()
+metering.local.plans = ["codex":codexPlan!]
+check(metering.limits?.limits.first?.used == 99,"plan reports reach Next and Autopilot")
+var fresher = Session(agent:.codex);fresher.time = checked.addingTimeInterval(60)
+fresher.setLimits(["primary":["used_percent":3.0,"window_minutes":300,"resets_at":1797999000]])
+metering.sessions = [fresher]
+check(metering.plan(.codex)?.windows.first?.used == 3 && metering.plan(.codex)?.windows[1].used == 15,"a fresher session log updates its window")
+check((try? JSONDecoder().decode(LocalStateFile.self,from:JSONEncoder().encode(metering.local)))?.plans == metering.local.plans,"plan reports survive a restart")
+if CommandLine.arguments.contains("--plans") {
+    for agent in PlanReader.agents {
+        guard let binary = agent.binary else {continue}
+        let start = Date()
+        switch PlanReader.read(agent,binary:binary) {
+        case .success(let report): print("Plan",agent.rawValue,report.plan,report.windows.map { "\($0.label) \($0.used.map { "\(Int($0))%" } ?? "—")" },report.notes,String(format:"%.1fs",Date().timeIntervalSince(start)))
+        case .failure(let failure): print("Plan",agent.rawValue,"FAILED",failure.message)
+        }
+    }
+}
 check(store.installed.allSatisfy{store.providerPaths[$0] == $0.binary},"cached provider paths match current discovery")
 let sample = Store()
 sample.sessions = [Session(agent:.copilot,folder:"/Private",title:"Sensitive",tokens:201,phase:.working)]

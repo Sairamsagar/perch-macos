@@ -36,7 +36,9 @@ final class MotionProbe:NSObject {
             Session(agent:Agent.allCases[i%Agent.allCases.count],folder:"/Projects/Orchard",title:"Gallery keyboard navigation",tokens:351+i,phase:i == 0 ? .working:.idle)
         }
         app.store.reading = false
+        app.store.hoverDelay = 0.5
         if CommandLine.arguments.contains("--displays") { testDisplays();return }
+        if CommandLine.arguments.contains("--settings") { testSettings();return }
         app.motion.show(false,animated:false)
         if CommandLine.arguments.contains("--idle-providers") {
             let now = Date()
@@ -105,11 +107,11 @@ final class MotionProbe:NSObject {
         after(t){self.at = CACurrentMediaTime();self.section = "peek";move(enter)}
         after(t+0.055){move(away)}
         after(t+0.24){self.verify(false);move(enter)}
-        after(t+2.50){
+        after(t+0.30){
             self.verify(false)
             guard self.app.motion.destination == .compact else {print("FAIL early peek");exit(1)}
         }
-        after(t+3.20){expectPeek();move(lower)}
+        after(t+1.30){expectPeek();move(lower)}
         after(t+3.25){move(away)}
         after(t+3.36){move(lower)}
         after(t+3.70){expectPeek();move(away)}
@@ -351,6 +353,34 @@ final class MotionProbe:NSObject {
         advance(0)
     }
 
+    /// Clicks each display choice through the real panel, scanning up its column to find it.
+    func testSettings() {
+        let store = app.store
+        store.displays = [ConnectedDisplay(key:"test-a",name:"One",movable:true)]
+        app.motion.show(true,animated:false)
+        store.screen = .settings
+        let layout = NotchLayout(on:app.screen,expanded:true)
+        let left = layout.shoulder+layout.railWidth+16
+        let width = layout.frame.width-layout.shoulder-16-left
+        let steps:[(StripVisibility,CGFloat)] = [(.hidden,0.78),(.active,0.5),(.always,0.2)]
+        for (index,(choice,column)) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1+Double(index)*0.8) {
+                let window = self.app.panel!
+                for y in stride(from:CGFloat(290),through:170,by:-8) where store.displayPreferences["test-a"].visibility != choice {
+                    let point = CGPoint(x:left+width*column,y:window.frame.height-y)
+                    for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                        window.sendEvent(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!)
+                    }
+                }
+                guard store.displayPreferences["test-a"].visibility == choice else {print("FAIL click did not choose",choice);exit(1)}
+                print("PASS click chooses",choice.label)
+                if index == steps.count-1 {exit(0)}
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+8) {print("FAIL settings timed out");exit(1)}
+    }
+
     func liveHover() {
         let motion = app.motion!
         var entered:Double?
@@ -366,7 +396,7 @@ final class MotionProbe:NSObject {
             if value,let start = entered {
                 opened = now
                 print(String(format:"Live dwell %.3f s",now-start))
-                guard (2.49...3.0).contains(now-start) else {exit(1)}
+                guard (0.49...0.9).contains(now-start) else {exit(1)}
             }
             if !value,let start = exited {print(String(format:"Live exit %.3f s",now-start))}
             onChange(value)
@@ -378,11 +408,11 @@ final class MotionProbe:NSObject {
                 exit(2)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+2.52){
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.75){
             guard entered != nil, opened == nil, motion.current == .compact else {print("FAIL initial hover");exit(1)}
             print("PASS compact during dwell")
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+3.85){
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.2){
             guard opened != nil,motion.current == .peek,!motion.moving,!self.app.panel.isKeyWindow,
                   self.app.panel.frame.contains(NSEvent.mouseLocation) else {print("FAIL live peek");exit(1)}
             print("PASS retained peek without focus")
@@ -393,7 +423,7 @@ final class MotionProbe:NSObject {
             DispatchQueue.main.asyncAfter(deadline:.now()+40){print("FAIL no click");exit(1)}
             return
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+4.65){
+        DispatchQueue.main.asyncAfter(deadline:.now()+3.0){
             guard exited != nil,motion.current == .compact,!motion.moving else {print("FAIL live exit");exit(1)}
             print("PASS native tracking and dismissal")
             exit(0)

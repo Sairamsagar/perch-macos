@@ -63,6 +63,35 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
         didSet {UserDefaults.standard.set(!peekEnabled,forKey:"disablePeek")}
     }
+    static let shortestHover = 0.1, longestHover = 3600.0
+    /// Seconds the pointer must rest on the strip before the preview opens.
+    var hoverDelay = Store.hover(UserDefaults.standard.object(forKey:"hoverDelay") as? Double ?? 0.5) {
+        didSet {
+            let value = Store.hover(hoverDelay)
+            if value != hoverDelay {hoverDelay = value}
+            UserDefaults.standard.set(value,forKey:"hoverDelay")
+        }
+    }
+    static func hover(_ seconds:Double)->Double {
+        seconds.isFinite ? min(longestHover,max(shortestHover,(seconds*100).rounded()/100)):0.5
+    }
+    /// Accepts "0.5", "0,5" and "2 s". Anything else is not a delay yet.
+    static func hover(typed text:String)->Double? {
+        let digits = text.trimmingCharacters(in:CharacterSet(charactersIn:"s").union(.whitespaces)).replacingOccurrences(of:",",with:".")
+        guard let value = Double(digits),value.isFinite,(shortestHover...longestHover).contains(value) else {return nil}
+        return hover(value)
+    }
+    var trackPlans = !UserDefaults.standard.bool(forKey:"pausePlanChecks") {
+        didSet {
+            guard trackPlans != oldValue else {return}
+            UserDefaults.standard.set(!trackPlans,forKey:"pausePlanChecks")
+            configurePlanChecks()
+        }
+    }
+    var checkingPlans = Set<Agent>()
+    var planErrors = [Agent:String]()
+    @ObservationIgnored var planChecks = [Agent:Date]()
+    @ObservationIgnored var planTimer: Timer?
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -101,6 +130,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         page = target
         if target == .ports {scan()}
         if target == .providers {detectChanges()}
+        if target == .usage && monitoring {refreshPlans(olderThan:60)}
     }
     func choose(_ a:Agent) {
         goHome();focusedAgent = a;screen = .provider
@@ -161,7 +191,9 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         _ = activityRevision
         return sessions.lazy.filter { $0.status == .working }.count
     }
-    var limits:Session? { sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }.max { $0.limitsDate < $1.limitsDate } }
+    var limits:Session? {
+        (sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }+[planSession(.codex)].compactMap { $0 }).max { $0.limitsDate < $1.limitsDate }
+    }
     func monitor() {
         ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
         monitoring = true
@@ -171,9 +203,11 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             guard let self else {return}
             if self.watch { self.refreshHistory(nil) }
             else { self.drain() }
+            if self.trackPlans { self.refreshPlans(olderThan:60) }
         }
         merge()
         configureHistory()
+        configurePlanChecks()
     }
 
     private func configureHistory() {

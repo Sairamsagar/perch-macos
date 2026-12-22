@@ -3,7 +3,7 @@ import AppKit
 /// Dwell and leave are separate, cancellable intents. Tracking is confined to
 /// Perch's window. We never need a global mouse-move tap or Accessibility access.
 final class HoverIntent {
-    static let enterDelay = 2.5
+    var enterDelay:()->Double = {0.5}
     static let leaveDelay = 0.21
     private var pending:Timer?
     private var desired:Bool?
@@ -34,7 +34,7 @@ final class HoverIntent {
         guard wants != peeking else {return}
         desired = wants
         let token = serial
-        let work = Timer(timeInterval:wants ? Self.enterDelay:Self.leaveDelay,repeats:false) { [weak self] _ in
+        let work = Timer(timeInterval:wants ? enterDelay():Self.leaveDelay,repeats:false) { [weak self] _ in
             guard let self, self.serial == token else {return}
             self.desired = nil;self.pending = nil
             let present = self.contains(self.peeking ? self.peekFrame:self.frame)
