@@ -33,7 +33,7 @@ struct Listener: Identifiable {
 enum Page: String, CaseIterable {
     case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider }
+enum Screen { case home, settings, composer, detail, approval, provider, changes }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
@@ -92,6 +92,36 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     var planErrors = [Agent:String]()
     @ObservationIgnored var planChecks = [Agent:Date]()
     @ObservationIgnored var planTimer: Timer?
+    @ObservationIgnored var limitTimer: Timer?
+    /// "auto", "off" or the command name of one agent.
+    var stripUsage = UserDefaults.standard.string(forKey:"stripUsage") ?? "auto" {
+        didSet {
+            guard stripUsage != oldValue else {return}
+            UserDefaults.standard.set(stripUsage,forKey:"stripUsage")
+            displaysChanged()
+        }
+    }
+    var limitAlerts = !UserDefaults.standard.bool(forKey:"muteLimits") {
+        didSet {
+            UserDefaults.standard.set(!limitAlerts,forKey:"muteLimits")
+            if limitAlerts {checkLimits()} else {limitTimer?.invalidate();limitTimer = nil}
+        }
+    }
+    var alertLevels = UserDefaults.standard.array(forKey:"limitLevels") as? [Double] ?? LimitWatch.defaults {
+        didSet {UserDefaults.standard.set(alertLevels,forKey:"limitLevels")}
+    }
+    var autoContinue = UserDefaults.standard.bool(forKey:"autoContinue") {
+        didSet {
+            UserDefaults.standard.set(autoContinue,forKey:"autoContinue")
+            if autoContinue {continueStopped()}
+        }
+    }
+    var banner: Banner?
+    @ObservationIgnored var flash: ()->Void = {}
+    var redeeming = false
+    var redeemMessage = ""
+    var jumping = false
+    var changeComments = [String:[ChangeComment]]()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -109,7 +139,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     func refreshProviders() {
         discoveryID += 1
         let found = Store.discover()
-        if providerPaths != found {providerPaths = found}
+        if providerPaths != found {providerPaths = found;displaysChanged()}
     }
     func detectChanges() {
         discoveryID += 1
@@ -119,6 +149,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.discoveryID == id,self.providerPaths != found else {return}
                 self.providerPaths = found
+                self.displaysChanged()
             }
         }
     }
@@ -260,11 +291,13 @@ enum Screen { case home, settings, composer, detail, approval, provider }
                         let ownedIDs = Set(owned.values.map(\.id))
                         let workingIDs = Set(disk.lazy.filter { $0.status == .working }.map(\.id))
                         let completed = items.filter {
-                            $0.phase == .finished && workingIDs.contains($0.id) && !ownedIDs.contains($0.id)
+                            ($0.phase == .finished || $0.limited == true) && workingIDs.contains($0.id) && !ownedIDs.contains($0.id)
                         }
                         disk = items
                         merge()
                         for item in completed { finished(item) }
+                        checkLimits()
+                        continueStopped()
                     }
                     if reading { reading = false }
                     drain()
@@ -427,6 +460,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             self.owned.removeValue(forKey:key)
             self.merge()
             self.finished(latest)
+            self.continueStopped()
             self.drain()
         }
         update()
@@ -438,6 +472,8 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         historyEvents = nil
         historyTimer?.invalidate()
         queueTimer?.invalidate()
+        planTimer?.invalidate()
+        limitTimer?.invalidate()
         statusTimer?.invalidate()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         for server in servers.all { server.stop() }

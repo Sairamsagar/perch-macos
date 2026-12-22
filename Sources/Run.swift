@@ -15,6 +15,7 @@ struct Request: Identifiable {
     var sessionID = ""
     var command = ""
     var canNote = false
+    var edits = [ChangedFile]()
     var decide: (Bool,[String:String])->Void
 }
 
@@ -40,7 +41,7 @@ final class Run {
     private let resume: String?
     private var process: Process?
     private var errors = Data()
-    private var diffs = [String:String]()
+    private var diffs = [String:[JSON]]()
     private var ended = false
     private var refreshScheduled = false
     init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil) {
@@ -52,6 +53,7 @@ final class Run {
         ended = true
         if !text.isEmpty { session.last = text }
         session.phase = phase; session.time = Date()
+        if phase == .failed && LimitStop.matches(session.last) {session.stopAtLimit(session.last)}
         for id in pending.values { resolved(id) }
         pending.removeAll()
         if let p = process {
@@ -156,8 +158,8 @@ final class Run {
             self.changed()
         }
     }
-    private func enqueue(_ id:String, _ name:String, _ details:String, _ qs:[Question] = [], command:String = "", answer:@escaping (Bool,[String:String])->JSON) {
-        let request = Request(agent:session.agent,folder:session.folder,name:name,details:details,questions:qs,sessionID:session.id,command:command,canNote:session.agent == .claude) { [weak self] yes, values in
+    private func enqueue(_ id:String, _ name:String, _ details:String, _ qs:[Question] = [], command:String = "", edits:[ChangedFile] = [], answer:@escaping (Bool,[String:String])->JSON) {
+        let request = Request(agent:session.agent,folder:session.folder,name:name,details:details,questions:qs,sessionID:session.id,command:command,canNote:session.agent == .claude,edits:edits) { [weak self] yes, values in
             guard let self, !self.ended, self.pending.removeValue(forKey:id) != nil else { return }
             self.send(answer(yes,values))
         }
@@ -241,10 +243,11 @@ final class Run {
             case "item/commandExecution/requestApproval","item/fileChange/requestApproval","item/permissions/requestApproval":
                 let permissions = method.contains("permissions/")
                 let title = permissions ? "Grant permissions?" : method.contains("fileChange") ? "Allow file changes?" : "Run this command?"
-                let preview = diffs[params.str("itemId")] ?? ""
+                let changes = diffs[params.str("itemId")] ?? []
+                let preview = changes.isEmpty ? "":pretty(changes)
                 let command = params.str("command")
                 let details = [command,preview,pretty(params)].filter{ !$0.isEmpty }.joined(separator:"\n\n")
-                enqueue(label,title,details,command:permissions || params["networkApprovalContext"] is JSON ? "":command) { allow,_ in
+                enqueue(label,title,details,command:permissions || params["networkApprovalContext"] is JSON ? "":command,edits:Diff.edits(codex:changes)) { allow,_ in
                     let output: JSON = permissions ? ["permissions":allow ? params.obj("permissions") : JSON(),"scope":"turn"] : ["decision":allow ? "accept":"decline"]
                     return ["id":id,"result":output]
                 }
@@ -284,7 +287,7 @@ final class Run {
         case "item/started","item/completed":
             let item = params.obj("item")
             if item.str("type") == "agentMessage" { session.last = item.str("text") }
-            if item.str("type") == "fileChange" { diffs[item.str("id")] = pretty(item.rows("changes")) }
+            if item.str("type") == "fileChange" { diffs[item.str("id")] = item.rows("changes") }
         case "item/agentMessage/delta": session.last += params.str("delta")
         case "account/rateLimits/updated": session.setLimits(params.obj("rateLimits"))
         case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"))
@@ -316,7 +319,7 @@ final class Run {
             }
             let input = r.obj("input"), name = r.str("tool_name")
             let qs = name == "AskUserQuestion" ? questions(input) : []
-            enqueue(id,qs.isEmpty ? "Allow \(name)?" : "Claude has a question",pretty(input),qs,command:name == "Bash" ? input.str("command"):"") { allow, values in
+            enqueue(id,qs.isEmpty ? "Allow \(name)?" : "Claude has a question",pretty(input),qs,command:name == "Bash" ? input.str("command"):"",edits:Diff.edits(tool:name,input:input)) { allow, values in
                 var updated = input
                 if !qs.isEmpty { updated["answers"] = values }
                 let verdict: JSON = allow ? ["behavior":"allow","updatedInput":updated] : ["behavior":"deny","message":values["__denial"] ?? "Declined in Perch"]

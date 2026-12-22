@@ -17,6 +17,9 @@ struct ApprovalView:View {
                     Text(request.folder).font(.caption).foregroundStyle(muted).textSelection(.enabled)
                 }
                 Spacer()
+                if let session = store.sessions.first(where:{ $0.id == request.sessionID }) {
+                    Glyph("macwindow","Go to the window running this session") {store.jump(session)}
+                }
                 Text("Needs you").foregroundStyle(amber).bold()
             }
             Text(request.name).font(.title3.bold())
@@ -33,6 +36,20 @@ struct ApprovalView:View {
                         }
                         TextField("Your answer",text:Binding(get:{values[q.id] ?? ""},set:{values[q.id] = $0}))
                         DisclosureGroup("Request details"){Text(verbatim:request.details).textSelection(.enabled)}
+                    } else if !request.edits.isEmpty {
+                        ForEach(request.edits) { file in
+                            VStack(alignment:.leading,spacing:5) {
+                                HStack(spacing:7) {
+                                    Text(file.path).font(.system(size:12,weight:.semibold)).lineLimit(1).truncationMode(.head).help(file.path)
+                                    Spacer(minLength:2)
+                                    if file.added > 0 {Text("+\(file.added)").foregroundStyle(mint)}
+                                    if file.removed > 0 {Text("−\(file.removed)").foregroundStyle(danger)}
+                                }.font(.system(size:11)).monospacedDigit()
+                                if !file.note.isEmpty {Text(file.note).font(.caption).foregroundStyle(amber)}
+                                DiffLines(lines:file.lines)
+                            }
+                        }
+                        DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
                     } else {
                         Text(verbatim:request.details).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }

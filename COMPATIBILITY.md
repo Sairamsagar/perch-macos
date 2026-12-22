@@ -28,8 +28,10 @@ The log reader scans uncompressed local Codex and Claude JSONL files and compati
 
 ## Validation
 
-- The 2.0 build passed 254 local checks on December 22, 2026, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
+- The 2.0 build passed 279 local checks on December 22, 2026, including temporary hook install, exact backups, removal, malformed-file protection, one-time permissions, queue safety, simulated terminal denial, npm start/restart/stop and 500-line log retention.
 - The live app exposed all 13 providers in Providers, Usage and New chat. All eight tabs were exercised, along with changing agents, switching image support, and reopening with the global shortcut. [Motion measurements and display coverage](Design/README.md) describe the separate performance run.
+- Go to window found the Codex app thread and the Claude desktop app for live sessions on the test Mac. The Claude app has no documented link to an existing Code session, so Perch only brings it forward. The Terminal script was compiled but no tab was selected live. iTerm2 was not installed.
+- Spending a free Codex reset was tested against a stand-in program because a real one can't be returned.
 - Xcode and a booted iOS runtime were unavailable. Simulator device parsing was tested against a fixture. Live preview, capture, recording and appearance changes remain unverified.
 - Perch displays account plan windows for Claude Code, Codex, Antigravity and Grok Build. Each was checked against a signed-in account on December 22, 2026:
 

@@ -90,6 +90,14 @@ struct Session: Identifiable, Codable,Equatable {
     var time = Date()
     var limits = [Limit]()
     var limitsDate = Date.distantPast
+    /// The plan ran out during the last turn. Optional, so saved chats still decode.
+    var limited: Bool?
+    var limitReset: Date?
+    mutating func stopAtLimit(_ text: String) {
+        limited = true
+        limitReset = LimitStop.reset(in:text,at:time)
+        phase = .failed
+    }
     var project: String { folder.isEmpty ? agent.rawValue : URL(fileURLWithPath: folder).lastPathComponent }
     var summary: String { title.isEmpty ? (last.isEmpty ? agent.rawValue : last) : title }
     // Approximate equivalent at standard API rates, not a charge to a subscription.
@@ -149,12 +157,16 @@ struct Transcript {
         }
     }
 
+    private static func date(_ text: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        return formatter.date(from:text) ?? ISO8601DateFormatter().date(from:text)
+    }
+
     mutating func consume(_ e: JSON) {
         let p = e.obj("payload"), type = e.str("type")
         if !firstDate, !e.str("timestamp").isEmpty {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
-            if let time = formatter.date(from:e.str("timestamp")) ?? ISO8601DateFormatter().date(from:e.str("timestamp")) {
+            if let time = Self.date(e.str("timestamp")) {
                 firstDate = true; session.started = time
             }
         }
@@ -178,10 +190,15 @@ struct Transcript {
                 if p.str("role") == "assistant", !msg.isEmpty { session.last = String(msg.suffix(32000)) }
             case "event_msg":
                 switch p.str("type") {
-                case "task_started": session.phase = .working; sawStart = true
+                case "task_started": session.phase = .working; sawStart = true; session.limited = nil; session.limitReset = nil
                 case "task_complete":
                     session.phase = .finished
                     if !p.str("last_agent_message").isEmpty { session.last = String(p.str("last_agent_message").suffix(32000)) }
+                    let error = p.obj("error")
+                    if error.str("codex_error_info") == "usage_limit_exceeded" {
+                        session.stopAtLimit("")
+                        if p.str("last_agent_message").isEmpty {session.last = String(error.str("message").prefix(400))}
+                    }
                 case "turn_aborted": session.phase = .stopped
                 case "user_message": session.title = String(p.str("message").prefix(300))
                 case "agent_message": session.last = String(p.str("message").suffix(32000))
@@ -196,6 +213,7 @@ struct Transcript {
             if !e.str("sessionId").isEmpty { session.id = e.str("sessionId") }
             if !e.str("cwd").isEmpty { session.folder = e.str("cwd") }
             let message = e.obj("message")
+            if type == "user" || type == "assistant" {session.limited = nil;session.limitReset = nil}
             switch type {
             case "user":
                 let t = message.str("content")
@@ -223,6 +241,12 @@ struct Transcript {
                             if !label.isEmpty && !session.subagents.contains(label) { session.subagents.append(label) }
                         }
                     }
+                }
+                if e["isApiErrorMessage"] as? Bool == true,e.str("error") == "rate_limit",LimitStop.matches(session.last) {
+                    if let written = Self.date(e.str("timestamp")) {
+                        session.stopAtLimit("")
+                        session.limitReset = LimitStop.reset(in:session.last,at:written)
+                    } else {session.stopAtLimit(session.last)}
                 }
             case "cost-state": session.cost = e["totalCostUSD"] as? Double
             case "system" where e.str("subtype") == "turn_duration": session.phase = .finished

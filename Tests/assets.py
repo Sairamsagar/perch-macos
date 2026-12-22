@@ -56,5 +56,5 @@ for screen,expected in [('14',(1208,992)),('16',(1324,1096))]:
         assert size(site/'preview'/(screen+'-'+preview+'.png'))==((820,220) if screen=='14' else (872,220))
     for view in ['Next','Providers' ,'Usage','Sessions','Chat','Compact']:
         path=site/'preview'/(screen+'-'+view+'.png')
-        assert size(path)==((568,64) if view=='Compact' else expected),(path,size(path))
+        assert size(path)==((624,64) if view=='Compact' else expected),(path,size(path))
 print('PASS 16 Retina previews at 14-inch and 16-inch sizes')

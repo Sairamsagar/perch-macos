@@ -164,7 +164,7 @@ enum Bridge {
                     let input = msg.obj("input"), name = msg.str("name")
                     let qs = agent == .claude && name == "AskUserQuestion" ? questions(input) : []
                     let reply = Reply()
-                    let r = Request(agent:agent,folder:msg.str("folder"),name:"Terminal · \(name)",details:pretty(input),questions:qs,sessionID:msg.str("session"),command:name == "Bash" ? input.str("command"):"",canNote:true) { yes,answers in
+                    let r = Request(agent:agent,folder:msg.str("folder"),name:"Terminal · \(name)",details:pretty(input),questions:qs,sessionID:msg.str("session"),command:name == "Bash" ? input.str("command"):"",canNote:true,edits:agent == .claude ? Diff.edits(tool:name,input:input):[]) { yes,answers in
                         reply.value = ["behavior":yes ? "allow":"deny"]
                         if !yes { reply.value["message"] = answers["__denial"] ?? "Denied in Perch" }
                         if yes && !qs.isEmpty { var changed = input; changed["answers"] = answers; reply.value["updatedInput"] = changed }

@@ -15,6 +15,8 @@ struct PlanReport: Codable, Equatable {
     var windows = [PlanWindow]()
     var notes = [String]()
     var updated = Date()
+    /// Free resets the user can spend. Optional, so earlier saved reports decode.
+    var resets: Int?
 
     /// Windows covering the whole account, in the form session logs report them.
     var limits: [Limit] {
@@ -97,6 +99,7 @@ enum PlanReader {
             }
             let resets = result.obj("rateLimitResetCredits"), count = resets.num("availableCount")
             if count > 0 {
+                report.resets = count
                 let next = resets.rows("credits").filter { $0.str("status") == "available" }.compactMap { date($0["expiresAt"]) }.min()
                 report.notes.append("\(count) free reset"+(count == 1 ? "":"s")+(next.map { " · next expires "+day($0) } ?? ""))
             }
@@ -131,6 +134,11 @@ enum PlanReader {
     }
 
     static func read(_ agent: Agent,binary: String,seconds: Double = 30) -> Result<PlanReport,PlanFailure> {
+        exchange(agent,binary:binary,messages:messages(agent),seconds:seconds).flatMap { parse(agent,$0) }
+    }
+
+    /// Starts the CLI, sends the messages and returns the matching answer.
+    static func exchange(_ agent: Agent,binary: String,messages: [JSON],seconds: Double) -> Result<JSON,PlanFailure> {
         let process = Process(), input = Pipe(), output = Pipe()
         // An empty folder keeps project settings and instructions out of the check.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-usage")
@@ -152,12 +160,12 @@ enum PlanReader {
                 if process.isRunning {kill(process.processIdentifier,SIGKILL)}
             }
         }
-        for message in messages(agent) {
+        for message in messages {
             guard var data = try? JSONSerialization.data(withJSONObject:message,options:.withoutEscapingSlashes) else {continue}
             data.append(10)
             try? input.fileHandleForWriting.write(contentsOf:data)
         }
-        if messages(agent).isEmpty {try? input.fileHandleForWriting.close()}
+        if messages.isEmpty {try? input.fileHandleForWriting.close()}
         let deadline = Date(timeIntervalSinceNow:seconds)
         let fd = output.fileHandleForReading.fileDescriptor
         var pending = Data(), total = 0, buffer = [UInt8](repeating:0,count:65536)
@@ -176,11 +184,11 @@ enum PlanReader {
             while let end = pending.firstIndex(of:10) {
                 let line = Data(pending[pending.startIndex..<end])
                 pending = Data(pending[pending.index(after:end)...])
-                if let value = json(line),let found = answer(agent,value) {return parse(agent,found)}
+                if let value = json(line),let found = answer(agent,value) {return .success(found)}
             }
         }
         // A one-shot report may span lines or end without a newline.
-        if let value = json(pending),let found = answer(agent,value) {return parse(agent,found)}
+        if let value = json(pending),let found = answer(agent,value) {return .success(found)}
         return .failure(PlanFailure(message:"The CLI did not report plan usage. Update it, then check its sign-in."))
     }
 
@@ -247,6 +255,19 @@ extension Store {
         return parts.isEmpty ? nil:parts.prefix(3).joined(separator:"  ·  ")+" used"
     }
 
+    /// The limit shown in the strip: the working agent's, else the one closest to running out.
+    var stripLimit: (agent: Agent,window: PlanWindow)? {
+        guard stripUsage != "off" else {return nil}
+        let now = Date()
+        let all = planAgents.compactMap { agent -> (agent: Agent,window: PlanWindow)? in
+            plan(agent)?.windows.filter { $0.used != nil && ($0.reset ?? .distantFuture) > now }.max(by:{ $0.used! < $1.used! }).map { (agent,$0) }
+        }
+        if stripUsage != "auto" {return all.first { $0.agent.cli == stripUsage }}
+        if let live = sessions.first(where:{ $0.status == .working })?.agent,let match = all.first(where:{ $0.agent == live }) {return match}
+        return all.max { $0.window.used! < $1.window.used! }
+    }
+    var stripIsWide: Bool { stripUsage != "off" && !planAgents.isEmpty }
+
     /// Checks run side by side. Opening Usage twice does not repeat a fresh one.
     func refreshPlans(olderThan age: TimeInterval = 0) {
         guard !quitting else {return}
@@ -265,6 +286,8 @@ extension Store {
                         self.planErrors[agent] = nil
                         self.local.plans = (self.local.plans ?? [:]).merging([agent.cli:report]) { _, new in new }
                         self.local.save()
+                        self.checkLimits()
+                        self.continueStopped()
                     case .failure(let failure):
                         self.planErrors[agent] = failure.message
                     }

@@ -31,6 +31,14 @@ struct PeekSummary {
     let attention:Bool
     init(store:Store) {
         let count = store.requests.count
+        if let banner = store.banner,banner.until > .now,count == 0 {
+            agent = banner.agent
+            title = banner.title
+            detail = banner.detail
+            status = "Plan limit"
+            attention = true
+            return
+        }
         attention = count>0
         if let request = store.requests.first {
             agent = request.agent

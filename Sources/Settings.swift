@@ -39,6 +39,26 @@ struct SettingsView:View {
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
                 HStack {Text("Play a sound when an agent needs you");Spacer();Toggle("Play a sound when an agent needs you",isOn:$store.sounds).labelsHidden()}
+                HStack {
+                    Text("Show plan usage in the strip")
+                    Spacer()
+                    Menu {
+                        Button("Automatic") {store.stripUsage = "auto"}
+                        ForEach(store.planAgents) { agent in Button(agent.short) {store.stripUsage = agent.cli} }
+                        Divider()
+                        Button("Off") {store.stripUsage = "off"}
+                    } label: {
+                        HStack(spacing:6) {
+                            Text(store.stripUsage == "off" ? "Off":PlanReader.agents.first { $0.cli == store.stripUsage }?.short ?? "Automatic").lineLimit(1)
+                            Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
+                        }.contentShape(Rectangle())
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
+                }
+                Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
+                AlertSetting(store:store)
+                HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
+                Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
+                    .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
@@ -131,6 +151,41 @@ private struct HoverSetting:View {
             }
             if store.peekEnabled && !text.isEmpty && !valid {
                 Text("Type a number of seconds from 0.1 to 3600.").font(.caption).foregroundStyle(amber)
+            }
+        }
+    }
+}
+
+private struct AlertSetting:View {
+    @Bindable var store:Store
+    @LocalState private var text = ""
+    @FocusState private var editing:Bool
+    private var valid:Bool {LimitWatch.levels(typed:text) != nil}
+    private var label:String {store.alertLevels.map { $0.formatted(.number.precision(.fractionLength(0...1))) }.joined(separator:", ")}
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            HStack(spacing:8) {
+                Text("Alert me about plan limits")
+                Spacer()
+                if store.limitAlerts {
+                    Text("at").font(.caption).foregroundStyle(muted)
+                    TextField("Percentages",text:$text).textFieldStyle(.plain).multilineTextAlignment(.trailing).monospacedDigit()
+                        .focused($editing).frame(width:76).padding(.horizontal,8).frame(height:26).surface(8)
+                        .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(editing ? (valid ? mint:amber):.clear,lineWidth:1))
+                        .accessibilityLabel("Percentages used that send an alert")
+                        .onChange(of:text) { _, value in
+                            if let levels = LimitWatch.levels(typed:value),levels != store.alertLevels {store.alertLevels = levels}
+                        }
+                        .onChange(of:editing) { _, active in if !active {text = label} }
+                        .onSubmit {editing = false}
+                        .onAppear {text = label}
+                    Text("% used").font(.caption).foregroundStyle(muted)
+                }
+                Toggle("Alert me about plan limits",isOn:$store.limitAlerts).labelsHidden()
+            }
+            if store.limitAlerts {
+                Text(editing && !valid ? "Type percentages from 1 to 100, such as 75, 90.":"Also tells you when a limit you were warned about resets.")
+                    .font(.caption).foregroundStyle(editing && !valid ? amber:muted)
             }
         }
     }

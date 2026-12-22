@@ -60,6 +60,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         store.show = { [weak self] in self?.open($0) }
         store.hide = { [weak self] in self?.collapse() }
+        store.flash = { [weak self] in self?.announce() }
         // Settings lives in a window this can replace, so let its menu finish first.
         store.displaysChanged = { [weak self] in self?.perform(#selector(AppController.display),with:nil,afterDelay:0,inModes:[.common]) }
         var hot = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
@@ -191,6 +192,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         else {open(true,on:target)}
     }
 
+    /// Show a short message in the hover preview of every strip, then put it away.
+    private func announce() {
+        guard activeWidget == nil,drag == nil else {return}
+        for widget in widgets {
+            if !widget.window.isVisible {widget.motion.show(false,animated:false)}
+            widget.motion.announce(for:7)
+        }
+    }
+
     func collapse() {
         autoHide?.cancel()
         guard let widget = activeWidget else {return}
@@ -235,7 +245,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         let keys = ConnectedDisplay.unique(screens.map { ConnectedDisplay.hardwareKey(DisplayPlacement.identifier($0)!) })
         let found = zip(screens,keys).compactMap { screen, key in
-            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key])
+            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key],wide:store.stripIsWide)
         }
         let listed = zip(screens,found).map { screen, placement in
             ConnectedDisplay(key:placement.key,name:screen.localizedName,movable:!placement.compact.attached)

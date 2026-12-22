@@ -67,6 +67,10 @@ struct Panel:View {
                             conversation
                                 .environment(\.activityClock,visible && store.screen == .detail ? playback:nil)
                                 .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail))
+                            if store.screen == .changes {
+                                if let session = store.current {ChangesView(store:store,session:session).id(session.id)}
+                                else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
+                            }
                             if store.screen == .provider,let a = store.focusedAgent {
                                 ProviderDetails(store:store,agent:a).id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
@@ -127,7 +131,11 @@ struct Panel:View {
                 }
             } else {
                 if store.screen != .settings {
-                    Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    if store.screen == .changes {
+                        Glyph("chevron.left","Back to the session"){store.screen = .detail;store.notice = ""}
+                    } else {
+                        Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    }
                 }
                 Heading(title:title)
                 if !store.notice.isEmpty {Text(store.notice).lineLimit(2).foregroundStyle(mint).font(.caption).help(store.notice)}
@@ -153,6 +161,7 @@ struct Panel:View {
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
+        case .changes:return "Changes · "+(store.current?.project ?? "")
         case .home:return store.page.rawValue
         }
     }

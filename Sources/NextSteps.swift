@@ -3,9 +3,9 @@ import SwiftUI
 /// One thing the user could do now. The order of the kinds is the order in
 /// which they block work: an agent that waits comes before one that finished.
 struct NextStep: Identifiable, Equatable {
-    enum Kind: Int { case review, failed, paused, reply, limit, setup }
+    enum Kind: Int { case review, failed, stopped, paused, reply, limit, setup }
     enum Target: Equatable {
-        case request(UUID), session(String), turn(UUID), usage, providers
+        case request(UUID), session(String), resume(String), turn(UUID), usage, providers
     }
     let kind: Kind
     let target: Target
@@ -17,7 +17,7 @@ struct NextStep: Identifiable, Equatable {
 
     var id: String { "\(kind.rawValue)-\(target)-\(agent?.cli ?? "")" }
     /// Finished and failed sessions can be cleared without opening them.
-    var clearable: Bool { kind == .reply || kind == .failed }
+    var clearable: Bool { kind == .reply || kind == .failed || kind == .stopped }
 }
 
 struct NextSteps {
@@ -57,7 +57,12 @@ struct NextSteps {
             if session.phase == .finished && session.time >= day {finishedToday += 1}
             guard now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
-            if session.phase == .failed {
+            if store.stoppedAtLimit(session,now:now) {
+                let opens = store.opens(session,now:now)
+                steps.append(NextStep(kind:.stopped,target:.resume(session.id),agent:session.agent,title:"Continue \(session.project)",
+                    detail:opens.map { "Stopped at a plan limit · resets "+PlanReader.moment($0,now:now) } ?? "Stopped at a plan limit that has reset",
+                    action:opens == nil ? "Continue now":"Continue at reset",time:session.time))
+            } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))
             } else if session.phase == .finished {
@@ -113,8 +118,11 @@ extension Store {
 
     func clear(_ steps: [NextStep]) {
         let ids = Set(steps.compactMap { step -> String? in
-            guard step.clearable, case .session(let id) = step.target else {return nil}
-            return id
+            guard step.clearable else {return nil}
+            switch step.target {
+            case .session(let id),.resume(let id): return id
+            default: return nil
+            }
         })
         markReviewed(sessions.filter { ids.contains($0.id) })
     }
@@ -130,6 +138,8 @@ extension Store {
             selected = id
             screen = .detail
             notice = ""
+        case .resume(let id):
+            if let session = sessions.first(where:{ $0.id == id }) {continueAfterReset(session)}
         case .turn(let id):
             guard let turn = local.queue.first(where:{ $0.id == id }) else {return}
             review(turn)
@@ -321,6 +331,7 @@ private struct WorkingRow: View {
     let session: Session
     @LocalState private var hover = false
     var body: some View {
+        HStack(spacing:4) {
         Button {store.selected = session.id;store.screen = .detail;store.notice = ""} label: {
             HStack(spacing:10) {
                 AgentIcon(agent:session.agent,size:28)
@@ -329,7 +340,9 @@ private struct WorkingRow: View {
                 Spacer(minLength:4)
                 Dot()
                 Text(session.duration).font(.caption).monospacedDigit().foregroundStyle(muted)
-            }.padding(.horizontal,9).padding(.vertical,7).surface(11,hover:hover).contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hover = $0 }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        Glyph("macwindow","Go to the window running this session") {store.jump(session)}
+        }.padding(.leading,9).padding(.trailing,5).padding(.vertical,7).surface(11,hover:hover).onHover { hover = $0 }
     }
 }

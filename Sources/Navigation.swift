@@ -92,19 +92,33 @@ struct Crown:View {
         if let t = store.local.cards.first?.time, t.timeIntervalSinceNow > -15 {return .finished}
         return .idle
     }
+    @ViewBuilder private var status:some View {
+        switch mood {
+        case .waiting:
+            Image(systemName:"bell.fill").foregroundStyle(amber)
+            Text("\(min(99,store.requests.count))").fontWeight(.bold)
+        case .finished: Image(systemName:"checkmark").fontWeight(.bold).foregroundStyle(mint)
+        case .working:
+            ActivityBars()
+            Text("\(min(99,store.busy))").fontWeight(.semibold)
+        case .idle: Image(systemName:"chevron.down").fontWeight(.semibold).foregroundStyle(muted)
+        }
+    }
     var body:some View {
-        HStack(spacing:0) {
-            HStack(spacing:7) {
+        let limit = layout.expanded ? nil:store.stripLimit
+        return HStack(spacing:0) {
+            HStack(spacing:layout.expanded ? 7:4) {
                 if layout.expanded {Spacer().frame(width:7)}
                 if store.useCompanion {Companion(index:store.bird,mood:mood,animated:layout.expanded && playback.visible).frame(width:24,height:23)}
                 else if !layout.expanded, let agent = store.requests.first?.agent ?? store.sessions.first(where:{$0.status == .working})?.agent {
                     AgentIcon(agent:agent,size:min(19,layout.crown-7),tile:false)
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
+                if !layout.expanded && limit != nil && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
                     Text("Perch").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
                     Spacer(minLength:0)
                 }
-            }.frame(width:layout.wing)
+            }.font(layout.expanded ? nil:.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
             Color.clear.frame(width:layout.gap).allowsHitTesting(false)
             HStack(spacing:3) {
                 if layout.expanded {
@@ -116,18 +130,13 @@ struct Crown:View {
                     Glyph(store.pinned ? "pin.fill":"pin","Keep open",store.pinned ? mint:muted){store.pinned.toggle()}
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
-                } else {
-                    switch mood {
-                    case .waiting:
-                        Image(systemName:"bell.fill").foregroundStyle(amber)
-                        Text("\(min(99,store.requests.count))").fontWeight(.bold)
-                    case .finished: Image(systemName:"checkmark").fontWeight(.bold).foregroundStyle(mint)
-                    case .working:
-                        ActivityBars()
-                        Text("\(min(99,store.busy))").fontWeight(.semibold)
-                    case .idle: Image(systemName:"chevron.down").fontWeight(.semibold).foregroundStyle(muted)
-                    }
-                }
+                } else if let limit {
+                    let used = Int(limit.window.used ?? 0)
+                    AgentIcon(agent:limit.agent,size:13,tile:false)
+                    Text("\(used)%").fontWeight(.semibold).fixedSize()
+                        .foregroundStyle(used >= 95 ? danger:used >= Int(NextSteps.nearLimit) ? amber:.white)
+                        .accessibilityLabel("\(limit.agent.short) \(limit.window.label), \(used) percent used")
+                } else {status}
             }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
         }.frame(height:layout.crown).background(Color.black)
     }

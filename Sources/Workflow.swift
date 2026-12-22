@@ -15,6 +15,8 @@ struct Turn:Identifiable,Codable {
     var image:URL?
     var at:Date?
     var held = false
+    /// Waits for a plan limit to open again. Optional, so older queues decode.
+    var resume: Bool?
     enum Action {case wait,hold,deliver}
     func action(_ s:Session,at now:Date) -> Action {
         if held || s.agent != session.agent || s.id != session.id || s.folder != session.folder {return .wait}
@@ -57,6 +59,8 @@ struct LocalStateFile:Codable {
     /// Optional, so state files written before 2.0 still decode.
     var reviewed: [String:Date]?
     var plans: [String:PlanReport]?
+    var limitMarks: [String:LimitMark]?
+    var continued: [String:Date]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -89,6 +93,11 @@ extension Store {
     func finished(_ s:Session) {
         // The parent session is still working and reports the result itself.
         guard s.parent.isEmpty else {return}
+        if s.limited == true {
+            let opens = opens(s).map { "It can continue "+PlanReader.moment($0)+"." } ?? "It can continue now."
+            card(s.project+" · Stopped at a plan limit",opens,id:s.id)
+            return
+        }
         if local.cards.first(where:{$0.session == s.id}).map({abs($0.time.timeIntervalSince(s.time))<5 && $0.message == s.last}) != true {
             card(s.project+" · "+s.phase.rawValue,s.last,id:s.id)
         }
@@ -182,6 +191,10 @@ extension Store {
             case .hold: local.queue[i].held = true;local.save();continue
             case .wait: continue
             case .deliver: break
+            }
+            // Another limit, such as the weekly one, may still be used up.
+            if t.at != nil,let open = blocked(s.agent) {
+                local.queue[i].at = open.addingTimeInterval(60);local.save();continue
             }
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}
             guard s.phase != .working, !runs.values.contains(where:{$0.session.id == s.id}),

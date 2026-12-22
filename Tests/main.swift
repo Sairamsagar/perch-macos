@@ -480,3 +480,172 @@ check(desk.hasActivity,"a request brings back strips that hide while idle")
 let legacy = Data(#"{"cards":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Old","message":"m","time":0,"session":"","paths":[]}],"queue":[],"rules":[],"chats":[],"messages":{},"keepImages":true}"#.utf8)
 try legacy.write(to:LocalStateFile.file)
 check(LocalStateFile.read().cards.count == 1 && LocalStateFile.read().keepImages && LocalStateFile.read().reviewed == nil,"1.4 inbox opens in 2.0")
+
+// Changes
+let patch = """
+diff --git a/Sources/App.swift b/Sources/App.swift
+index 1..2 100644
+--- a/Sources/App.swift
++++ b/Sources/App.swift
+@@ -10,3 +10,4 @@ struct App
+ keep
+--- not a header
++++ also not a header
++second
+ end
+diff --git a/old name.txt b/new name.txt
+similarity index 90%
+rename from old name.txt
+rename to new name.txt
+diff --git a/pic.png b/pic.png
+new file mode 100644
+Binary files /dev/null and b/pic.png differ
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+"""
+let parsed = Diff.parse(patch)
+check(parsed.map(\.path) == ["Sources/App.swift","new name.txt","pic.png","gone.txt"] && parsed.map(\.state) == [.modified,.renamed,.added,.deleted],"diff files and states")
+check(parsed[0].added == 2 && parsed[0].removed == 1 && parsed[0].lines.last?.number == 13 && parsed[0].lines[1].text == "-- not a header","diff lines that look like headers stay lines")
+check(Diff.parse(patch.replacingOccurrences(of:"\n",with:"\r\n")).first?.added == 2,"diff with Windows line endings")
+let swap = Diff.edits(tool:"Edit",input:["file_path":"/a.swift","old_string":"one\ntwo\nthree","new_string":"one\n2\nthree"])
+check(swap.first?.lines.map(\.kind) == [.context,.removed,.added,.context],"a permission request shows its edit as a diff")
+check(Diff.edits(tool:"Bash",input:["command":"ls"]).isEmpty && Diff.edits(codex:[["path":"n.txt","kind":["type":"add"],"diff":"a\nb"]]).first?.added == 2,"Codex additions show their content")
+check(ChangeComment.message([ChangeComment(path:"a.swift",line:4,code:"  let x = `1`",text:"Rename this"),ChangeComment(path:"b.swift",text:"Undo this file")]).hasSuffix("- a.swift:4 (`let x = '1'`): Rename this\n- b.swift: Undo this file"),"comments name the file, line and code")
+if let tool = GitReader.binary {
+    let repo = dir.appendingPathComponent("repo with space")
+    try FileManager.default.createDirectory(at:repo,withIntermediateDirectories:true)
+    func git(_ arguments:String...) { _ = Command.run(tool,["-C",repo.path,"-c","user.name=t","-c","user.email=t@example.com","-c","commit.gpgsign=false"]+arguments,environment:["GIT_CONFIG_GLOBAL":"/dev/null"],seconds:20,limit:100_000) }
+    func write(_ name:String,_ text:String) throws { try Data(text.utf8).write(to:repo.appendingPathComponent(name)) }
+    func changes(since:Date? = nil) -> ChangeSet? { if case .success(let set) = GitReader.read(repo.path,since:since) {return set};return nil }
+    if case .failure = GitReader.read(repo.path) {check(true,"a folder without Git is explained")} else {check(false,"a folder without Git is explained")}
+    git("init","-q")
+    try write("first.txt","a\nb\n")
+    check(changes()?.files.map(\.path) == ["first.txt"],"changes before the first commit")
+    git("add",".");git("commit","-q","-m","one")
+    check(changes()?.files.isEmpty == true,"a clean folder has no changes")
+    try write("first.txt","a\nc\n");try write("zwei ü.txt","new\n")
+    // A repository can name a program for Git to start. Reading must not start it.
+    git("config","core.fsmonitor","touch '\(dir.path)/ran'; false")
+    git("config","diff.external","touch '\(dir.path)/ran'")
+    let set = changes()
+    check(set?.files.map(\.path) == ["first.txt","zwei ü.txt"] && set?.files.first?.added == 1 && set?.files.last?.state == .added,"edited and new files")
+    check(!FileManager.default.fileExists(atPath:dir.path+"/ran"),"reading changes starts no program from repository settings")
+    git("config","--unset","core.fsmonitor");git("config","--unset","diff.external")
+    git("add",".");git("commit","-q","-m","two")
+    check(changes()?.files.isEmpty == true && changes(since:Date(timeIntervalSinceNow:-86400))?.files.count == 2,"committed work shows since the session started")
+}
+
+// Limits
+let pacific = TimeZone(identifier:"America/Los_Angeles")!
+var west = Calendar(identifier:.gregorian);west.timeZone = pacific
+let evening = west.date(from:DateComponents(year:2026,month:12,day:22,hour:22,minute:5))!
+func clockTime(_ text:String) -> DateComponents? { LimitStop.reset(in:text,at:evening).map { west.dateComponents([.year,.month,.day,.hour,.minute],from:$0) } }
+check(clockTime("You've hit your 5-hour limit · resets 2:10am (America/Los_Angeles)") == DateComponents(year:2026,month:12,day:23,hour:2,minute:10),"reset after midnight")
+check(clockTime("You've hit your session limit · resets 10:20pm (America/Los_Angeles)") == DateComponents(year:2026,month:12,day:22,hour:22,minute:20),"reset later today")
+check(clockTime("You've hit your weekly limit · resets Jan 3 at 9am (America/Los_Angeles)") == DateComponents(year:2027,month:1,day:3,hour:9,minute:0),"reset on a date next year")
+check(clockTime("resets soon") == nil && !LimitStop.matches("The rate limiter is fixed") && LimitStop.matches("You’ve hit your usage limit."),"other text is not a limit stop")
+var stopped = Transcript(session:Session(agent:.claude))
+stopped.consume(["type":"user","sessionId":"cap","cwd":"/Projects/Cap","message":["content":"go"]])
+stopped.consume(["type":"assistant","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2026-12-23T06:05:00.000Z",
+                 "message":["content":[["type":"text","text":"You've hit your 5-hour limit · resets 2:10am (America/Los_Angeles)"]]]])
+check(stopped.session.limited == true && stopped.session.phase == .failed && stopped.session.limitReset == west.date(from:DateComponents(year:2026,month:12,day:23,hour:2,minute:10)),"Claude session stopped by its plan")
+stopped.consume(["type":"user","message":["content":"continue"]])
+check(stopped.session.limited == nil && stopped.session.phase == .working,"a new turn clears the stop")
+var codexStop = Transcript(session:Session(agent:.codex))
+codexStop.consume(["type":"event_msg","payload":["type":"task_complete","error":["message":"You’ve hit your usage limit.","codex_error_info":"usage_limit_exceeded"]]])
+check(codexStop.session.limited == true && codexStop.session.last.contains("usage limit"),"Codex session stopped by its plan")
+
+check(LimitWatch.levels(typed:"90, 75%") == [75,90] && LimitWatch.levels(typed:"") == nil && LimitWatch.levels(typed:"75, x") == nil && LimitWatch.levels(typed:"0") == nil,"typed alert levels")
+func window(_ used:Double,_ hours:Double) -> PlanReport { PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"5-hour",minutes:300,used:used,reset:clock.addingTimeInterval(hours*3600))]) }
+var step = LimitWatch.check(window(74,3),levels:[75,90],marks:[:],now:clock)
+check(step.alerts.isEmpty && step.marks.isEmpty,"no alert below the first level")
+step = LimitWatch.check(window(76,3),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.map(\.title) == ["Claude 5-hour limit is at 76%"],"alert at the first level")
+step = LimitWatch.check(window(88,3.01),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.isEmpty,"no repeat within a level")
+step = LimitWatch.check(window(97,3),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.count == 1 && step.marks.values.first?.level == 90,"one alert at the second level")
+check(LimitWatch.check(window(97,3),levels:[75,90],marks:step.marks,now:clock.addingTimeInterval(4*3600)).alerts.map(\.title) == ["Claude 5-hour limit has reset"],"alert when the time passes")
+let renewed = LimitWatch.check(window(2,8),levels:[75,90],marks:step.marks,now:clock.addingTimeInterval(60))
+check(renewed.alerts.map(\.title) == ["Claude 5-hour limit has reset"] && renewed.marks.isEmpty,"alert when the provider resets early")
+
+LocalStateFile().save()
+let relay = Store()
+let soon = Date(timeIntervalSinceNow:3600)
+var capSession = Session(id:"cap",agent:.claude,folder:"/Projects/Cap",title:"t",last:"You've hit your limit",phase:.failed)
+capSession.limited = true;capSession.limitReset = soon
+relay.sessions = [capSession]
+check(NextSteps(store:relay).steps.first?.target == .resume("cap"),"Next offers to continue a stopped session")
+relay.continueStopped()
+check(relay.local.queue.isEmpty,"nothing continues by itself until the setting is on")
+relay.autoContinue = true
+check(relay.local.queue.count == 1 && relay.local.queue[0].resume == true && abs(relay.local.queue[0].at!.timeIntervalSince(soon)-60) < 1,"continue one minute after the reset")
+relay.local.queue = []
+relay.continueStopped()
+check(relay.local.queue.isEmpty,"a cancelled continuation stays cancelled")
+relay.autoContinue = false
+relay.local.plans = ["claude":PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"Week",minutes:10080,used:100,reset:soon.addingTimeInterval(86400))])]
+check(relay.opens(capSession) == soon.addingTimeInterval(86400),"a used-up weekly limit delays the continuation")
+relay.local.queue = [Turn(session:capSession,text:"Continue",at:Date(timeIntervalSinceNow:-5),resume:true)]
+relay.drain()
+check(relay.local.queue.count == 1 && relay.local.queue[0].at! > soon,"a due message waits for the weekly limit")
+
+// The live reset can't be undone, so a stand-in CLI answers here.
+func standIn(_ name:String,_ answer:String) throws -> String {
+    let url = dir.appendingPathComponent(name)
+    try Data("#!/bin/sh\ncat > '\(dir.path)/\(name).in' &\necho '{\"id\":1,\"result\":{}}'\necho '\(answer)'\nsleep 1\n".utf8).write(to:url)
+    try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:url.path)
+    return url.path
+}
+check(PlanReader.redeem(binary:try standIn("spent",#"{"id":2,"result":{"outcome":"reset"}}"#),key:"key-1",seconds:5) == .success(.reset),"redeem a free reset")
+check(PlanReader.redeem(binary:try standIn("none",#"{"id":2,"result":{"outcome":"noCredit"}}"#),key:"key-2",seconds:5) == .success(.noCredit),"no reset left")
+if case .failure(let failure) = PlanReader.redeem(binary:try standIn("bad",#"{"id":2,"error":{"message":"offline"}}"#),key:"key-3",seconds:5) {check(failure.message.contains("offline"),"a failed reset shows why")} else {check(false,"a failed reset shows why")}
+
+// Windows
+let terminal = AgentWindow.Host(bundle:"com.apple.Terminal",url:URL(fileURLWithPath:"/System/Applications/Utilities/Terminal.app"))
+let thread = Session(id:"019B0000-0000-7000-8000-000000000001",agent:.codex,folder:"/Projects/Orchard")
+check(AgentWindow.target(for:thread,host:terminal,tty:"/dev/ttys004") == .terminal(bundle:"com.apple.Terminal",app:terminal.url,tty:"/dev/ttys004"),"a terminal session selects its tab")
+check(AgentWindow.target(for:thread,host:.init(bundle:"com.openai.codex",url:terminal.url),tty:nil) == .link(URL(string:"codex://threads/019b0000-0000-7000-8000-000000000001")!),"a Codex app session opens its thread")
+check(AgentWindow.target(for:thread,host:.init(bundle:"dev.zed.Zed",url:terminal.url),tty:"/dev/ttys004") == .editor(app:terminal.url,folder:"/Projects/Orchard"),"an editor session opens its folder window")
+check(AgentWindow.codexLink("../../x?y") == nil,"only a thread ID becomes a link")
+let me = RunningProcess(getpid())
+check(me?.parent == getppid() && RunningProcess.all().contains(getpid()) && RunningProcess.folder(getpid()) == URL(fileURLWithPath:FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path,"process parent and folder")
+let helper = Process()
+let bench = dir.appendingPathComponent("bench");try FileManager.default.createDirectory(at:bench,withIntermediateDirectories:true)
+try Data("sleep 20\n".utf8).write(to:bench.appendingPathComponent("gemini"))
+helper.executableURL = URL(fileURLWithPath:"/bin/sh");helper.arguments = [bench.path+"/gemini"];helper.currentDirectoryURL = bench
+try helper.run()
+usleep(200_000)
+check(AgentWindow.processes(Session(agent:.gemini,folder:bench.path)) == [helper.processIdentifier] && AgentWindow.processes(Session(agent:.qwen,folder:bench.path)).isEmpty,"find an agent by its folder and name")
+let records = dir.appendingPathComponent(".claude/sessions");try FileManager.default.createDirectory(at:records,withIntermediateDirectories:true)
+try JSONSerialization.data(withJSONObject:["pid":Int(helper.processIdentifier),"sessionId":"s1"]).write(to:records.appendingPathComponent("1.json"))
+check(AgentWindow.claudeProcess("s1",base:dir.path) == nil,"a reused process number is not trusted")
+helper.terminate()
+for bundle in AgentWindow.terminals {
+    let out = dir.appendingPathComponent("tab.scpt").path
+    if bundle == "com.apple.Terminal" {check(Command.run("/usr/bin/osacompile",["-o",out,"-e",AgentWindow.script(bundle)],seconds:20,limit:1000)?.status == 0,"tab script compiles")}
+}
+if CommandLine.arguments.contains("--windows") {
+    for session in History().poll().filter({ $0.time.timeIntervalSinceNow > -86400 && $0.parent.isEmpty }).prefix(12) {
+        let begun = Date(), target = AgentWindow.find(session)
+        let kind:String
+        switch target {
+        case .link:kind = "link";case .terminal(let b,_,_):kind = "tab in "+b;case .editor(let a,_):kind = "folder in "+a.lastPathComponent
+        case .app(let a):kind = "app "+a.lastPathComponent;case nil:kind = "none"
+        }
+        print("Window",session.agent.rawValue,kind,String(format:"%.0f ms",Date().timeIntervalSince(begun)*1000))
+    }
+}
+
+// The strip grows by the same amount on both sides of the camera.
+for (w,h,cut,inset) in [(1512,982,185,32),(1728,1117,185,32),(1280,800,160,27),(1920,1080,0,0)] {
+    let slim = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:false)
+    let wide = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:false,wide:true)
+    let open = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:true,wide:true)
+    let peek = PeekLayout(wide).frame
+    check(wide.frame.width >= slim.frame.width+27 && abs(wide.frame.midX-slim.frame.midX) < 0.6 && peek.insetBy(dx:-0.6,dy:-0.6).contains(wide.frame) && open.frame.insetBy(dx:-0.6,dy:-0.6).contains(peek),"usage strip \(w)")
+}

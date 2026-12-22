@@ -65,8 +65,18 @@ extension Panel {
                 }
                 Spacer()
                 Text(s.status.rawValue).foregroundStyle(mint).font(.caption)
+                Button("Changes") {store.openChanges(s)}.buttonStyle(Press()).help("Review what changed in this folder")
+                Button("Go to window") {store.jump(s)}.buttonStyle(Press()).disabled(store.jumping).help("Bring the app or terminal running this session forward")
                 Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
                 Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
+            }
+            if store.stoppedAtLimit(s) {
+                HStack(spacing:8) {
+                    Text(store.opens(s).map { "Stopped at a plan limit. It resets "+PlanReader.moment($0)+"." } ?? "Stopped at a plan limit that has reset.")
+                        .foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
+                }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
             SessionBody(store:store,s:s)
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }

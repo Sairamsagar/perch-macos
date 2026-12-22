@@ -112,8 +112,8 @@ final class PanelMotion {
 
     convenience init(window:NSPanel,store:Store,screen:NSScreen,
                      reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
-        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true),
-                  small:NotchLayout(on:screen,expanded:false),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
+        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true,wide:store.stripIsWide),
+                  small:NotchLayout(on:screen,expanded:false,wide:store.stripIsWide),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
         prewarm()
     }
 
@@ -235,6 +235,15 @@ final class PanelMotion {
     func show(_ expanded:Bool,animated:Bool = true) {
         hover.cancel(suppressUntilExit:!expanded)
         transition(expanded ? .open:.compact,animated:animated)
+    }
+    /// Open the preview without a hover. It closes by itself unless the pointer is on it.
+    func announce(for seconds:Double) {
+        guard destination == .compact else {return}
+        transition(.peek,animated:true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { [weak self] in
+            guard let self,self.destination == .peek,!self.hover.peeking else {return}
+            self.transition(.compact,animated:true)
+        }
     }
     /// Read the presentation path before changing the target. Old completions
     /// cannot shrink a panel that the user has reopened.

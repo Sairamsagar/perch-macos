@@ -30,8 +30,8 @@ Perch reads the screen’s top safe-area inset and the inner edges of the two [A
 
 | Case | Screen in points | Camera in points | Compact | Expanded |
 |---|---:|---:|---:|---:|
-| Measured 14-inch MacBook Pro | 1512 × 982 | 185 × 32 | 284 × 32 | 604 × 496 |
-| Simulated 16-inch MacBook Pro | 1728 × 1117 | 185 × 32 | 284 × 32 | 662 × 548 |
+| Measured 14-inch MacBook Pro | 1512 × 982 | 185 × 32 | 312 × 32 | 604 × 496 |
+| Simulated 16-inch MacBook Pro | 1728 × 1117 | 185 × 32 | 312 × 32 | 662 × 548 |
 
 The 16-inch mock uses a representative logical resolution and a sample cutout. The actual app measures each display. Additional tests vary scaling, inset, width, display origin and the absence of a camera. The [14-inch preview](../Site/preview/14-Providers.png) and [16-inch preview](../Site/preview/16-Providers.png) are native 2× renders using fictional sessions.
 

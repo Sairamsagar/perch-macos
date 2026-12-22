@@ -76,6 +76,7 @@ struct UsageView:View {
 private struct PlanCard:View {
     let store:Store
     let agent:Agent
+    @LocalState private var confirming = false
     var body:some View {
         let report = store.plan(agent)
         let model = store.sessions.first { $0.agent == agent && !$0.model.isEmpty }?.model
@@ -105,12 +106,26 @@ private struct PlanCard:View {
                     Text(note).font(.system(size:11.5)).foregroundStyle(muted)
                 }
             }
+            if agent == .codex {
+                if let resets = report?.resets,resets > 0 {
+                    if confirming {
+                        Text("Use one free reset now? This can’t be undone. Codex decides which limits it resets.").font(.system(size:12)).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                        HStack {
+                            Button("Cancel") {confirming = false}.buttonStyle(Press())
+                            Button("Use one reset") {confirming = false;store.redeemReset()}.buttonStyle(Press(primary:true))
+                        }
+                    } else {
+                        Button(store.redeeming ? "Asking Codex…":"Use a free reset…") {confirming = true}.buttonStyle(Press()).disabled(store.redeeming)
+                    }
+                }
+                if !store.redeemMessage.isEmpty {Text(store.redeemMessage).font(.caption).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)}
+            }
             if let error = store.planErrors[agent] {
                 Text((report == nil ? "":"Showing the last answer. ")+error).font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
             } else if report == nil && !store.checkingPlans.contains(agent) {
                 Text("Not checked yet.").font(.caption).foregroundStyle(muted)
             }
-        }.padding(.horizontal,13).padding(.vertical,11).accessibilityElement(children:.combine)
+        }.padding(.horizontal,13).padding(.vertical,11).accessibilityElement(children:agent == .codex ? .contain:.combine)
     }
 }
 
