@@ -84,17 +84,32 @@ extension Panel {
                     Text(store.opens(s).map { "Stopped at a plan limit. It resets "+PlanReader.moment($0)+"." } ?? "Stopped at a plan limit that has reset.")
                         .foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:4)
+                    handOffMenu(s)
                     Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
                 }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
             SessionBody(store:store,s:s)
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
+            else if s.phase != .working && !store.stoppedAtLimit(s) { handOffMenu(s) }
             if s.agent.canReply && s.resumable {
                 Text(s.phase == .working ? "Queue a reply for the next available turn." : "Follow-ups resume this session through its CLI.").font(.caption).foregroundStyle(muted)
             }
         } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
     }
+    @ViewBuilder func handOffMenu(_ s:Session)->some View {
+        let others = Agent.allCases.filter { $0 != s.agent && store.installed.contains($0) }
+        if !others.isEmpty {
+            Menu {
+                ForEach(others) { agent in Button(agent.rawValue) {store.handOff(s,to:agent)} }
+            } label:{
+                Text("Hand off…").font(.system(size:12,weight:.semibold)).padding(.horizontal,11).frame(height:30)
+                    .background(Color.white.opacity(0.08),in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Start another agent in this folder with a summary you can edit")
+        }
+    }
     func input(disabled:Bool)->some View {
+        let job = store.screen == .composer ? store.jobDraft:nil
         let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
             TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
@@ -108,7 +123,7 @@ extension Panel {
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
                 Spacer()
-                Button(store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { store.send() }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked)
+                Button(job != nil ? "Save job  ⌘↵":store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { if job != nil {store.saveJob()} else {store.send()} }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
     }

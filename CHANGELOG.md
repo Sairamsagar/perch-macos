@@ -13,6 +13,10 @@
 - **Work in a separate copy** gives a new chat its own Git worktree and branch. Perch copies the ignored files you list in `.worktreeinclude`, warns when two copies change the same file, finds conflicts before it merges, and never drops work when you remove a copy.
 - **Tests** runs a command you choose after each turn that changes files. A failure goes back to the agent, up to a number of tries you set, before you hear that the work is done.
 - **Pull request** commits the files you tick, pushes the branch and opens the pull request. Perch then follows its checks, sends a failed one to the agent, and merges when you confirm.
+- **Start from an issue** lists open GitHub issues for a project, or Linear issues assigned to you, and writes the first message for you to edit. A pull request made from that chat closes the issue when it merges.
+- **Second opinion** asks Codex or Claude Code to review a session's changes. The reviewer can only read. Its notes appear beside the code, and you tick the ones to send.
+- **Hand off** opens a new chat with another agent in the same folder, with the requests, the files changed so far and what to do next written out for you to edit.
+- **Recurring jobs** send a message to a new chat on the days and time you choose, in the project folder or in a separate copy.
 - Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.
 - Use a free Codex reset from the Usage page, after a confirmation.
 - The compact strip shows your tightest plan limit without hovering. Choose one provider or turn it off in Settings.

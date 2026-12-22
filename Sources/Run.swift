@@ -41,12 +41,15 @@ final class Run {
     private let prompt: String
     private let image: URL?
     private let resume: String?
+    /// A reviewer. It can read the project and change nothing.
+    private let reading: Bool
     private var process: Process?
     private var errors = Data()
     private var diffs = [String:[JSON]]()
     private var ended = false
     private var refreshScheduled = false
-    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil) {
+    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false) {
+        self.reading = reading
         self.prompt = prompt; self.image = image; self.resume = resume
         session = Session(id:resume ?? UUID().uuidString, agent:agent, folder:folder, title:prompt, phase:.working)
     }
@@ -55,6 +58,7 @@ final class Run {
         ended = true
         if !text.isEmpty { session.last = text }
         session.phase = phase; session.time = Date()
+        if phase == .failed {session.last = Self.readable(session.last)}
         if phase == .failed && LimitStop.matches(session.last) {session.stopAtLimit(session.last)}
         for id in pending.values { resolved(id) }
         pending.removeAll()
@@ -63,6 +67,11 @@ final class Run {
             if p.isRunning { p.terminate() }
         }
         done()
+    }
+    /// Codex passes on its service's answer as JSON. Show the sentence inside it.
+    static func readable(_ text: String) -> String {
+        guard text.hasPrefix("{"),let error = json(Data(text.utf8))?.obj("error"),!error.str("message").isEmpty else {return text}
+        return error.str("message")+(error.str("code") == "model_not_found" ? " Update the CLI, or choose another model in its settings.":"")
     }
     func start() {
         guard !ended else { return }
@@ -82,6 +91,7 @@ final class Run {
         case .claude:
             var args = ["--print","--verbose","--input-format","stream-json","--output-format","stream-json","--permission-mode","default","--permission-prompt-tool","stdio"]
             if let resume {args += ["--resume",resume]}
+            if reading {args += ["--tools","Read,Grep,Glob","--strict-mcp-config","--no-session-persistence"]}
             p.arguments = args
         case .amp:
             p.arguments = (resume.map(session.agent.resumeArgs) ?? [])+["--stream-json","--execute",prompt]
@@ -271,6 +281,7 @@ final class Run {
             case 1:
                 send(["method":"initialized"])
                 var config:JSON = ["cwd":session.folder,"approvalPolicy":"on-request","sandbox":"workspace-write"]
+                if reading { config["approvalPolicy"] = "never"; config["sandbox"] = "read-only"; config["ephemeral"] = true }
                 if let resume { config["threadId"] = resume; config["excludeTurns"] = true }
                 send(["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config])
             case 2:

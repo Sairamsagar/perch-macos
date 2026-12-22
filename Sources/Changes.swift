@@ -204,6 +204,9 @@ struct ChangeComment: Identifiable, Equatable {
     var line: Int?
     var code = ""
     var text: String
+    /// The reviewing agent, or empty for the user's own notes.
+    var author = ""
+    var included = true
 
     static func message(_ comments: [ChangeComment]) -> String {
         "I reviewed your changes. Please address these comments:\n\n"+comments.map { comment in
@@ -224,8 +227,8 @@ extension Store {
 
     /// Sends the comments as one message, or queues it behind the current turn.
     func sendComments(_ session: Session) {
-        guard let comments = changeComments[session.id],!comments.isEmpty else {return}
-        changeComments[session.id] = nil
+        guard let comments = changeComments[session.id]?.filter(\.included),!comments.isEmpty else {return}
+        changeComments[session.id]?.removeAll(where:\.included)
         deliver(ChangeComment.message(comments),to:session)
     }
 }
@@ -314,6 +317,15 @@ struct ChangesView: View {
 
     private func files(_ comments: [ChangeComment]) -> some View {
         VStack(alignment:.leading,spacing:10) {
+            if let review = store.reviews[session.id] {
+                HStack(spacing:8) {
+                    if review.running {ProgressView().controlSize(.mini)}
+                    Text(review.running ? "\(review.agent.short) is reviewing. It can read files but not change them.":review.message).font(.system(size:12)).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    if review.running {Button("Stop") {store.stopReview(session)}.buttonStyle(Press())}
+                    else {Glyph("xmark","Hide") {store.reviews[session.id] = nil}}
+                }.padding(.horizontal,10).padding(.vertical,6).surface(11)
+            }
             if !error.isEmpty {
                 Text(error).foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if changes.files.isEmpty {
@@ -327,6 +339,10 @@ struct ChangesView: View {
                 }
                 footer(comments)
             }
+        }
+        .onChange(of:store.reviews[session.id]?.running) { _, running in
+            // Show the files the reviewer wrote about.
+            if running == false {opened.formUnion(comments.filter { !$0.author.isEmpty }.map(\.path))}
         }
         .task(id:Load(session:session.id,whole:wholeSession,revision:revision,time:session.status == .working ? .distantPast:session.time)) {
             loading = true
@@ -416,13 +432,30 @@ struct ChangesView: View {
 
     private func note(_ comment: ChangeComment) -> some View {
         HStack(spacing:8) {
-            Image(systemName:"text.bubble.fill").font(.system(size:11)).foregroundStyle(amber)
-            Text(verbatim:comment.text).font(.system(size:12)).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+            if comment.author.isEmpty {Image(systemName:"text.bubble.fill").font(.system(size:11)).foregroundStyle(amber)}
+            else {
+                Toggle("Send this note",isOn:Binding(get:{comment.included},set:{ on in
+                    if let index = store.changeComments[session.id]?.firstIndex(where:{ $0.id == comment.id }) {store.changeComments[session.id]?[index].included = on}
+                })).labelsHidden().toggleStyle(.checkbox)
+            }
+            Text(verbatim:(comment.author.isEmpty ? "":comment.author+": ")+comment.text).font(.system(size:12)).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
             Glyph("xmark","Remove comment") {store.changeComments[session.id]?.removeAll { $0.id == comment.id }}
         }.padding(.leading,12).padding(.trailing,4).padding(.vertical,4).background(amber.opacity(0.1))
     }
 
     @ViewBuilder private func footer(_ comments: [ChangeComment]) -> some View {
+        let comments = comments.filter(\.included)
+        let reviewers = Reviewer.agents.filter { store.installed.contains($0) }
+        if comments.isEmpty,!reviewers.isEmpty,store.reviews[session.id]?.running != true {
+            HStack(spacing:8) {
+                Text("Second opinion").font(.system(size:12,weight:.medium))
+                Spacer()
+                // Another provider's agent comes first.
+                ForEach(reviewers.sorted { ($0 != session.agent ? 0:1) < ($1 != session.agent ? 0:1) }) { agent in
+                    Button("Review with \(agent.short)") {store.review(session,by:agent,files:changes.files)}.buttonStyle(Press())
+                }
+            }.padding(10).surface(12)
+        }
         if !comments.isEmpty {
             let direct = session.agent.canReply && session.resumable && store.installed.contains(session.agent)
             HStack(spacing:8) {

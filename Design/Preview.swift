@@ -29,7 +29,7 @@ extension AppController {
         let screens:[(String,Page,Screen)] = [
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
-            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
         ]
         // Work on a copy, so the sample repository stays as it is.
         let sample = CommandLine.arguments.dropFirst(3).first ?? "/"
@@ -68,6 +68,21 @@ extension AppController {
                     store.checkRuns[store.selected] = CheckRun(state:.failed,command:"npm test",sent:3,output:"1 failing\n  Gallery wraps at the last photo")
                 }
                 store.separate = name == "Separate"
+                store.workspaceName = "";store.chosenIssue = nil;store.jobDraft = nil;store.continuing = nil;store.pickingIssue = name == "Linear";store.draft = "";store.reviews = [:]
+                if name == "Linear" {UserDefaults.standard.set("Linear",forKey:"issueSource")}
+                if name == "Issue" {store.folder = "/Projects/Orchard";store.start(from:Issue(source:.github,key:"128",title:"Arrow keys skip the last photo",body:"Open a gallery and hold the right arrow key.",url:"https://github.com/orchard/app/issues/128",author:"mira"))}
+                if ["Job","Jobs"].contains(name) {
+                    let job = Job(agent:.codex,folder:"/Projects/Orchard",text:"Update the packages and run the tests",separate:true)
+                    store.local.jobs = [job,Job(agent:.claude,folder:"/Projects/Fieldnotes",text:"Summarize open pull requests",hour:16,minute:30,days:[6],note:"Skipped because the last run is still working.")]
+                    if name == "Job" {store.folder = job.folder;store.draft = job.text;store.jobDraft = job;store.separate = true}
+                }
+                if name == "Handoff" {store.folder = "/Projects/Harbor";store.continuing = .claude;store.agent = .codex;store.draft = Handoff.brief(store.sessions[2],earlier:[],files:[ChangedFile(path:"src/import.ts")])}
+                if name == "Limit" {store.selected = "cap"}
+                if name == "Notes" {
+                    store.sessions[0].folder = sample;store.sessions[0].phase = .finished;store.selected = store.sessions[0].id
+                    store.changeComments[store.selected] = [ChangeComment(path:"Sources/Gallery.swift",line:5,code:"    var selected = 0",text:"This starts at the first photo even when the gallery is empty.",author:"Claude",included:false)]
+                    store.reviews[store.selected] = ReviewStatus(agent:.claude,running:false,message:"Claude left 1 note. Tick the ones to send.")
+                }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
                 let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
@@ -78,7 +93,7 @@ extension AppController {
                 h.appearance = NSAppearance(named:.darkAqua)
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
-                if ["Changes","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
+                if ["Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))

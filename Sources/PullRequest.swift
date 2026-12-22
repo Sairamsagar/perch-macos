@@ -309,6 +309,11 @@ struct PullRequestView: View {
             state = value
             chosen = Set(value.files.filter { !Ship.sensitive($0) })
             if base.isEmpty || !value.bases.contains(base) {base = value.base}
+            if let issue = store.local.issues?[session.id],pull == nil {
+                if title.isEmpty {title = String(issue.title.prefix(100))}
+                // This line links the pull request back and closes the issue on merge.
+                if details.isEmpty {details = issue.closing}
+            }
             if title.isEmpty {title = String(session.title.split(whereSeparator:\.isNewline).first?.prefix(72) ?? "")}
             if branch.isEmpty {branch = "perch/"+Workspaces.slug(title)}
         case .failure(let failure): message = failure.message;failed = true
