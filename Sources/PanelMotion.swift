@@ -27,6 +27,58 @@ private final class HoverViewport:NSView {
     }
 }
 
+/// The expanded dashboard moves between displays as one hosting view. Its
+/// navigation, editor and scroll state belong to the app, not to a monitor.
+final class ExpandedTray {
+    @Observable fileprivate final class Geometry {
+        var layout: NotchLayout
+        init(_ layout: NotchLayout) { self.layout = layout }
+    }
+    private struct Content: View {
+        let store: Store
+        let geometry: Geometry
+        let playback: TrayPlayback
+        var body: some View { Panel(store:store,layout:geometry.layout,playback:playback) }
+    }
+
+    private let store: Store
+    private let playback = TrayPlayback()
+    private var host: NSHostingView<Content>?
+    private var geometry: Geometry?
+
+    init(store: Store) { self.store = store }
+
+    func mount(in container: NSView, layout: NotchLayout) {
+        if host?.superview === container { return }
+        if let geometry {
+            if geometry.layout != layout {geometry.layout = layout}
+        } else {
+            let geometry = Geometry(layout)
+            self.geometry = geometry
+            let view = NSHostingView(rootView:Content(store:store,geometry:geometry,playback:playback))
+            view.sizingOptions = []
+            host = view
+        }
+        guard let host else {return}
+        host.removeFromSuperview()
+        host.frame = container.bounds
+        container.addSubview(host)
+    }
+
+    func setVisible(_ visible: Bool, in container: NSView) {
+        guard host?.superview === container else {return}
+        if !visible {playback.setAgeUpdates(false)}
+        if visible != playback.visible {playback.visible = visible}
+    }
+
+    func releaseIfHidden(in container: NSView) {
+        guard host?.superview === container, !playback.visible else {return}
+        host?.removeFromSuperview()
+        host = nil
+        geometry = nil
+    }
+}
+
 final class PanelMotion {
     enum Mode:Int {case compact, peek, open}
     private let viewport = HoverViewport(frame:.zero)
@@ -53,12 +105,20 @@ final class PanelMotion {
     private let smallPath:CGPath
     private let smallInStage:CGRect
     private let store:Store
-    private let trayPlayback = TrayPlayback()
+    private let expandedTray: ExpandedTray
     private var memoryPressure: DispatchSourceMemoryPressure?
 
-    init(window:NSPanel,store:Store,screen:NSScreen,reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
+    convenience init(window:NSPanel,store:Store,screen:NSScreen,
+                     reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
+        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true),
+                  small:NotchLayout(on:screen,expanded:false),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
+        prewarm()
+    }
+
+    init(window:NSPanel,store:Store,large a:NotchLayout,small b:NotchLayout,tray:ExpandedTray,
+         reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
         self.reduceMotion = reduceMotion
-        let a = NotchLayout(on:screen,expanded:true), b = NotchLayout(on:screen,expanded:false)
+        expandedTray = tray
         let rect = CGRect(x:b.frame.minX-a.frame.minX,y:a.frame.maxY-b.frame.maxY,width:b.frame.width,height:b.frame.height)
         let layout = PeekLayout(b)
         peek = layout
@@ -77,7 +137,6 @@ final class PanelMotion {
         glance.addSubview(mini)
         strip.setFrameOrigin(rect.origin)
         stage.frame = CGRect(origin:.zero,size:a.frame.size)
-        prepareTray()
         stage.addSubview(full);stage.addSubview(glance);stage.addSubview(strip)
         viewport.installTracking()
         viewport.addSubview(stage)
@@ -112,15 +171,17 @@ final class PanelMotion {
 
     private func releaseHiddenTray() {
         guard destination != .open, current != .open, !moving, store.screen == .home else { return }
-        full.subviews.first?.removeFromSuperview()
+        expandedTray.releaseIfHidden(in:full)
     }
 
-    private func prepareTray() {
-        guard full.subviews.isEmpty else { return }
-        let host = NSHostingView(rootView:Panel(store:store,layout:large,playback:trayPlayback))
-        host.sizingOptions = []
-        host.frame = full.bounds
-        full.addSubview(host)
+    func prewarm() { expandedTray.mount(in:full,layout:large) }
+
+    func retire() {
+        hover.cancel()
+        playback.setVisible(false)
+        expandedTray.setVisible(false,in:full)
+        generation += 1
+        window.orderOut(nil)
     }
 
     private static func install(store:Store,layout:NotchLayout,in container:NSView) {
@@ -165,7 +226,6 @@ final class PanelMotion {
     }
     func show(_ expanded:Bool,animated:Bool = true) {
         hover.cancel(suppressUntilExit:!expanded)
-        if expanded && store.page == .simulator && store.screen == .home {store.sim.resume()}
         transition(expanded ? .open:.compact,animated:animated)
     }
     /// Read the presentation path before changing the target. Old completions
@@ -175,10 +235,8 @@ final class PanelMotion {
         destination = mode
         generation += 1
         let serial = generation
-        if mode == .open { prepareTray() }
-        if mode != .open { store.sim.stop() }
-        if mode != .open { trayPlayback.setAgeUpdates(false) }
-        trayPlayback.visible = mode == .open
+        if mode == .open { prewarm() }
+        expandedTray.setVisible(mode == .open,in:full)
         playback.setVisible(mode == .peek)
         guard animated,!reduceMotion(),window.isVisible,moving || current != mode else {
             settle(mode)

@@ -170,7 +170,7 @@ struct Panel:View {
             compare.onPage(.compare,store.page)
             if store.screen == .home {
                 switch store.page {
-                case .simulator: SimulatorView(sim:store.sim)
+                case .simulator where showing: SimulatorView(sim:store.sim)
                 case .ports: ports
                 default: EmptyView()
                 }

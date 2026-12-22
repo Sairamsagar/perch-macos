@@ -1,10 +1,12 @@
-# Perch 1.4.4 for Mac
+# Perch 1.4.5 for Mac
 
 Perch is an independent SwiftUI app inspired by [Mote](https://trymote.app/). It targets Apple silicon and macOS 14 or later. Connect your own provider CLIs to see sessions, review requests, browse your inbox and start follow-ups.
 
 **Build and install.** On an Apple silicon Mac with current Xcode command-line tools, run `./build.sh`. Unzip `Site/Perch.zip` and move Perch.app into Applications. The generated app is ad hoc signed for local use. A public installer needs Developer ID signing and notarization. Launch Perch or press **Control Option Space** once it is running. Perch launches compact. Click either side of the camera to open the full tray immediately, even during the hover delay. Escape and the × button collapse it. Pin keeps it open. Settings contains Quit Perch and the optional animated companions. Turning on companions restores the previously selected character.
 
 **Peek on hover** is enabled by default. Rest the pointer over the collapsed strip for 2.5 seconds. A small preview shows active work, pending reviews or provider availability. Move into it to keep it open. Move away for 210 ms to retract it, or click to open the full panel. Hover leaves keyboard focus in your editor. After you press Escape, move out and back to peek again. Disable Peek on hover in Settings to use clicks alone. Reduce Motion in macOS skips the animations and keeps the same wait.
+
+**Multiple displays.** A compact Perch appears on each extended display. On displays without a notch it sits below the menu bar. Click a strip or move the pointer to that display and press **Control Option Space** to open the tray there. All displays share Sessions, Inbox and your draft. Mirrored screens share the source widget.
 
 See the [design sources, architecture and motion measurements](Design/README.md) or open the [offline preview](Site/index.html) to compare 14-inch and 16-inch layouts.
 
@@ -74,6 +76,8 @@ python3 Tests/providers.py
 python3 Tests/assets.py
 ./Tests/motion.sh
 ./Tests/motion.sh --live-hover
+./Tests/motion.sh --displays
+./Tests/motion.sh --external
 ./Design/preview.sh
 ```
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5
+
+- Show a compact widget on every extended display and put the full tray on the clicked display or the one under the pointer.
+- Keep one shared expanded tray with the same editor and scroll state across displays.
+- Reconcile display changes when a monitor disconnects, reconnects or is rearranged.
+
 ## 1.4.4
 
 - Bound the local bridge’s connection count and request read time.

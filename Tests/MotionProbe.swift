@@ -36,6 +36,7 @@ final class MotionProbe:NSObject {
             Session(agent:Agent.allCases[i%Agent.allCases.count],folder:"/Projects/Orchard",title:"Gallery keyboard navigation",tokens:351+i,phase:i == 0 ? .working:.idle)
         }
         app.store.reading = false
+        if CommandLine.arguments.contains("--displays") { testDisplays();return }
         app.motion.show(false,animated:false)
         if CommandLine.arguments.contains("--idle-providers") {
             let now = Date()
@@ -207,6 +208,78 @@ final class MotionProbe:NSObject {
 
     /// Put the real tracking area beneath the stationary system pointer. No
     /// pointer override, posted events, screen recording or global monitors.
+    func testDisplays() {
+        let widgets = app.widgets
+        let placements = widgets.map(\.placement)
+        guard !widgets.isEmpty else {exit(1)}
+        app.installPanelInput()
+        app.store.draft = "Draft survives display changes"
+
+        func verify(_ expected: DisplayWidget? = nil) {
+            guard app.activeWidget === expected else {print("FAIL wrong active display");exit(1)}
+            for widget in app.widgets {
+                let placement = widget.placement
+                let isActive = widget === expected
+                let frame = isActive ? placement.expanded.frame:placement.compact.frame
+                guard widget.window.isVisible,widget.window.frame == frame,!widget.motion.moving,
+                      widget.window.acceptsFocus == isActive,widget.motion.settled == isActive else {
+                    print("FAIL display window state",placement.id,widget.window.frame,frame);exit(1)
+                }
+            }
+            guard app.store.draft == "Draft survives display changes" else {print("FAIL draft changed");exit(1)}
+        }
+
+        verify()
+        for widget in widgets {
+            print("Display",widget.placement.id,"screen",widget.placement.compact.screen,"strip",widget.window.frame)
+        }
+
+        func click(_ widget: DisplayWidget) {
+            guard let event = NSEvent.mouseEvent(with:.leftMouseDown,location:CGPoint(x:12,y:12),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:widget.window.windowNumber,
+                context:nil,eventNumber:1,clickCount:1,pressure:1) else {exit(1)}
+            NSApp.sendEvent(event)
+        }
+
+        func advance(_ index: Int) {
+            if index == widgets.count {
+                guard let current = app.activeWidget else {exit(1)}
+                if widgets.count > 1 {
+                    let remaining = placements.filter { $0.id != current.placement.id }
+                    app.reconcile(remaining)
+                    guard let replacement = app.activeWidget,
+                          app.widgets.count == remaining.count, !current.window.isVisible,
+                          replacement.placement.id != current.placement.id else {print("FAIL display removal");exit(1)}
+                    verify(replacement)
+                    app.reconcile(placements)
+                    guard app.widgets.count == placements.count else {print("FAIL display addition");exit(1)}
+                    verify(replacement)
+                    print("PASS simulated unplug/reconnect retained the full tray and draft")
+                }
+                app.collapse()
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                    verify()
+                    print("PASS",widgets.count,"real display windows, per-window clicks, pointer routing and one shared tray")
+                    exit(0)
+                }
+                return
+            }
+            let widget = widgets[index]
+            if index.isMultiple(of:2) {
+                click(widget)
+            } else {
+                let bounds = widget.placement.compact.screen
+                app.toggle(at:CGPoint(x:bounds.midX,y:bounds.midY))
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                verify(widget)
+                print("PASS opened on display",widget.placement.id,widget.window.frame)
+                advance(index+1)
+            }
+        }
+        advance(0)
+    }
+
     func liveHover() {
         let motion = app.motion!
         var entered:Double?

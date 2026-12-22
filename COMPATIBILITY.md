@@ -1,4 +1,4 @@
-# Mote baseline and Perch 1.4.4 coverage
+# Mote baseline and Perch 1.4.5 coverage
 
 Checked December 17, 2026 against the [product page](https://trymote.app/), [agent table](https://trymote.app/compatibility), [usage guide](https://trymote.app/guides/claude-code-usage-limits), [approval guide](https://trymote.app/guides/approve-claude-code-permissions-without-terminal), [privacy description](https://trymote.app/privacy) and [release notes](https://github.com/aryanpxcr7/mote-releases/releases).
 

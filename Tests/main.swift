@@ -240,7 +240,7 @@ for (label,w,height,gap,inset,x,y) in [
 ] {
     for expanded in [true,false] {
         let layout = NotchLayout.fixture(CGFloat(w),CGFloat(height),CGFloat(gap),CGFloat(inset),expanded:expanded,origin:CGPoint(x:x,y:y))
-        check(layout.frame.minX.rounded() == layout.frame.minX && layout.screen.contains(layout.frame) && layout.frame.maxY == layout.screen.maxY-(inset > 0 ? 0:4),label+" anchored inside display")
+        check(layout.frame.minX.rounded() == layout.frame.minX && layout.screen.contains(layout.frame) && layout.frame.maxY == layout.screen.maxY-(inset > 0 ? 0:28),label+" anchored inside display")
         check(layout.frame.midX == layout.camera.midX && layout.gap == CGFloat(gap) && layout.frame.minX+layout.shoulder+layout.wing == layout.camera.minX && layout.frame.maxX-layout.shoulder-layout.wing == layout.camera.maxX,label+" centered controls clear camera")
         check(inset == 0 ? !layout.attached : layout.crown == CGFloat(inset),label+" top inset exact")
         if expanded {
@@ -250,6 +250,23 @@ for (label,w,height,gap,inset,x,y) in [
         }
     }
 }
+let displayFixtures = [(-1920,120,1920,1080,0,0),(0,0,1512,982,185,32),(1512,-140,2560,1440,0,0)]
+    .enumerated().map { index, values -> DisplayPlacement in
+        let (x,y,w,h,gap,inset) = values
+        let origin = CGPoint(x:x,y:y)
+        func layout(_ expanded:Bool) -> NotchLayout {
+            .fixture(CGFloat(w),CGFloat(h),CGFloat(gap),CGFloat(inset),expanded:expanded,origin:origin)
+        }
+        return DisplayPlacement(id:UInt32(index+1),compact:layout(false),expanded:layout(true))
+    }
+for display in displayFixtures {
+    let bounds = display.compact.screen
+    check(DisplayPlacement.preferred(in:displayFixtures,at:CGPoint(x:bounds.midX,y:bounds.midY)) == display,
+          "pointer routes to display \(display.id)")
+}
+check(DisplayPlacement.preferred(in:displayFixtures,at:CGPoint(x:-5000,y:0)) == displayFixtures[1],
+      "pointer outside all displays falls back to the notched screen")
+check(DisplayPlacement.preferred(in:[],at:.zero) == nil,"display routing tolerates an empty topology")
 let summed = UsageSummary(agent:.claude,sessions:[Session(agent:.claude,tokens:52),Session(agent:.codex,tokens:10),Session(agent:.claude,tokens:170)])
 check(summed.tokens == 222 && summed.sessions.count == 2,"usage is per provider")
 check(UsageSummary(agent:.amp,sessions:[Session(agent:.amp)]).tokens == nil,"unreported usage is absent")

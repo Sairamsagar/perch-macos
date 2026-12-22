@@ -93,7 +93,7 @@ struct SettingsView:View {
                 ForEach(store.local.rules){ rule in
                     HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
                 }
-                Text("Perch 1.4.4  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
+                Text("Perch 1.4.5  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
             }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
         }
         .task(id:store.screen == .settings ? revision:nil) {

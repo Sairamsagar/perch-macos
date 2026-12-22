@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Geometry lives in AppKit global points. Neither a display name nor its native
 /// resolution identifies the user's selected scale, so use both auxiliary edges.
-struct NotchLayout {
+struct NotchLayout: Equatable {
     let screen:CGRect
     let camera:CGRect
     let scale:CGFloat
@@ -20,9 +20,10 @@ struct NotchLayout {
     var dense:Bool {frame.width < 560 || bodyHeight < 425}
     init(on screen:NSScreen, expanded:Bool) {
         self.init(screen:screen.frame,scale:screen.backingScaleFactor,inset:screen.safeAreaInsets.top,
-                  left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded)
+                  left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded,
+                  menuBarHeight:NSStatusBar.system.thickness)
     }
-    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool) {
+    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24) {
         let factor = max(1,scale)
         func aligned(_ v:CGFloat)->CGFloat { (v*factor).rounded()/factor }
         self.screen = screen;self.scale = factor;self.expanded = expanded
@@ -51,9 +52,10 @@ struct NotchLayout {
         // Extend both wings equally to preserve the exact camera center.
         let alignedLeft = floor(cut.midX - desired/2)
         let w = min(screen.width-12,(cut.midX-alignedLeft)*2)
-        let h = expanded ? min(screen.height-24,panelHeight) : head
+        let margin:CGFloat = mounted ? 0:menuBarHeight+4
+        let h = expanded ? min(screen.height-margin-24,panelHeight) : head
         let x = aligned(max(screen.minX,min(screen.maxX-w,cut.midX-w/2)))
-        let top = aligned(screen.maxY-(mounted ? 0:4))
+        let top = aligned(screen.maxY-margin)
         frame = CGRect(x:x,y:top-h,width:w,height:h)
         wing = (w-2*flare-space)/2
     }

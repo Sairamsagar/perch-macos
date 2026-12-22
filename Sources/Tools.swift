@@ -129,6 +129,7 @@ final class Simulator:ObservableObject {
     @Published var saved:URL?
     private var capture:Process?
     private var live = false
+    private var viewer: UUID?
     private var discovery = 0
     private var nextFrame: DispatchWorkItem?
     private var generation = 0
@@ -153,7 +154,16 @@ final class Simulator:ObservableObject {
         }
         return names
     }
-    func resume() { if !live { start() } }
+    func resume(for viewer: UUID) {
+        self.viewer = viewer
+        if !live {start()}
+    }
+
+    func stop(for viewer: UUID) {
+        guard self.viewer == viewer else {return}
+        self.viewer = nil
+        stop()
+    }
 
     func start(){
         live = true
@@ -262,6 +272,7 @@ final class Simulator:ObservableObject {
 }
 struct SimulatorView:View {
     @ObservedObject var sim:Simulator
+    @LocalState private var viewer = UUID()
     var body:some View {
         VStack {
             HStack {
@@ -284,6 +295,6 @@ struct SimulatorView:View {
                     Button(sim.recording ? "Stop recording":"Record"){sim.record()}
                 }.buttonStyle(Press())
             }
-        }.onAppear{sim.resume()}.onDisappear{sim.stop()}
+        }.onAppear{sim.resume(for:viewer)}.onDisappear{sim.stop(for:viewer)}
     }
 }
