@@ -6,6 +6,21 @@ if CommandLine.arguments.dropFirst().first == "--test-hook" {
     Bridge.hook("codex")
     exit(0)
 }
+setvbuf(stdout,nil,_IOLBF,0)
+if CommandLine.arguments.dropFirst().first == "--measure",let folder = CommandLine.arguments.last {
+    for turn in ["first","unchanged","one file changed"] {
+        if turn == "one file changed" {try Data("changed\n".utf8).write(to:URL(fileURLWithPath:folder+"/perch-measure.txt"))}
+        let begun = Date()
+        let saved = RestorePoints.queue.sync {RestorePoints.capture(folder,session:"",agent:"",prompt:turn)} != nil
+        print("Restore point",turn,saved,String(format:"%.0f ms",Date().timeIntervalSince(begun)*1000))
+    }
+    try? FileManager.default.removeItem(atPath:folder+"/perch-measure.txt")
+    exit(0)
+}
+if CommandLine.arguments.dropFirst().first == "--work" {
+    try testWork()
+    exit(0)
+}
 func check(_ condition:Bool,_ name:String) {
     guard condition else { fatalError(name) }
     print("PASS",name)

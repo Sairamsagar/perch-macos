@@ -29,8 +29,20 @@ extension AppController {
         let screens:[(String,Page,Screen)] = [
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
-            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
         ]
+        // Work on a copy, so the sample repository stays as it is.
+        let sample = CommandLine.arguments.dropFirst(3).first ?? "/"
+        var copy: Workspace?
+        if sample != "/" {
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("perch-preview-"+UUID().uuidString).path
+            _ = RestorePoints.queue.sync {RestorePoints.capture(sample,session:"",agent:"Codex",prompt:"Add keyboard navigation to the gallery")}
+            _ = RestorePoints.queue.sync {RestorePoints.capture(sample,session:"",agent:"Claude Code",prompt:"Write a short guide to the shortcuts")}
+            if case .success(let made) = Workspaces.create(sample,name:"Gallery keys",in:temporary) {
+                copy = made.workspace
+                try? Data("# Keys\n".utf8).write(to:URL(fileURLWithPath:made.workspace.path+"/KEYS.md"))
+            }
+        }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
             for (name,page,scr) in screens {
                 let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!["Compact","Resting"].contains(name),wide:true)
@@ -45,6 +57,18 @@ extension AppController {
                 if name == "Changes" {store.sessions[0].folder = CommandLine.arguments.dropFirst(3).first ?? "/"
                     store.selected = store.sessions[0].id
                     store.changeComments[store.selected] = [ChangeComment(path:"Sources/Gallery.swift",line:5,code:"    var selected = 0",text:"Remember the last selection")]}
+                store.changesTab = ["Undo":.undo,"Tests":.check,"Pull":.pull,"Merge":.copy][name] ?? .uncommitted
+                if ["Undo","Tests","Pull","Merge","Checked"].contains(name) {
+                    store.sessions[0].folder = sample
+                    store.sessions[0].phase = .finished
+                    store.sessions[0].last = "Arrow keys now move the selection, and Return opens the photo."
+                    store.selected = store.sessions[0].id
+                    if ["Merge","Checked"].contains(name),let copy {store.sessions[0].folder = copy.path;store.local.workspaces = [copy]}
+                    store.setCheck(store.settingsFolder(store.sessions[0].folder),ProjectCheck(command:"npm test",enabled:true))
+                    store.checkRuns[store.selected] = CheckRun(state:.failed,command:"npm test",sent:3,output:"1 failing\n  Gallery wraps at the last photo")
+                }
+                store.separate = name == "Separate"
+                if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
                 let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
@@ -54,7 +78,7 @@ extension AppController {
                 h.appearance = NSAppearance(named:.darkAqua)
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
-                if name == "Changes" {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
+                if ["Changes","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
@@ -62,6 +86,7 @@ extension AppController {
                 store.sessions = original
             }
         }
+        if let copy {_ = Git.act(copy.project,["worktree","remove","--force",copy.path]);_ = Git.act(copy.project,["branch","-D",copy.branch])}
         exit(0)
     }
 }

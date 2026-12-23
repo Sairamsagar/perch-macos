@@ -14,7 +14,12 @@ enum Agent: String, CaseIterable, Codable, Identifiable {
 
     var id:String { cli }
     var cli:String { self == .kiro ? "kiro-cli" : String(describing:self) }
+    #if PERCH_TEST
+    static var standIns = [Agent:String]()
+    var binary:String? { Self.standIns[self] ?? executable(in:searchPaths) }
+    #else
     var binary:String? { executable(in:searchPaths) }
+    #endif
     func executable(in dirs:[String])->String? {
         for dir in dirs {
             let path = dir+"/"+cli

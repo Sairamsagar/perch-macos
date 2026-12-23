@@ -122,6 +122,19 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var redeemMessage = ""
     var jumping = false
     var changeComments = [String:[ChangeComment]]()
+    var changesTab = ChangesTab.uncommitted
+    var restorePoints = RestorePoints.enabled {didSet {RestorePoints.enabled = restorePoints}}
+    /// New chats work in a copy of the project.
+    var separate = UserDefaults.standard.bool(forKey:"separateChats") {
+        didSet {UserDefaults.standard.set(separate,forKey:"separateChats")}
+    }
+    var workspaceName = ""
+    var preparing = false
+    var checkRuns = [String:CheckRun]()
+    @ObservationIgnored var checkProcesses = [String:CheckProcess]()
+    @ObservationIgnored var checksSent = [String:Int]()
+    @ObservationIgnored var livePoints = [String:RestorePoint]()
+    @ObservationIgnored var pullTimer: Timer?
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -239,6 +252,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         merge()
         configureHistory()
         configurePlanChecks()
+        schedulePulls()
     }
 
     private func configureHistory() {
@@ -426,11 +440,16 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
+        if old == nil && separate {startSeparate(kind,project,text,attachment);return}
         launch(kind,project,text,attachment,old,foreground:true)
     }
-    func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool) {
+    func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) {
         guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return }
         let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id)
+        if let old,!correction {
+            checkProcesses.removeValue(forKey:old.id)?.stop()
+            checkRuns[old.id] = nil;checksSent[old.id] = nil
+        }
         if old == nil { UserDefaults.standard.set(project,forKey:"project") }
         let key = run.key
         runs[key] = run
@@ -452,19 +471,30 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         run.changed = update
         run.ask = ask
         run.resolved = remove
-        run.done = { [weak self] in
+        run.done = { [weak self,weak run] in
             update()
             guard let self,let latest = self.runs.removeValue(forKey:key)?.session else {return}
             if self.quitting {return}
             self.keep(latest)
             self.owned.removeValue(forKey:key)
             self.merge()
-            self.finished(latest)
+            self.complete(latest,from:run?.point,direct:true)
             self.continueStopped()
             self.drain()
         }
         update()
-        run.start()
+        guard restorePoints else {run.start();return}
+        run.session.activity = "Saving a restore point…"
+        let id = run.session.id
+        RestorePoints.queue.async { [weak run] in
+            let point = RestorePoints.capture(project,session:id,agent:kind.rawValue,prompt:text)
+            DispatchQueue.main.async {
+                guard let run else {return}
+                run.point = point
+                run.session.activity = ""
+                run.start()
+            }
+        }
     }
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
@@ -474,6 +504,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         queueTimer?.invalidate()
         planTimer?.invalidate()
         limitTimer?.invalidate()
+        pullTimer?.invalidate()
+        for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         for server in servers.all { server.stop() }

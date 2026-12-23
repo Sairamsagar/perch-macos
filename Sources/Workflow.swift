@@ -61,6 +61,10 @@ struct LocalStateFile:Codable {
     var plans: [String:PlanReport]?
     var limitMarks: [String:LimitMark]?
     var continued: [String:Date]?
+    var workspaces: [Workspace]?
+    /// Keyed by project folder.
+    var checks: [String:ProjectCheck]?
+    var pulls: [PullWatch]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -156,6 +160,13 @@ extension Store {
             finished(s)
         }
         external[id] = s;merge()
+        if kind == "finish" {
+            complete(s,from:livePoints.removeValue(forKey:id),direct:false)
+        } else {
+            checkProcesses.removeValue(forKey:id)?.stop()
+            checkRuns[id] = nil
+            if let point = msg["point"] as? String {livePoints[id] = RestorePoint(tree:point)}
+        }
         drain()
         return ok
     }
@@ -197,6 +208,8 @@ extension Store {
                 local.queue[i].at = open.addingTimeInterval(60);local.save();continue
             }
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}
+            // The check may send the agent back to work.
+            if checkProcesses[s.id] != nil {continue}
             guard s.phase != .working, !runs.values.contains(where:{$0.session.id == s.id}),
                   !requests.contains(where:{$0.sessionID == s.id}) else {continue}
             local.queue.remove(at:i);local.save()

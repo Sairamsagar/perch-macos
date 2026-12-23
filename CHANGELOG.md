@@ -9,6 +9,10 @@
 - The hover preview shows plan usage while no agent is running.
 - **Go to window** brings forward the terminal tab, editor or app where an agent is running.
 - **Changes** shows what is different in a session's Git folder. Click a line to comment, then send every comment to the agent in one message. A request to edit a file now shows the edit itself.
+- **Undo** returns a project to how it was before any agent turn, including new files that were never committed. You see the exact changes first, and the undo can itself be undone. Restore points live in Perch’s own folder, not in your Git history.
+- **Work in a separate copy** gives a new chat its own Git worktree and branch. Perch copies the ignored files you list in `.worktreeinclude`, warns when two copies change the same file, finds conflicts before it merges, and never drops work when you remove a copy.
+- **Tests** runs a command you choose after each turn that changes files. A failure goes back to the agent, up to a number of tries you set, before you hear that the work is done.
+- **Pull request** commits the files you tick, pushes the branch and opens the pull request. Perch then follows its checks, sends a failed one to the agent, and merges when you confirm.
 - Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.
 - Use a free Codex reset from the Usage page, after a confirmation.
 - The compact strip shows your tightest plan limit without hovering. Choose one provider or turn it off in Settings.
