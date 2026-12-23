@@ -293,6 +293,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     #endif
     @ObservationIgnored var panelOpen: ()->Bool = {false}
     @ObservationIgnored var frontApp: ()->String? = {NSWorkspace.shared.frontmostApplication?.bundleIdentifier}
+    let speaker = Speaker()
     /// The list of old sessions to put away.
     var cleaning = false
     var show: (Bool)->Void = { _ in }

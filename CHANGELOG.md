@@ -34,7 +34,11 @@
 - The compact strip shows your tightest plan limit without hovering. Choose one provider or turn it off in Settings.
 - Alerts when a limit passes 75% and 90%, and when it resets. Type your own percentages in Settings.
 - Choose how long to hover before the preview opens, from 0.1 to 3600 seconds. The default is now 0.5 seconds instead of 2.5.
-- Added an optional sound when an agent needs you.
+- **What used it** on the Usage page lists the sessions, projects, models and helper agents behind each Claude Code or Codex limit. The parts are an estimate. Perch also warns when a limit rises unusually fast, and `perch usage` prints the same in Terminal.
+- Choose a sound for each kind of event: an agent needs you, finishes, fails, or a plan limit is close. Perch stays quiet when you are already looking at that agent, counts down while a question waits, and calls again for the last 30 seconds.
+- A request to run a command is split into its steps. Each says what it does in plain words, and risky ones stand out.
+- **Clean up** on the Sessions page finds old, test and empty Claude Code and Codex sessions, shows their size and puts them away in a way you can undo.
+- Copy a reply, its plain words or only its code without stray spaces and prompt signs, or have it read aloud by your Mac.
 - A finished subagent no longer opens the tray or adds an Inbox card. The parent session reports the result.
 - A paused message whose session is gone now opens in a new chat instead of being lost.
 - The build leaves only the ZIP in the source folder, so Spotlight no longer lists extra copies of Perch.

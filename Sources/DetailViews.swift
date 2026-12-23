@@ -70,7 +70,7 @@ extension Panel {
                     Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
                     Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
                 }
-                Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
+                CopyMenu(store:store,session:s)
             }
             if let copy = store.workspace(for:s.folder) {
                 HStack(spacing:8) {

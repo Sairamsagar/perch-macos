@@ -30,8 +30,12 @@ extension AppController {
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
             ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Trust",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
-            ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Cost Estimate",.sessions,.detail), ("Cost Exact",.sessions,.detail), ("Cost Sessions",.sessions,.home), ("Cost Provider",.usage,.provider), ("Setup",.providers,.setup)
-        ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Duo "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
+            ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Cost Estimate",.sessions,.detail), ("Cost Exact",.sessions,.detail), ("Cost Sessions",.sessions,.home), ("Cost Provider",.usage,.provider), ("Setup",.providers,.setup),
+            ("Command",.sessions,.approval), ("Cleanup",.sessions,.home), ("Causes",.usage,.home), ("Sounds",.providers,.settings), ("Reply",.sessions,.detail),
+        ]
+        let usageScreens:[(String,Page,Screen)] = UsageDesign.allCases.flatMap { design -> [(String,Page,Screen)] in
+            ["Usage ","Hard ","Duo ","Compact "].map { ($0+design.rawValue,Page.usage,Screen.home) }
+        }
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -67,7 +71,7 @@ extension AppController {
             }
         }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
-            for (name,page,scr) in screens where only.isEmpty || name.contains(only) {
+            for (name,page,scr) in screens+usageScreens where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
@@ -80,6 +84,12 @@ extension AppController {
                 let original = store.sessions
                 if ["Idle","Resting"].contains(name) { store.sessions = [] }
                 if name == "Edit" {store.requests = [Request(agent:.claude,folder:"/Projects/Fieldnotes",name:"Allow Edit?",details:"{}",edits:Diff.edits(tool:"Edit",input:["file_path":"Sources/Sync.swift","old_string":"func sync() {\n    upload(all)\n}","new_string":"func sync() {\n    guard online else { return }\n    upload(changed)\n}"]),decide:{_,_ in})]}
+                if name == "Command" {
+                    var ask = Request(agent:.claude,folder:"/Projects/Fieldnotes",name:"Allow Bash?",details:"{\n  \"command\" : \"cd web && npm test …\"\n}",decide:{_,_ in});ask.expires = Date(timeIntervalSinceNow:74)
+                    ask.command = "cd web && npm test 2>&1 | tail -20 && rm -rf dist ../shared/cache && git push --force origin main; frobnicate --all"
+                    store.requests = [ask]
+                }
+                store.cleaning = name == "Cleanup"
                 if name == "Changes" {store.sessions[0].folder = CommandLine.arguments.dropFirst(3).first ?? "/"
                     store.selected = store.sessions[0].id
                     store.changeComments[store.selected] = [ChangeComment(path:"Sources/Gallery.swift",line:5,code:"    var selected = 0",text:"Remember the last selection")]}
@@ -157,6 +167,7 @@ extension AppController {
                 if name == "Jobs" {store.tasksTab = .recurring}
                 if name == "Handoff" {store.folder = "/Projects/Harbor";store.continuing = .claude;store.agent = .codex;store.draft = Handoff.brief(store.sessions[2],earlier:[],files:[ChangedFile(path:"src/import.ts")])}
                 if name == "Limit" {store.selected = "cap"}
+                if name == "Reply" {store.selected = store.sessions[1].id;store.sessions[1].last = "The queue keeps edits made offline.\n\n```\nnpm run sync\n```"}
                 if name == "Notes" {
                     store.sessions[0].folder = sample;store.sessions[0].phase = .finished;store.selected = store.sessions[0].id
                     store.changeComments[store.selected] = [ChangeComment(path:"Sources/Gallery.swift",line:5,code:"    var selected = 0",text:"This starts at the first photo even when the gallery is empty.",author:"Claude",included:false)]
@@ -164,9 +175,9 @@ extension AppController {
                 }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
                 // These sections sit below the fold in Settings.
-                let sections = VStack(alignment:.leading,spacing:14) {MachinesView(store:store);Divider();PhoneSettings(store:store)}
+                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
                     .font(.system(size:13)).foregroundStyle(.white).toggleStyle(.switch).tint(mint).padding(20).frame(width:size.width,height:size.height,alignment:.top).background(.black)
-                let h = NSHostingView(rootView:name == "Reach Settings" ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
