@@ -21,14 +21,24 @@ These choices came from public issues in other notch apps, checked December 22, 
 | Show plan usage in the compact strip | [Vibe Island #26](https://github.com/vibeislandapp/vibe-island/issues/26), [Codex Island #32](https://github.com/ericjypark/codex-island/issues/32) | Tightest limit, always visible |
 | Alerts and approvals on a phone | [Claude Code #29438](https://github.com/anthropics/claude-code/issues/29438), [#28765](https://github.com/anthropics/claude-code/issues/28765) | Phone page over Tailscale |
 | Follow sessions on another machine over SSH | [Codex #10450](https://github.com/openai/codex/issues/10450), [Notchi #33](https://github.com/sk-ruban/notchi/issues/33), [Vibe Island #60](https://github.com/vibeislandapp/vibe-island/issues/60) | Other computers |
+| Pull requests on GitLab and Azure DevOps | [Claude Code #12346](https://github.com/anthropics/claude-code/issues/12346), [#54054](https://github.com/anthropics/claude-code/issues/54054), [Codex #10665](https://github.com/openai/codex/issues/10665) | Same page for all three services |
+| Undo one part of a change, edit an earlier message | [Codex #2788](https://github.com/openai/codex/issues/2788), [#2948](https://github.com/openai/codex/issues/2948) | Keep, Undo and Fork |
+| Work in more than one folder | [Codex #11956](https://github.com/openai/codex/issues/11956), [#11747](https://github.com/openai/codex/issues/11747), [Claude Code #23627](https://github.com/anthropics/claude-code/issues/23627) | Also change another folder |
+| Group chats by project | [Codex #25319](https://github.com/openai/codex/issues/25319), [#27943](https://github.com/openai/codex/issues/27943) | Projects and spaces |
+| Pick the model by task | [Codex #9205](https://github.com/openai/codex/issues/9205), [Claude Code #43326](https://github.com/anthropics/claude-code/issues/43326) | Model and effort for each chat, chosen by you |
+| Find text in a chat, export it | [Codex #8591](https://github.com/openai/codex/issues/8591), [Claude Code #63841](https://github.com/anthropics/claude-code/issues/63841) | Conversation |
+| Rename and pin sessions | [Claude Code #25045](https://github.com/anthropics/claude-code/issues/25045), [#35185](https://github.com/anthropics/claude-code/issues/35185) | Names and pins |
+| Dictate a message, drop files on it | [Codex #3000](https://github.com/openai/codex/issues/3000), [#3761](https://github.com/openai/codex/issues/3761) | Microphone button and drag and drop |
+| See which connectors work | [Codex #11765](https://github.com/openai/codex/issues/11765) | Check connections |
+| Share preferences between Macs | [Codex #11061](https://github.com/openai/codex/issues/11061) | Settings file |
+| A companion that shows status | [Claude Code #45596](https://github.com/anthropics/claude-code/issues/45596) | Companion moods |
 | Stay quiet when only a subagent finishes | [Vibe Notch #36](https://github.com/farouqaldori/vibe-notch/issues/36), [Vibe Island #223](https://github.com/vibeislandapp/vibe-island/issues/223) | Parent session reports |
 
 ## Candidates for the next round
 
-- Explain what used up a plan limit.
-- Accept or reject each change on its own.
-- Clearer approvals that say what a command will do.
-- Pull requests on GitLab and Azure DevOps.
+- Azure Boards work items as a starting point for a chat.
+- Skills and connectors of a second account.
+- Pick a model for each task automatically.
 
 ## Ongoing work
 

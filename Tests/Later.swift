@@ -494,6 +494,9 @@ func testForges() throws {
     let azure = Forge(kind:.azure,host:"dev.azure.com",path:"org/My Project/app")
     check(["https://org@dev.azure.com/org/My%20Project/_git/app","git@ssh.dev.azure.com:v3/org/My%20Project/app","https://org.visualstudio.com/DefaultCollection/My%20Project/_git/app"].allSatisfy { Forge.read($0) == azure },"read an Azure DevOps remote")
     check(["https://bitbucket.org/a/b","git@evil.com:a/b","https://gitlab.com/a","https://gitlab.com/../b","https://dev.azure.com/a/b/c","https://dev.azure.com/a/%2D%2Dx/_git/c","https://notgitlab.com/a/b","file:///tmp/x"].allSatisfy { Forge.read($0) == nil },"leave other remotes alone")
+    let token = ["GITLAB_TOKEN":"x"]
+    check(Forge.environment(.gitlab,"gitlab.com",token).isEmpty && Forge.environment(.gitlab,"gitlab.evil.test",token)["GITLAB_TOKEN"] == "" && Forge.environment(.gitlab,"gitlab.own.test",["GITLAB_HOST":"https://gitlab.own.test"]).isEmpty && Forge.environment(.gitlab,"gitlab.com",["GL_HOST":"gitlab.own.test"])["GITLAB_TOKEN"] == "","a token goes only to its own server")
+    check(["/net/evil.test/x","//net/evil.test","/tmp/../net/evil.test","/Network/x"].allSatisfy { PerchLink(URL(string:"perch://new?folder="+$0)!) == nil },"a link can't name a network path")
     check(azure.web == "https://dev.azure.com/org/My%20Project/_git/app" && lab.project == "projects/team%2Fweb%2Fapp","name the project")
     check(["@/etc/passwd","x=@/etc/passwd"].map(Forge.safe) == [" @/etc/passwd","x= @/etc/passwd"] && Forge.safe("mail a@b =@c") == "mail a@b =@c","az never reads a file named in a message")
 

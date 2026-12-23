@@ -22,7 +22,8 @@ enum PerchLink: Equatable {
             var folder = value("folder").map { ($0 as NSString).expandingTildeInPath }
             var directory: ObjCBool = false
             if let given = folder {
-                guard given.hasPrefix("/"),!given.unicodeScalars.contains(where:Remote.control),FileManager.default.fileExists(atPath:given,isDirectory:&directory),directory.boolValue else {return nil}
+                // Only looking at a path under /net can already reach another computer.
+                guard given.hasPrefix("/"),!["net","network"].contains((given as NSString).standardizingPath.split(separator:"/").first?.lowercased() ?? ""),!given.unicodeScalars.contains(where:Remote.control),FileManager.default.fileExists(atPath:given,isDirectory:&directory),directory.boolValue else {return nil}
                 folder = URL(fileURLWithPath:given).standardizedFileURL.path
             }
             self = .new(value("agent").flatMap { name in Agent.allCases.first { $0.cli == name.lowercased() } },folder:folder,text:PerchLink.clean(value("text") ?? ""))

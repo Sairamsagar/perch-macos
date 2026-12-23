@@ -39,6 +39,24 @@
 - A request to run a command is split into its steps. Each says what it does in plain words, and risky ones stand out.
 - **Clean up** on the Sessions page finds old, test and empty Claude Code and Codex sessions, shows their size and puts them away in a way you can undo.
 - Copy a reply, its plain words or only its code without stray spaces and prompt signs, or have it read aloud by your Mac.
+- **Activity** lists every step of a Claude Code or Codex session with its time, length, command or file, including what helper agents did. **Conversation** shows the whole chat, laid out, with search, and saves it as a Markdown file.
+- **Keep** or **Undo** each part of a change on its own. Perch saves the project first and leaves a file alone if it changed after you looked.
+- **Projects** groups sessions by folder, with their cost for 30 days, and **spaces** group projects.
+- Choose the model and effort for a chat, or a usual one for each agent. The list comes from the agent's own CLI.
+- **Plan first** asks Claude Code or Codex for a plan and changes nothing until you choose **Carry out the plan**.
+- **Send now** reaches a working agent during its turn. **Fork** starts another chat from any reply and leaves the first one as it is.
+- Let an agent change more than one folder. Perch asks if you trust each one.
+- **Give it to several agents** sends one task to up to four agents, each in its own copy, and compares the results.
+- Type **@** for a file or **/** for a skill, drop files on a message, dictate it, or use a saved or recent message.
+- **Set up each copy** with a command of your own. Every separate copy also gets its own port number in `PERCH_PORT`.
+- Name and pin sessions, and start fresh with a summary when a chat fills its context.
+- **Recap** sums up today, yesterday or this week: tasks, your commits, tokens and API value.
+- Perch opens merge requests on GitLab and pull requests on Azure DevOps, follows their checks and merges when you confirm. It can start from a GitLab issue.
+- Keep the Mac awake while an agent works, if you turn it on. The display can still sleep.
+- **Check connections** in Agent setup shows which connectors answer.
+- `perch://` links open a session or a page, or fill in a new message. A link never sends one.
+- Save your settings to a file and load them on another Mac. Trusted folders, rules, accounts and commands are left out.
+- The companion shows when an agent failed or everything is quiet.
 - A finished subagent no longer opens the tray or adds an Inbox card. The parent session reports the result.
 - A paused message whose session is gone now opens in a new chat instead of being lost.
 - The build leaves only the ZIP in the source folder, so Spotlight no longer lists extra copies of Perch.

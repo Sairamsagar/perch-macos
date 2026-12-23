@@ -56,14 +56,21 @@ struct Forge: Equatable {
     }
     static func of(_ folder: String) -> Forge? { Git.text(Git.read(folder,["config","--get","remote.origin.url"])).flatMap(read) }
 
+    /// A token in the environment is for one server. glab would send it to any, so another server uses its own sign-in.
+    static func environment(_ kind: Kind,_ host: String,_ now: [String:String] = ProcessInfo.processInfo.environment) -> [String:String] {
+        if kind == .azure {return ["AZURE_CORE_ONLY_SHOW_ERRORS":"true","AZURE_CORE_NO_COLOR":"true"]}
+        let named = ["GITLAB_HOST","GITLAB_URI","GL_HOST"].compactMap { now[$0] }.first { !$0.isEmpty } ?? "gitlab.com"
+        let own = (named.contains("://") ? URLComponents(string:named).flatMap { parts in parts.host.map { $0+(parts.port.map { ":\($0)" } ?? "") } }:named)?.lowercased()
+        return kind == .gitlab && own != host ? ["GITLAB_TOKEN":"","GITLAB_ACCESS_TOKEN":"","OAUTH_TOKEN":""]:[:]
+    }
     func run(_ folder: String,_ arguments: [String],limit: Int = 4_000_000) -> Command.Output? {
         guard let tool else {return nil}
-        return Command.run(tool,arguments,environment:Tool.environment.merging(["AZURE_CORE_ONLY_SHOW_ERRORS":"true","AZURE_CORE_NO_COLOR":"true"]) { $1 },errors:false,folder:folder,seconds:60,limit:limit)
+        return Command.run(tool,arguments,environment:Tool.environment.merging(Self.environment(kind,host)) { $1 },errors:false,folder:folder,seconds:60,limit:limit)
     }
     /// The same with what the tool says when it refuses.
     func tell(_ folder: String,_ arguments: [String]) -> Command.Output? {
         guard let tool else {return nil}
-        return Command.run(tool,arguments,environment:Tool.environment.merging(["AZURE_CORE_ONLY_SHOW_ERRORS":"true","AZURE_CORE_NO_COLOR":"true"]) { $1 },errors:true,folder:folder,seconds:60,limit:1_000_000)
+        return Command.run(tool,arguments,environment:Tool.environment.merging(Self.environment(kind,host)) { $1 },errors:true,folder:folder,seconds:60,limit:1_000_000)
     }
     func reason(_ output: Command.Output?,_ text: String) -> ChangeFailure {
         let said = String(decoding:output?.output ?? Data(),as:UTF8.self).lowercased()
@@ -126,6 +133,7 @@ struct Forge: Equatable {
             return pull
         }
         guard kind == .azure else {return nil}
+        guard number != nil || Self.safe(branch) == branch else {return nil}
         var info: JSON?
         if let number {info = read(folder,["repos","pr","show","--id",String(number),"--org",organization,"--output","json"]) as? JSON}
         else {
@@ -161,6 +169,7 @@ struct Forge: Equatable {
         if kind == .gitlab {
             made = tell(folder,gitlab("POST","/merge_requests",[("source_branch",plan.branch),("target_branch",plan.base),("title",(plan.draft ? "Draft: ":"")+plan.title),("description",plan.body)]))
         } else {
+            guard Self.safe(plan.branch) == plan.branch,Self.safe(plan.base) == plan.base else {return .failure(ChangeFailure(message:"The branch is pushed, but its name can’t be given to Azure’s tool. Open the pull request on the site."))}
             made = tell(folder,["repos","pr","create","--org",organization,"--project",parts[1],"--repository",parts[2],"--source-branch",plan.branch,"--target-branch",plan.base,
                                 "--title="+Self.safe(plan.title),"--description="+Self.safe(plan.body),"--draft",plan.draft ? "true":"false","--output","json"])
         }
