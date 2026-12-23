@@ -28,11 +28,12 @@ enum Cleanup {
         guard let walker = FileManager.default.enumerator(at:url,includingPropertiesForKeys:Array(keys)) else {return one(url)}
         return walker.reduce(one(url)) { $0+one($1 as! URL) }
     }
+    /// Folders macOS empties by itself. Work there is a test or a throwaway.
+    static func temporary(_ folder: String) -> Bool { ["/tmp/","/private/tmp/","/var/folders/","/private/var/folders/"].contains { (folder+"/").hasPrefix($0) } }
     static func reason(_ session: Session,days: Int,now: Date = .now) -> OldSession.Reason? {
         // Anything from the last day may still be in use.
         guard now.timeIntervalSince(session.time) > 86400,session.phase != .working || now.timeIntervalSince(session.time) > 7*86400 else {return nil}
-        let temporary = ["/tmp/","/private/tmp/","/var/folders/","/private/var/folders/"].contains { (session.folder+"/").hasPrefix($0) }
-        if temporary || session.last.isEmpty && session.title.count < 12 {return .test}
+        if temporary(session.folder) || session.last.isEmpty && session.title.count < 12 {return .test}
         if !FileManager.default.fileExists(atPath:session.folder) {
             // A drive that isn't connected is not a deleted project.
             if session.folder.hasPrefix("/Volumes/"),!FileManager.default.fileExists(atPath:"/Volumes/"+(session.folder.split(separator:"/").dropFirst().first ?? "")) {return nil}

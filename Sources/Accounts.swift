@@ -215,7 +215,7 @@ struct AccountMenu: View {
                     ForEach(others) { account in Button(account.name) {store.use(account,for:agent,in:folder)} }
                 } label: {
                     HStack(spacing:6) {
-                        Text(chosen?.name ?? agent.short+", main account").fontWeight(.semibold).lineLimit(1)
+                        Text((chosen?.name ?? agent.short+", main account").shortened(32)).fontWeight(.semibold).lineLimit(1)
                         Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                     }.contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Perch remembers this for the project")

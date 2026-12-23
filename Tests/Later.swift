@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 private func sh(_ folder:String,_ arguments:String...) -> Bool {
     Command.run(GitReader.binary!,["-C",folder,"-c","user.name=T","-c","user.email=t@localhost","-c","commit.gpgsign=false"]+arguments,errors:true,seconds:20,limit:1_000_000)?.status == 0
@@ -574,6 +574,30 @@ func testForges() throws {
     store.trustAsk = nil
     var refused = false;store.startSeparate(.claude,web,"x",nil,name:"x",options:ChatOptions(also:[top.path+"/other"])) { if case .failure = $0 {refused = true} }
     check(refused && !files.fileExists(atPath:top.path+"/copies"),"make no copy of a folder nobody trusted")
+
+    // Pages keep to the panel
+    let wideView = NSHostingView(rootView:Text(String(repeating:"wide",count:80)).fixedSize().fitted("Test").frame(width:300,height:40))
+    wideView.frame = NSRect(x:0,y:0,width:300,height:40);wideView.layoutSubtreeIfNeeded()
+    check(wideView.fittingSize.width == 300 && Fitted.wide["Test"] != nil,"a page can't widen the panel, and a test can tell");Fitted.wide = [:]
+    check("billing-and-invoicing".shortened(9) == "bill…cing" && "short".shortened(9) == "short","shorten a menu's title")
+
+    // Messages Perch wrote for after a limit
+    let later = Store(), then = Date(timeIntervalSinceNow:-900);later.local = LocalStateFile()
+    func chat(_ id:String,_ title:String,_ phase:Phase,_ time:Date,_ folder:String = "/Projects/app") -> Session {Session(id:id,agent:.claude,folder:folder,title:title,phase:phase,time:time)}
+    let stopped = ["on","still","mine"].map { chat($0,"Fix the import "+$0,.failed,then) }
+    later.sessions = [chat("on","Fix the import on",.finished,.now),stopped[1],chat("mine","Fix the import mine",.finished,.now),chat("t","Try",.finished,.now,"/private/tmp/try"),chat("f","Try",.failed,.now,"/private/tmp/try")]
+    later.local.queue = [Turn(session:stopped[0],text:"Continue where you left off.",at:then,held:true,resume:true),Turn(session:stopped[1],text:"Continue where you left off.",at:then,held:true,resume:true),Turn(session:stopped[2],text:"my own words",held:true)]
+    later.dropContinued()
+    check(later.local.queue.map(\.session.id) == ["still","mine"],"drop a continue message once its chat went on, and never the user's own")
+    let list = NextSteps(store:later).steps.filter { $0.kind == .paused || $0.kind == .reply }
+    check(list.filter { $0.kind == .paused }.map(\.title) == ["Continue “Fix the import still”","Send or drop your paused message"] && list.contains { $0.detail.contains("“my own words” · for “Fix the import mine”") },"say which chat a paused message is for")
+    check(!list.contains { $0.target == .session("t") } && NextSteps(store:later).finishedToday == 2,"a test in a temporary folder stays out of Next")
+    check(NextSteps(store:later).steps.contains { $0.target == .session("f") },"a failure in a temporary folder still shows")
+    check(later.chatName(chat("x","<cross message>",.finished,then)).isEmpty && later.chatName(chat("x","@/a/b.png look at this",.finished,then)) == "look at this","only name a chat after words a person wrote")
+    later.local.queue = [Turn(session:stopped[0],text:"Continue, but skip the tests",at:then,held:true,resume:true)];later.dropContinued()
+    check(later.local.queue.count == 1,"keep a continue message the user changed")
+    later.local.queue = [Turn(session:stopped[1],text:Turn.goOn,at:Date(timeIntervalSinceNow:600),resume:true)]
+    later.local.save();check(LocalStateFile.read().queue.map(\.held) == [true],"a message that waits for a reset is still held after a relaunch")
 
     // Undo behind a link
     let hooks = web+"/.git/hooks"

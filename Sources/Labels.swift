@@ -3,6 +3,14 @@ import SwiftUI
 extension Store {
     /// The user's own name for a session.
     func name(_ session: Session) -> String? { local.names?[session.id] }
+    /// What the chat is about, short enough for one line. Empty when its first message isn't something a person wrote.
+    func chatName(_ session: Session) -> String {
+        if let name = name(session) {return name}
+        let words = session.title.split(whereSeparator:\.isWhitespace).filter { !$0.hasPrefix("@") && !$0.hasPrefix("/") }
+        let text = words.joined(separator:" ")
+        guard !text.isEmpty,!text.contains("<"),!text.hasPrefix("{") else {return ""}
+        return text.count > 48 ? text.prefix(47).trimmingCharacters(in:.whitespaces)+"…":text
+    }
     func rename(_ session: Session,_ text: String) {
         let text = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(120))
         local.names = (local.names ?? [:]).merging([session.id:text]) { $1 }.filter { !$0.value.isEmpty }

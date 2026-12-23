@@ -102,10 +102,10 @@ struct ModelMenu: View {
     private func menu<Content: View>(_ title: String,_ help: String,@ViewBuilder _ content: ()->Content) -> some View {
         Menu(content:content) {
             HStack(spacing:4) {
-                Text(title).lineLimit(1)
+                Text(title).lineLimit(1).frame(minWidth:title.count > 9 ? 40:nil,alignment:.leading)
                 Image(systemName:"chevron.up.chevron.down").font(.system(size:8)).foregroundStyle(muted)
             }.font(.system(size:11.5,weight:.medium)).padding(.horizontal,8).frame(height:26).background(Color.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help(help).accessibilityLabel(help)
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal:false,vertical:true).help(help).accessibilityLabel(help)
     }
     var body: some View {
         if ChatOptions.agents.contains(agent) {
@@ -128,7 +128,7 @@ struct ModelMenu: View {
                     Button((options.effort == nil ? "✓ ":"")+"The CLI’s own setting") {store.options.effort = nil}
                     Divider()
                     ForEach(efforts,id:\.self) { effort in Button((options.effort == effort ? "✓ ":"")+ModelList.title(effort)) {store.options.effort = effort} }
-                }
+                }.fixedSize()
             }
         }
     }

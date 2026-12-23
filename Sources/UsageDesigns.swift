@@ -390,7 +390,7 @@ private struct HeadlineDesign: View {
                 Seam()
                 HStack(spacing:9) {
                     AgentIcon(agent:account.agent,size:17,tile:false)
-                    Text(account.title).font(.system(size:13,weight:.medium)).fixedSize()
+                    Text(account.title).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                     Text(account.line).font(.system(size:11)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength:2)
                     value(account.five);value(account.long)
@@ -419,7 +419,7 @@ private struct RingsDesign: View {
     private func cell(_ account: UsageAccount) -> some View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:6) {
-                Text(account.title).font(.system(size:14,weight:.semibold)).fixedSize()
+                Text(account.title).font(.system(size:14,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 PlanChip(text:account.plan)
                 Spacer(minLength:2)
                 Text(account.model).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
@@ -465,7 +465,7 @@ private struct PaceDesign: View {
                 VStack(spacing:5) {
                     HStack(spacing:8) {
                         AgentIcon(agent:account.agent,size:17,tile:false)
-                        Text(account.title).font(.system(size:13.5,weight:.semibold)).fixedSize()
+                        Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                         Text(account.line).font(.system(size:11)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength:0)
                     }.frame(height:20)
@@ -613,7 +613,7 @@ private struct BatteryDesign: View {
                     VStack(alignment:.leading,spacing:3) {
                         HStack(spacing:6) {
                             AgentIcon(agent:account.agent,size:15,tile:false)
-                            Text(account.title).font(.system(size:13.5,weight:.semibold)).fixedSize()
+                            Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                             Text(account.line).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                         }
                         ForEach(account.main.indices,id:\.self) { index in
@@ -711,7 +711,7 @@ private struct GridDesign: View {
                     HStack(spacing:9) {
                         AgentIcon(agent:account.agent,size:22,tile:false)
                         VStack(alignment:.leading,spacing:1) {
-                            HStack(spacing:5) {Text(account.title).font(.system(size:13.5,weight:.semibold)).fixedSize();PlanChip(text:account.plan)}
+                            HStack(spacing:5) {Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1);PlanChip(text:account.plan)}
                             if !account.model.isEmpty {Text(account.model).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)}
                         }
                         Spacer(minLength:0)

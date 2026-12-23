@@ -49,7 +49,7 @@ struct SettingsView:View {
                         Button("Off") {store.stripUsage = "off"}
                     } label: {
                         HStack(spacing:6) {
-                            Text(store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").lineLimit(1)
+                            Text((store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").shortened(28)).lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")

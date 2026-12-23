@@ -42,8 +42,11 @@ struct NextSteps {
         }
         let held = store.local.queue.filter(\.held)
         for turn in held {
+            // Name the chat. Several can share a project, and Perch's own message says the same in each.
+            let name = store.chatName(turn.session)
             steps.append(NextStep(kind:.paused,target:.turn(turn.id),agent:turn.session.agent,
-                title:"Send or drop a paused message",detail:Self.line(turn.session.project,turn.text),action:"Review"))
+                title:turn.automatic ? "Continue "+(name.isEmpty ? turn.session.project:"“\(name)”"):"Send or drop your paused message",
+                detail:turn.automatic ? Self.line(turn.session.project,"Stopped at a plan limit",turn.at.map { $0 > now ? "resets "+PlanReader.moment($0,now:now):"it has reset" } ?? ""):Self.line(turn.session.project,"“"+turn.text+"”",name.isEmpty ? "":"for “\(name)”"),action:"Review"))
         }
         let paused = Set(held.map(\.session.id))
         let day = Calendar.current.startOfDay(for:now)
@@ -54,7 +57,9 @@ struct NextSteps {
                 if !blocked.contains(session.id) {working.append(session)}
                 continue
             }
-            if session.phase == .finished && session.time >= day {finishedToday += 1}
+            // A finished test or throwaway stays in Sessions. Anything that failed still shows here.
+            let throwaway = Cleanup.temporary(session.folder)
+            if session.phase == .finished && !throwaway && session.time >= day {finishedToday += 1}
             guard now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
             if store.stoppedAtLimit(session,now:now) {
@@ -70,7 +75,7 @@ struct NextSteps {
             } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))
-            } else if session.phase == .finished {
+            } else if session.phase == .finished && !throwaway {
                 steps.append(NextStep(kind:.reply,target:.session(session.id),agent:session.agent,
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }

@@ -75,7 +75,21 @@ extension AppController {
                 try? Data("# Keys\n".utf8).write(to:URL(fileURLWithPath:made.workspace.path+"/KEYS.md"))
             }
         }
-        for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
+        var tooWide = 0
+        let sizes = (ProcessInfo.processInfo.environment["PERCH_SIZES"] ?? "").split(separator:",").map(String.init)
+        func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? []+view.subviews.flatMap(scrollers) }
+        // PERCH_LONG=1 draws the same screens with the longest names people have.
+        let long = ProcessInfo.processInfo.environment["PERCH_LONG"] != nil
+        if long {
+            for i in store.sessions.indices {
+                store.sessions[i].folder = "/Projects/billing-and-invoicing-service-for-the-european-market-\(i)"
+                store.sessions[i].title = "Thisisonelongwordwithoutanyspacesthatcannotbebrokenacrosslinesinasmallpanel "+store.sessions[i].title
+            }
+            store.folder = "/Projects/billing-and-invoicing-service-for-the-european-market-0"
+            store.local.options = Dictionary(uniqueKeysWithValues:store.sessions.map { ($0.id,ChatOptions(model:"claude-opus-5-6-20260901-extended-context",effort:"high")) })
+            store.local.defaults = Dictionary(uniqueKeysWithValues:Agent.allCases.map { ($0.cli,ChatOptions(model:"claude-opus-5-6-20260901-extended-context",effort:"high")) })
+        }
+        for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] where sizes.isEmpty || sizes.contains(label) {
             for (name,page,scr) in screens+usageScreens+newer where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
@@ -111,7 +125,7 @@ extension AppController {
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
                 store.usageDetails = name == "Tokens"
                 // Two agents with a second account each.
-                let duo = name.hasPrefix("Duo") ? [Account(agent:.claude,name:"Work",folder:"/a/.claude-work"),Account(agent:.codex,name:"University",folder:"/a/.codex-university")]:[]
+                let duo = name.hasPrefix("Duo") ? [Account(agent:.claude,name:long ? "Consulting for the northern region":"Work",folder:"/a/.claude-work"),Account(agent:.codex,name:long ? "University of the northern region":"University",folder:"/a/.codex-university")]:[]
                 store.local.accounts = duo.isEmpty ? nil:duo
                 store.local.projectAccounts = duo.isEmpty ? nil:["claude|/Projects/Orchard":"/a/.claude-work"]
                 store.signIns = duo.isEmpty ? [:]:["/a/.claude-work":true,"/a/.codex-university":false]
@@ -238,6 +252,13 @@ extension AppController {
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
                 if name.hasPrefix("New ") || ["Setup","Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
+                // A page that needs more room than the panel gives it is a mistake, even while it is hidden.
+                for (page,more) in Fitted.wide.sorted(by:{ $0.key < $1.key }) {print("WIDE \(label)-\(name): \(page) by \(Int(more.rounded(.up)))");tooWide += 1}
+                Fitted.wide = [:]
+                for scroll in scrollers(h) where scroll.hasVerticalScroller || scroll.documentView.map({ $0.frame.height > scroll.contentView.bounds.height+1 }) == true {
+                    let more = (scroll.documentView?.frame.width ?? 0)-scroll.contentView.bounds.width
+                    if more > 0.5 {print("WIDE \(label)-\(name): a list by \(Int(more.rounded(.up)))");tooWide += 1}
+                }
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
@@ -245,7 +266,8 @@ extension AppController {
                 store.sessions = original;store.tasksTab = .board
             }
         }
+        print(tooWide == 0 ? "Every page fits":"\(tooWide) pages are too wide")
         if let copy {_ = Git.act(copy.project,["worktree","remove","--force",copy.path]);_ = Git.act(copy.project,["branch","-D",copy.branch])}
-        exit(0)
+        exit(tooWide == 0 ? 0:1)
     }
 }

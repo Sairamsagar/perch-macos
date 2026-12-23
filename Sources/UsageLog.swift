@@ -333,7 +333,7 @@ private struct BudgetSection: View {
                         ForEach([Agent.claude,.codex]) { a in Button(a.short+", each day") {agent = a;amount = "20"} }
                         Button("A project, each week…") {if let url = store.pick(true) {folder = store.settingsFolder(url.path);agent = nil;amount = "2000000"}}
                     } label:{
-                        HStack(spacing:5) {Text(agent.map { $0.short+", each day" } ?? URL(fileURLWithPath:folder).lastPathComponent+", each week").lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}.contentShape(Rectangle())
+                        HStack(spacing:5) {Text(agent.map { $0.short+", each day" } ?? URL(fileURLWithPath:folder).lastPathComponent.shortened(20)+", each week").lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     TextField("Amount",text:$amount).textFieldStyle(.plain).multilineTextAlignment(.trailing).monospacedDigit().padding(.horizontal,8).frame(width:88,height:28).surface(8)
                     Text(agent == nil ? "tokens":"% of the week").foregroundStyle(muted)

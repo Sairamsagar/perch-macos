@@ -314,7 +314,7 @@ struct SetupView: View {
                     } label:{
                         HStack(spacing:6) {
                             Image(systemName:store.setupFolder == nil ? "square.stack":"folder").foregroundStyle(muted)
-                            Text(store.setupFolder.map { URL(fileURLWithPath:$0).lastPathComponent } ?? "Every project").lineLimit(1)
+                            Text(store.setupFolder.map { URL(fileURLWithPath:$0).lastPathComponent.shortened(26) } ?? "Every project").lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Where these settings apply")

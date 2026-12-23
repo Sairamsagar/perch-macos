@@ -173,7 +173,8 @@ extension Panel {
                         .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .help("Perch starts it when there is room on the board")
                 }
-                Button(job != nil ? "Save job  ⌘↵":store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { if job != nil {store.saveJob()} else {store.send()} }.fixedSize().keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
+                let word = job != nil ? "Save job":store.screen == .detail && store.current?.phase == .working ? "Queue":"Send"
+                Button {if job != nil {store.saveJob()} else {store.send()}} label:{ViewThatFits(in:.horizontal) {Text(word+"  ⌘↵").fixedSize();Text(word).fixedSize()}}.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
             .dropDestination(for:URL.self) { files, _ in store.drop(files) }

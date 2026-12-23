@@ -167,7 +167,7 @@ struct LimitCausesView: View {
                     Menu {
                         ForEach(questions.indices,id:\.self) { index in Button(name(questions[index])+" · \(Int(questions[index].window.used ?? 0))%") {chosen = key(questions[index])} }
                     } label:{
-                        HStack(spacing:5) {Text(name(question)+" · \(Int(used))%").lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}.contentShape(Rectangle())
+                        HStack(spacing:5) {Text(name(question).shortened(34)+" · \(Int(used))%").lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Limit")
                 }
                 if let causes {

@@ -394,7 +394,7 @@ struct PullRequestView: View {
                     } else {Text(verbatim:state.branch).lineLimit(1).truncationMode(.middle)}
                     Text("into").foregroundStyle(muted)
                     Menu {ForEach(state.bases,id:\.self) { name in Button(name) {base = name} }} label:{
-                        HStack(spacing:5) {Text(base).lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}
+                        HStack(spacing:5) {Text(base.shortened(24)).lineLimit(1);Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)}
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Base branch")
                 }.font(.system(size:12))
                 Toggle("Open as a draft",isOn:$draft).toggleStyle(.switch).controlSize(.mini).font(.system(size:12))

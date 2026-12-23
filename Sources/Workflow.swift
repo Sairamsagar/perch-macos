@@ -17,6 +17,9 @@ struct Turn:Identifiable,Codable {
     var held = false
     /// Waits for a plan limit to open again. Optional, so older queues decode.
     var resume: Bool?
+    static let goOn = "Continue where you left off."
+    /// Perch wrote this one, to go on after a limit. Words the user changed are theirs.
+    var automatic: Bool { (resume == true || at != nil) && text == Self.goOn && image == nil }
     enum Action {case wait,hold,deliver}
     func action(_ s:Session,at now:Date) -> Action {
         if held || s.agent != session.agent || s.id != session.id || s.folder != session.folder {return .wait}
@@ -226,11 +229,21 @@ extension Store {
     func schedule(_ s:Session,limit:Limit) {
         guard s.resumable,limit.reset > Date(),s.phase != .working else {return}
         local.queue.removeAll{$0.session.id == s.id && $0.at != nil}
-        local.queue.append(Turn(session:s,text:"Continue where you left off.",at:limit.reset.addingTimeInterval(60)))
+        local.queue.append(Turn(session:s,text:Turn.goOn,at:limit.reset.addingTimeInterval(60)))
         local.save();notice = "Autopilot armed";scheduleQueueCheck()
+    }
+    /// A chat that went on by itself, or that the user continued elsewhere, needs no push from Perch.
+    func dropContinued() {
+        let before = local.queue.count
+        local.queue.removeAll { turn in
+            guard turn.automatic,let now = sessions.first(where:{ $0.id == turn.session.id && $0.agent == turn.session.agent }) else {return false}
+            return now.phase == .working || now.time.timeIntervalSince(turn.session.time) > 1
+        }
+        if local.queue.count != before {local.save()}
     }
     func drain() {
         guard !quitting else {return}
+        dropContinued()
         startTasks()
         defer { scheduleQueueCheck() }
         for t in local.queue where !t.held {

@@ -96,7 +96,7 @@ extension Store {
     func continueAfterReset(_ session: Session,now: Date = .now) {
         guard stoppedAtLimit(session,now:now) else {return}
         let at = opens(session,now:now).map { $0.addingTimeInterval(60) } ?? now
-        local.queue.append(Turn(session:session,text:"Continue where you left off.",at:at,resume:true))
+        local.queue.append(Turn(session:session,text:Turn.goOn,at:at,resume:true))
         local.save()
         notice = at > now ? "Continues "+PlanReader.moment(at,now:now):"Continuing"
         if at > now {scheduleQueueCheck()} else {drain()}

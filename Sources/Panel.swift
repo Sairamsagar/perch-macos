@@ -65,21 +65,21 @@ struct Panel:View {
                                 .accessibilityElement(children:.contain)
                                 .accessibilityHidden(!dashboard)
                             SettingsView(store:store,playback:playback)
-                                .modifier(PageVisibility(visible:store.screen == .settings))
+                                .modifier(PageVisibility(visible:store.screen == .settings,name:"Settings"))
                             conversation
                                 .environment(\.activityClock,visible && store.screen == .detail ? playback:nil)
-                                .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail))
+                                .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail,name:"Conversation"))
                             if store.screen == .changes {
-                                if let session = store.current {SessionChanges(store:store,session:session)}
+                                if let session = store.current {SessionChanges(store:store,session:session).fitted("Changes")}
                                 else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
                             }
-                            if store.screen == .setup {SetupView(store:store)}
-                            if store.screen == .recap {RecapView(store:store)}
+                            if store.screen == .setup {SetupView(store:store).fitted("Agent setup")}
+                            if store.screen == .recap {RecapView(store:store).fitted("Recap")}
                             if store.screen == .contest {
-                                if let contest = store.contest {ContestView(store:store,contest:contest)} else {empty("clock","Comparison unavailable","Return to Sessions to choose a chat.")}
+                                if let contest = store.contest {ContestView(store:store,contest:contest).fitted("Compare agents")} else {empty("clock","Comparison unavailable","Return to Sessions to choose a chat.")}
                             }
                             if store.screen == .provider,let a = store.focusedAgent {
-                                ProviderDetails(store:store,agent:a).id(a)
+                                ProviderDetails(store:store,agent:a).fitted("Provider").id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
                                     .transaction { $0.animation = nil }
                                     .transition(.asymmetric(insertion:.opacity.combined(with:.offset(y:5)),removal:.opacity))
@@ -88,7 +88,7 @@ struct Panel:View {
                         .animation(reduceMotion || !store.requests.isEmpty ? nil:.easeOut(duration:0.15),value:store.screen == .provider)
                         .animation(reduceMotion || !store.requests.isEmpty ? nil:.easeOut(duration:0.15),value:dashboard)
                     }
-                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .fitted("Page")
                     .padding(.horizontal,16).padding(.top,13).padding(.bottom,17)
                 }
                 .frame(height:layout.bodyHeight)
@@ -98,7 +98,7 @@ struct Panel:View {
                 .overlay {
                     if let ask = store.trustAsk {
                         TrustView(store:store,ask:ask)
-                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                            .fitted("Trust")
                             .padding(.horizontal,16).padding(.top,17).padding(.bottom,17)
                             .background(canvas)
                     }
@@ -109,7 +109,7 @@ struct Panel:View {
                             bar(review:true)
                             ApprovalView(store:store,request:request).id(request.id)
                         }
-                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                        .fitted("Review")
                         .padding(.horizontal,16).padding(.top,13).padding(.bottom,17)
                         .background(canvas)
                     }
@@ -161,7 +161,7 @@ struct Panel:View {
                     Button("Quit Perch"){NSApp.terminate(nil)}.buttonStyle(Press())
                 }
             }
-        }.frame(height:30)
+        }.fitted("Heading").frame(height:30)
     }
     private var count:Int? {
         switch store.page {
@@ -192,7 +192,7 @@ struct Panel:View {
         ZStack(alignment:.topLeading) {
             // Next reads every session, so it is mounted only while selected.
             if store.page == .next {
-                NextView(store:store).environment(\.activityClock,showing ? playback:nil)
+                NextView(store:store).environment(\.activityClock,showing ? playback:nil).fitted("Next")
             }
             ProviderGrid(store:store).onPage(.providers,store.page)
             VStack(spacing:12) {if store.cleaning {CleanupView(store:store)} else {
@@ -213,8 +213,8 @@ struct Panel:View {
             compare.onPage(.compare,store.page)
             if store.screen == .home {
                 switch store.page {
-                case .simulator where showing: SimulatorView(sim:store.sim)
-                case .ports: ports
+                case .simulator where showing: SimulatorView(sim:store.sim).fitted("Simulator")
+                case .ports: ports.fitted("Servers")
                 default: EmptyView()
                 }
             }
@@ -250,14 +250,15 @@ private struct ReadMark:Equatable {
 
 private extension View {
     func onPage(_ page:Page,_ selected:Page)->some View {
-        self.modifier(PageVisibility(visible:page == selected))
+        self.modifier(PageVisibility(visible:page == selected,name:page.rawValue))
     }
 }
 private struct PageVisibility:ViewModifier {
     @Environment(\.accessibilityReduceMotion) var reduced
     let visible:Bool
+    let name:String
     func body(content:Content)->some View {
-        content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        content.fitted(name)
             .transaction { $0.animation = nil }
             .opacity(visible ? 1:0)
             .allowsHitTesting(visible)

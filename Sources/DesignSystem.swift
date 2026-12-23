@@ -103,3 +103,39 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(.white.opacity(hover ? 0.15:0.06),lineWidth:0.7))
     }
 }
+
+/// Gives a page exactly the room there is. A page that needs more can't widen the panel, so nothing else moves or gets cut off.
+struct Fitted: Layout {
+    var name = ""
+    #if PERCH_TEST
+    /// Pages that asked for more width than they got, with the difference.
+    nonisolated(unsafe) static var wide = [String:CGFloat]()
+    #endif
+    func sizeThatFits(proposal: ProposedViewSize,subviews: Subviews,cache: inout ()) -> CGSize {
+        let natural = subviews.reduce(CGSize.zero) { size,view in
+            let next = view.sizeThatFits(proposal)
+            return CGSize(width:max(size.width,next.width),height:max(size.height,next.height))
+        }
+        return CGSize(width:proposal.width ?? natural.width,height:proposal.height ?? natural.height)
+    }
+    func placeSubviews(in bounds: CGRect,proposal: ProposedViewSize,subviews: Subviews,cache: inout ()) {
+        for view in subviews {
+            #if PERCH_TEST
+            let more = view.sizeThatFits(ProposedViewSize(bounds.size)).width-bounds.width
+            if more > 0.5,bounds.width > 0 {Self.wide[name] = max(more,Self.wide[name] ?? 0)}
+            #endif
+            view.place(at:bounds.origin,anchor:.topLeading,proposal:ProposedViewSize(bounds.size))
+        }
+    }
+}
+extension View {
+    func fitted(_ name: String = "") -> some View { Fitted(name:name) {self} }
+}
+
+extension String {
+    /// A name for a menu's title, which can't shrink by itself.
+    func shortened(_ most: Int) -> String {
+        guard count > most else {return self}
+        return prefix((most-1)/2)+"…"+suffix(most-1-(most-1)/2)
+    }
+}
