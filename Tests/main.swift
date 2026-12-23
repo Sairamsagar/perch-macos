@@ -38,6 +38,7 @@ if CommandLine.arguments.dropFirst().first == "--work" {
 }
 if CommandLine.arguments.dropFirst().first == "--top" {try testTopAgents();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--trust" {try testTrust();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--six" {try testBatchSix();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--five" {try testBatchFive();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}

@@ -164,18 +164,23 @@ enum GitReader {
     }
     private static func text(_ output: Command.Output?) -> String? { Git.text(output) }
 
+    static let options = ["--no-ext-diff","--no-textconv","--no-color","--find-renames","--ignore-submodules=all","--src-prefix=a/","--dst-prefix=b/","--unified=3"]
+    /// The commit that changes are counted from.
+    static func base(_ root: String,_ since: Date?) -> String? {
+        guard let binary else {return nil}
+        let head = text(git(binary,root,["rev-parse","--verify","--quiet","HEAD"])) ?? emptyTree
+        guard let since,head != emptyTree else {return head}
+        let earlier = text(git(binary,root,["rev-list","-1","--before=\(Int(since.timeIntervalSince1970))","HEAD"])) ?? ""
+        return earlier.isEmpty ? emptyTree:earlier
+    }
+
     static func read(_ folder: String,since: Date? = nil) -> Result<ChangeSet,ChangeFailure> {
         guard let binary else {return .failure(ChangeFailure(message:"Install Git to see changes."))}
         guard let root = text(git(binary,folder,["rev-parse","--show-toplevel"])),!root.isEmpty else {
             return .failure(ChangeFailure(message:"This folder is not a Git repository, so Perch can’t list its changes."))
         }
-        var base = text(git(binary,root,["rev-parse","--verify","--quiet","HEAD"])) ?? emptyTree
-        if let since,base != emptyTree {
-            let earlier = text(git(binary,root,["rev-list","-1","--before=\(Int(since.timeIntervalSince1970))","HEAD"])) ?? ""
-            base = earlier.isEmpty ? emptyTree:earlier
-        }
-        guard let diff = git(binary,root,["diff","--no-ext-diff","--no-textconv","--no-color","--find-renames","--ignore-submodules=all",
-                                          "--src-prefix=a/","--dst-prefix=b/","--unified=3",base,"--"]),diff.status == 0 || diff.truncated else {
+        guard let base = base(root,since) else {return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))}
+        guard let diff = git(binary,root,["diff"]+options+[base,"--"]),diff.status == 0 || diff.truncated else {
             return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))
         }
         var result = ChangeSet(files:Diff.parse(String(decoding:diff.output,as:UTF8.self)),truncated:diff.truncated)
@@ -188,7 +193,7 @@ enum GitReader {
         return .success(result)
     }
 
-    private static func untracked(_ name: String,root: String) -> ChangedFile {
+    static func untracked(_ name: String,root: String) -> ChangedFile {
         let url = URL(fileURLWithPath:root).appendingPathComponent(name)
         var file = ChangedFile(path:name,state:.added)
         guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
@@ -291,6 +296,11 @@ struct ChangesView: View {
     @LocalState private var opened = Set<String>()
     @LocalState private var spot: Spot?
     @LocalState private var text = ""
+    @LocalState private var undoing = ""
+    @LocalState private var outcome = ""
+    @LocalState private var refused = false
+    /// Kept parts that were opened again.
+    @LocalState private var shown = Set<String>()
     @FocusState private var writing: Bool
     private static let shownLines = 500
 
@@ -331,6 +341,7 @@ struct ChangesView: View {
                     else {Glyph("xmark","Hide") {store.reviews[session.id] = nil}}
                 }.padding(.horizontal,10).padding(.vertical,6).surface(11)
             }
+            if !outcome.isEmpty {Text(outcome).font(.system(size:12)).foregroundStyle(refused ? amber:mint).fixedSize(horizontal:false,vertical:true)}
             if !error.isEmpty {
                 Text(error).foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if changes.files.isEmpty {
@@ -367,7 +378,7 @@ struct ChangesView: View {
     private var summary: String {
         let count = changes.files.count
         let added = changes.files.reduce(0) { $0+$1.added }, removed = changes.files.reduce(0) { $0+$1.removed }
-        return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
+        return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Keep or undo each part, or click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
     }
 
     private func choice(_ title: String,_ tab: ChangesTab) -> some View {
@@ -401,11 +412,17 @@ struct ChangesView: View {
             if open {
                 if !file.note.isEmpty {Text(file.note).font(.caption).foregroundStyle(muted).padding(.horizontal,12).padding(.bottom,8)}
                 LazyVStack(alignment:.leading,spacing:0) {
-                    ForEach(file.lines.indices.prefix(Self.shownLines),id:\.self) { index in
-                        let line = file.lines[index]
-                        DiffRow(line:line) {begin(Spot(path:file.path,index:index))}
-                        if spot == Spot(path:file.path,index:index) {editor(file,line)}
-                        ForEach(own.filter { ($0.line != nil || !$0.code.isEmpty) && $0.line == line.number && $0.code == line.text }) {note($0)}
+                    ForEach(file.blocks.filter { $0.start < Self.shownLines }) { block in
+                        let key = block.key, kept = keptBlocks.contains(key)
+                        bar(block,key:key,kept:kept)
+                        if !kept || shown.contains(key) {
+                            ForEach(block.lines.indices.prefix(Self.shownLines-block.start),id:\.self) { offset in
+                                let line = block.lines[offset], index = block.start+offset
+                                DiffRow(line:line) {begin(Spot(path:file.path,index:index))}
+                                if spot == Spot(path:file.path,index:index) {editor(file,line)}
+                                ForEach(own.filter { ($0.line != nil || !$0.code.isEmpty) && $0.line == line.number && $0.code == line.text }) {note($0)}
+                            }
+                        }
                     }
                     if file.lines.count > Self.shownLines {
                         Text("\(file.lines.count-Self.shownLines) more lines. Open the file to see them.").font(.caption).foregroundStyle(muted).padding(10)
@@ -413,6 +430,43 @@ struct ChangesView: View {
                 }.padding(.bottom,file.lines.isEmpty ? 0:6)
             }
         }.padding(.bottom,open ? 4:0).surface(11)
+    }
+
+    private var keptBlocks: Set<String> { store.keptBlocks[session.id] ?? [] }
+    private func bar(_ block: ChangeBlock,key: String,kept: Bool) -> some View {
+        HStack(spacing:6) {
+            if kept {
+                Button {if shown.remove(key) == nil {shown.insert(key)}} label:{
+                    HStack(spacing:5) {
+                        Image(systemName:"checkmark").foregroundStyle(mint)
+                        Text("Kept, \(block.lines.lazy.filter { $0.kind == .added || $0.kind == .removed }.count) lines").foregroundStyle(muted)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help(shown.contains(key) ? "Hide this part":"Show this part")
+            } else {Text(block.start == 0 ? "":"⋯").foregroundStyle(secondaryInk)}
+            Spacer(minLength:0)
+            if undoing == block.id {ProgressView().controlSize(.mini)}
+            else {
+                small(kept ? "Not yet":"Keep",mint) {if kept {store.keptBlocks[session.id]?.remove(key)} else {store.keptBlocks[session.id,default:[]].insert(key)}}
+                if !kept && block.state != .renamed {small("Undo",danger) {undo(block)}.disabled(!undoing.isEmpty || store.working(in:session.folder) != nil).help(store.working(in:session.folder) == nil ? "Return this part to how it was":"Wait until the agent in this folder is done")}
+            }
+        }.font(.system(size:11)).padding(.leading,38).padding(.trailing,8).frame(height:24)
+    }
+    private func small(_ title: String,_ color: Color,_ action: @escaping ()->Void) -> some View {
+        Button(action:action) {Text(title).font(.system(size:11,weight:.semibold)).foregroundStyle(color).padding(.horizontal,8).frame(height:19).background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())}.buttonStyle(.plain)
+    }
+    private func undo(_ block: ChangeBlock) {
+        undoing = block.id;outcome = ""
+        let folder = session.folder, since = wholeSession ? session.started:nil, id = session.id, agent = session.agent.rawValue
+        Task {
+            let failure = await Task.detached(priority:.userInitiated) {Blocks.undo(block,in:folder,since:since,session:id,agent:agent)}.value
+            undoing = "";refused = failure != nil
+            outcome = failure?.message ?? "Undone. Your files from just before are at the top of the Undo list."
+            revision += 1
+            // The agent still remembers the lines that are now gone.
+            if failure == nil,session.agent.canReply,session.resumable,store.draft.isEmpty {
+                store.draft = "I undid part of your change in "+block.path+". Read the file again before you edit it."
+            }
+        }
     }
 
     private func begin(_ next: Spot) {

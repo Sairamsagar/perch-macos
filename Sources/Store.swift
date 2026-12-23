@@ -164,6 +164,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var redeemMessage = ""
     var jumping = false
     var changeComments = [String:[ChangeComment]]()
+    /// The parts of each session's changes the user already agreed to.
+    var keptBlocks = [String:Set<String>]()
     var changesTab = ChangesTab.uncommitted
     var restorePoints = RestorePoints.enabled {didSet {RestorePoints.enabled = restorePoints}}
     /// New chats work in a copy of the project.
