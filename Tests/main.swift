@@ -319,8 +319,9 @@ check(changes.isEmpty,"ignore drags")
 down = false
 intent.track();point.x = 180;intent.track();advance(0.16)
 check(changes.isEmpty,"fly-by cancels pending peek")
-point = CGPoint(x:40,y:30);intent.track();advance(2.25)
-check(changes.isEmpty,"no preview during the first 2.25 seconds")
+point = CGPoint(x:40,y:30);intent.enterDelay = {0.6}
+intent.track();advance(0.35)
+check(changes.isEmpty,"no preview before the chosen delay")
 point.x += 1;intent.track();advance(0.45)
 check(changes == [true],"upper edge activates preview after dwell")
 point.y = -45;intent.track();advance(0.25)
@@ -329,13 +330,58 @@ point.y = -100;intent.track();advance(0.04);point.y = -35;intent.track();advance
 check(changes == [true],"grace period survives reentry")
 point.y = -140;intent.track();advance(0.25)
 check(changes == [true,false],"dismiss preview on exit")
-point.y = 17;intent.track();intent.cancel(suppressUntilExit:true);intent.track();advance(2.70)
+point.y = 17;intent.track();intent.cancel(suppressUntilExit:true);intent.track();advance(0.80)
 check(changes == [true,false],"no reopen after escape while the pointer stays inside")
-point.y = -144;intent.track();point.y = 12;intent.track();advance(2.7)
+point.y = -144;intent.track();point.y = 12;intent.track();advance(0.8)
 check(changes == [true,false,true],"new hover after leaving")
 intent.cancel()
-intent.track();advance(0.12);intent.cancel();advance(2.60)
+intent.track();advance(0.12);intent.cancel();advance(0.70)
 check(changes == [true,false,true] && !intent.peeking,"click during dwell cancels the pending preview")
+intent.enterDelay = {0.1}
+point = CGPoint(x:400,y:400);intent.track();changes = []
+point = CGPoint(x:40,y:20);intent.track();advance(0.2)
+check(changes == [true],"a tenth of a second opens the preview")
+intent.cancel()
+check(Store.hover(typed:"99") == 99 && Store.hover(typed:"0.1") == 0.1 && Store.hover(typed:"1,5 s") == 1.5,"typed hover delays")
+check(["","0","0.05","-1","abc","nan","99999"].allSatisfy { Store.hover(typed:$0) == nil },"reject unusable hover delays")
+check(Store.hover(0) == 0.1 && Store.hover(1e9) == 3600 && Store.hover(.nan) == 0.5,"clamp stored hover delays")
+
+let checked = Date(timeIntervalSince1970:1_797_980_000)
+func planned(_ agent:Agent,_ text:String)->PlanReport? {
+    guard let line = json(Data(text.utf8)),let answer = PlanReader.answer(agent,line),case .success(let report) = PlanReader.parse(agent,answer,now:checked) else {return nil}
+    return report
+}
+let claudePlan = planned(.claude,#"{"type":"control_response","response":{"subtype":"success","request_id":"2","response":{"subscription_type":"pro","rate_limits":{"five_hour":{"utilization":15,"resets_at":"2026-12-23T03:10:00+00:00"},"seven_day":{"utilization":23,"resets_at":"2026-12-25T17:00:00.123+00:00"},"seven_day_opus":null,"extra_usage":{"is_enabled":false}}}}}"#)
+check(claudePlan?.plan == "Pro" && claudePlan?.windows.map(\.label) == ["5-hour","Week"] && claudePlan?.windows.compactMap(\.used) == [15,23] && claudePlan?.windows.allSatisfy { $0.reset != nil } == true,"Claude plan report")
+let codexPlan = planned(.codex,#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":99,"windowDurationMins":300,"resetsAt":1797984047},"secondary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":1798570847},"credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"planType":"plus"},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":99,"windowDurationMins":300,"resetsAt":1797984047}},"other":{"limitId":"other","limitName":"Large model","primary":{"usedPercent":4,"windowDurationMins":300,"resetsAt":1797984047}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"x","status":"available","expiresAt":1798265058}]}}}"#)
+check(codexPlan?.plan == "ChatGPT Plus" && codexPlan?.windows.map(\.label) == ["5-hour","Week","5-hour · Large model"],"Codex plan report")
+check(codexPlan?.notes.first?.hasPrefix("1 free reset · next expires") == true && codexPlan?.limits.count == 2,"Codex free resets")
+let geminiPlan = planned(.agy,#"{"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-29T22:40:56Z"},{"window":"five_hour"}]}]}}}"#)
+check(geminiPlan?.windows.first?.used == 25 && geminiPlan?.windows.last?.used == nil,"Antigravity quota, with missing data left unknown")
+let grokPlan = planned(.grok,#"{"jsonrpc":"2.0","id":2,"result":{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-12-24T00:00:00+00:00"}},"subscription_tier":"Free"}}"#)
+check(grokPlan?.plan == "Free" && grokPlan?.windows.first?.label == "Weekly credits" && grokPlan?.windows.first?.used == nil,"Grok free plan has no percentage")
+check(planned(.codex,#"{"id":2,"error":{"code":-32600,"message":"not signed in"}}"#) == nil && planned(.claude,#"{"type":"system"}"#) == nil,"no report without limits")
+if case .failure = PlanReader.read(.agy,binary:"/usr/bin/true",seconds:5) {check(true,"silent CLI is a clear failure")} else {check(false,"silent CLI is a clear failure")}
+let slow = Date()
+if case .failure(let failure) = PlanReader.read(.codex,binary:"/usr/bin/yes",seconds:1) {check(Date().timeIntervalSince(slow) < 4 && !failure.message.isEmpty,"a runaway CLI is stopped")} else {check(false,"a runaway CLI is stopped")}
+let metering = Store()
+metering.local.plans = ["codex":codexPlan!]
+check(metering.limits?.limits.first?.used == 99,"plan reports reach Next and Autopilot")
+var fresher = Session(agent:.codex);fresher.time = checked.addingTimeInterval(60)
+fresher.setLimits(["primary":["used_percent":3.0,"window_minutes":300,"resets_at":1797999000]])
+metering.sessions = [fresher]
+check(metering.plan(.codex)?.windows.first?.used == 3 && metering.plan(.codex)?.windows[1].used == 15,"a fresher session log updates its window")
+check((try? JSONDecoder().decode(LocalStateFile.self,from:JSONEncoder().encode(metering.local)))?.plans == metering.local.plans,"plan reports survive a restart")
+if CommandLine.arguments.contains("--plans") {
+    for agent in PlanReader.agents {
+        guard let binary = agent.binary else {continue}
+        let start = Date()
+        switch PlanReader.read(agent,binary:binary) {
+        case .success(let report): print("Plan",agent.rawValue,report.plan,report.windows.map { "\($0.label) \($0.used.map { "\(Int($0))%" } ?? "—")" },report.notes,String(format:"%.1fs",Date().timeIntervalSince(start)))
+        case .failure(let failure): print("Plan",agent.rawValue,"FAILED",failure.message)
+        }
+    }
+}
 check(store.installed.allSatisfy{store.providerPaths[$0] == $0.binary},"cached provider paths match current discovery")
 let sample = Store()
 sample.sessions = [Session(agent:.copilot,folder:"/Private",title:"Sensitive",tokens:201,phase:.working)]
@@ -343,3 +389,263 @@ let runningSummary = PeekSummary(store:sample)
 check(!runningSummary.title.contains("Private") && !runningSummary.detail.contains("Sensitive") && runningSummary.agent == .copilot,"peek hides project and prompt text")
 sample.requests = [Request(agent:.droid,folder:"/Confidential",name:"Review",details:"Private",decide:{_,_ in})]
 check(PeekSummary(store:sample).attention && PeekSummary(store:sample).agent == .droid,"pending review takes priority")
+
+// Eight displays of different shapes, each with a strip in every preset and
+// a dragged spot. One rule has to hold for any number of monitors.
+let wall = [(0,0,1920,1080),(1920,0,2560,1440),(-2560,-300,2560,1440),(4480,0,1080,1920),
+            (0,1080,3440,1440),(0,-1080,1280,720),(-3840,1140,3840,2160),(5560,200,1024,768)]
+let spots = StripAnchor.presets.map(\.anchor)+[StripAnchor(x:0.31,y:0.62)]
+for (index,(x,y,w,h)) in wall.enumerated() {
+    let origin = CGPoint(x:x,y:y)
+    var fits = true, grows = true, returns = true
+    for spot in spots {
+        let strip = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:false,origin:origin,anchor:spot)
+        let tray = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:true,origin:origin,anchor:spot)
+        let peek = PeekLayout(strip).frame
+        fits = fits && [strip.frame,peek,tray.frame].allSatisfy { strip.screen.contains($0) && $0.origin.x == $0.origin.x.rounded() && $0.origin.y == $0.origin.y.rounded() }
+        grows = grows && peek.contains(strip.frame) && tray.frame.contains(peek) && strip.frame.size == strip.home.size
+        guard let spot else {fits = fits && strip.frame == strip.home;continue}
+        let saved = NotchLayout.anchor(for:strip.frame,in:strip.screen)
+        returns = returns && NotchLayout.place(strip.frame.size,at:saved,in:strip.screen) == strip.frame && abs(saved.x-spot.x) < 0.01
+    }
+    check(fits,"display \(index+1) of 8 keeps every strip, preview and tray on screen")
+    check(grows,"display \(index+1) of 8 opens the tray around its strip")
+    check(returns,"display \(index+1) of 8 restores a dropped position")
+}
+let corner = StripAnchor(x:1,y:1)
+for (w,h) in [(2560,1440),(1280,720)] {
+    let moved = NotchLayout.fixture(CGFloat(w),CGFloat(h),0,0,expanded:false,anchor:corner).frame
+    check(moved.maxX == CGFloat(w)-NotchLayout.edge && moved.minY == NotchLayout.edge,"corner strip stays in the corner at \(w) points")
+}
+check(NotchLayout.fixture(1512,982,185,32,expanded:false,anchor:corner) == .fixture(1512,982,185,32,expanded:false),"camera display ignores a saved position")
+check(StripAnchor(x:.nan,y:7) == StripAnchor(x:0.5,y:1),"unsafe saved position is clamped")
+
+let suite = "perch.tests."+UUID().uuidString
+let defaults = UserDefaults(suiteName:suite)!
+var wanted = DisplayPreferences()
+wanted["left"].anchor = corner
+wanted["right"].visibility = .active
+wanted.save(defaults)
+check(DisplayPreferences.read(defaults) == wanted && DisplayPreferences.read(defaults)["left"].anchor == corner,"each display remembers its own settings")
+check(wanted["never seen"] == DisplayPreference(),"a new monitor starts with the default strip")
+wanted["left"].anchor = nil
+check(wanted.displays.count == 1,"a reset display is no longer stored")
+defaults.set(Data("broken".utf8),forKey:DisplayPreferences.storageKey)
+check(DisplayPreferences.read(defaults) == DisplayPreferences(),"unreadable display settings fall back to defaults")
+defaults.removePersistentDomain(forName:suite)
+check(ConnectedDisplay.unique(["a","b","a","a"]) == ["a","b","a#2","a#3"],"identical monitors keep separate positions")
+
+// The dashboard orders work by what it blocks, and never by provider.
+let desk = Store()
+desk.local = LocalStateFile()
+let clock = Date()
+func sample(_ id:String,_ phase:Phase,_ age:TimeInterval,parent:String = "")->Session {
+    Session(parent:parent,id:id,agent:.claude,folder:"/Projects/"+id,title:"Task "+id,phase:phase,time:clock.addingTimeInterval(-age))
+}
+desk.sessions = [sample("older",.finished,900),sample("newer",.finished,60),sample("live",.working,5),
+                 sample("child",.finished,30,parent:"live"),sample("broken",.failed,300),sample("stale",.finished,13*3600)]
+desk.local.queue = [Turn(session:sample("older",.finished,900),text:"follow up",held:true)]
+var askFirst = Request(agent:.codex,folder:"/Projects/Orchard",name:"Run a command",details:"",decide:{_,_ in})
+askFirst.sessionID = "live"
+desk.requests = [askFirst,Request(agent:.gemini,folder:"/Projects/Tide",name:"Edit a file",details:"",decide:{_,_ in})]
+var plan = NextSteps(store:desk,now:clock)
+check(plan.steps.filter { $0.kind != .setup }.map(\.kind) == [.review,.review,.failed,.paused,.reply],"next steps put blocked agents first")
+check(plan.steps.last { $0.kind == .reply }?.target == .session("newer"),"a paused message replaces its session’s reply")
+check(!plan.steps.contains { $0.target == .session("child") } && !plan.steps.contains { $0.target == .session("stale") },"subagents and old sessions stay out of Next")
+check(plan.working.isEmpty && plan.waiting.count == 4,"a session waiting on a review is not listed as working")
+desk.open(plan.steps[1])
+check(desk.screen == .approval && desk.requests.first?.agent == .gemini && desk.requests.count == 2,"open the chosen review")
+desk.requests = []
+plan = NextSteps(store:desk,now:clock)
+check(plan.working.map(\.id) == ["live"],"working list follows the answer")
+desk.clear(plan.steps)
+plan = NextSteps(store:desk,now:clock)
+check(!plan.steps.contains(where:\.clearable) && LocalStateFile.read().reviewed?.count == 2,"cleared replies stay cleared after a relaunch")
+desk.sessions[1].time = clock.addingTimeInterval(5)
+check(NextSteps(store:desk,now:clock.addingTimeInterval(6)).steps.contains { $0.target == .session("newer") },"a new reply makes a session unread")
+var capped = Session(agent:.codex)
+capped.setLimits(["primary":["used_percent":91.0,"window_minutes":300,"resets_at":Int(clock.timeIntervalSince1970)+600]])
+desk.sessions.append(capped)
+check(NextSteps(store:desk,now:clock).steps.contains { $0.kind == .limit } && NextSteps(store:desk,now:clock).tightest?.limit.used == 91,"warn before a plan window runs out")
+check(!NextSteps(store:desk,now:clock.addingTimeInterval(700)).steps.contains { $0.kind == .limit },"drop the warning after the reset")
+let before = desk.local.cards.count
+desk.finished(sample("child",.finished,0,parent:"live"))
+check(desk.local.cards.count == before,"a finished subagent does not interrupt")
+desk.review(Turn(session:sample("gone",.stopped,10),text:"keep this text",held:true))
+check(desk.screen == .composer && desk.draft == "keep this text" && desk.folder == "/Projects/gone","paused message survives a missing session")
+desk.requests = [askFirst]
+check(desk.hasActivity,"a request brings back strips that hide while idle")
+
+// Read a file from before 2.0. A failed decode would erase the user’s inbox.
+let legacy = Data(#"{"cards":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Old","message":"m","time":0,"session":"","paths":[]}],"queue":[],"rules":[],"chats":[],"messages":{},"keepImages":true}"#.utf8)
+try legacy.write(to:LocalStateFile.file)
+check(LocalStateFile.read().cards.count == 1 && LocalStateFile.read().keepImages && LocalStateFile.read().reviewed == nil,"1.4 inbox opens in 2.0")
+
+// Changes
+let patch = """
+diff --git a/Sources/App.swift b/Sources/App.swift
+index 1..2 100644
+--- a/Sources/App.swift
++++ b/Sources/App.swift
+@@ -10,3 +10,4 @@ struct App
+ keep
+--- not a header
++++ also not a header
++second
+ end
+diff --git a/old name.txt b/new name.txt
+similarity index 90%
+rename from old name.txt
+rename to new name.txt
+diff --git a/pic.png b/pic.png
+new file mode 100644
+Binary files /dev/null and b/pic.png differ
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+"""
+let parsed = Diff.parse(patch)
+check(parsed.map(\.path) == ["Sources/App.swift","new name.txt","pic.png","gone.txt"] && parsed.map(\.state) == [.modified,.renamed,.added,.deleted],"diff files and states")
+check(parsed[0].added == 2 && parsed[0].removed == 1 && parsed[0].lines.last?.number == 13 && parsed[0].lines[1].text == "-- not a header","diff lines that look like headers stay lines")
+check(Diff.parse(patch.replacingOccurrences(of:"\n",with:"\r\n")).first?.added == 2,"diff with Windows line endings")
+let swap = Diff.edits(tool:"Edit",input:["file_path":"/a.swift","old_string":"one\ntwo\nthree","new_string":"one\n2\nthree"])
+check(swap.first?.lines.map(\.kind) == [.context,.removed,.added,.context],"a permission request shows its edit as a diff")
+check(Diff.edits(tool:"Bash",input:["command":"ls"]).isEmpty && Diff.edits(codex:[["path":"n.txt","kind":["type":"add"],"diff":"a\nb"]]).first?.added == 2,"Codex additions show their content")
+check(ChangeComment.message([ChangeComment(path:"a.swift",line:4,code:"  let x = `1`",text:"Rename this"),ChangeComment(path:"b.swift",text:"Undo this file")]).hasSuffix("- a.swift:4 (`let x = '1'`): Rename this\n- b.swift: Undo this file"),"comments name the file, line and code")
+if let tool = GitReader.binary {
+    let repo = dir.appendingPathComponent("repo with space")
+    try FileManager.default.createDirectory(at:repo,withIntermediateDirectories:true)
+    func git(_ arguments:String...) { _ = Command.run(tool,["-C",repo.path,"-c","user.name=t","-c","user.email=t@example.com","-c","commit.gpgsign=false"]+arguments,environment:["GIT_CONFIG_GLOBAL":"/dev/null"],seconds:20,limit:100_000) }
+    func write(_ name:String,_ text:String) throws { try Data(text.utf8).write(to:repo.appendingPathComponent(name)) }
+    func changes(since:Date? = nil) -> ChangeSet? { if case .success(let set) = GitReader.read(repo.path,since:since) {return set};return nil }
+    if case .failure = GitReader.read(repo.path) {check(true,"a folder without Git is explained")} else {check(false,"a folder without Git is explained")}
+    git("init","-q")
+    try write("first.txt","a\nb\n")
+    check(changes()?.files.map(\.path) == ["first.txt"],"changes before the first commit")
+    git("add",".");git("commit","-q","-m","one")
+    check(changes()?.files.isEmpty == true,"a clean folder has no changes")
+    try write("first.txt","a\nc\n");try write("zwei ü.txt","new\n")
+    // A repository can name a program for Git to start. Reading must not start it.
+    git("config","core.fsmonitor","touch '\(dir.path)/ran'; false")
+    git("config","diff.external","touch '\(dir.path)/ran'")
+    let set = changes()
+    check(set?.files.map(\.path) == ["first.txt","zwei ü.txt"] && set?.files.first?.added == 1 && set?.files.last?.state == .added,"edited and new files")
+    check(!FileManager.default.fileExists(atPath:dir.path+"/ran"),"reading changes starts no program from repository settings")
+    git("config","--unset","core.fsmonitor");git("config","--unset","diff.external")
+    git("add",".");git("commit","-q","-m","two")
+    check(changes()?.files.isEmpty == true && changes(since:Date(timeIntervalSinceNow:-86400))?.files.count == 2,"committed work shows since the session started")
+}
+
+// Limits
+let pacific = TimeZone(identifier:"America/Los_Angeles")!
+var west = Calendar(identifier:.gregorian);west.timeZone = pacific
+let evening = west.date(from:DateComponents(year:2026,month:12,day:22,hour:22,minute:5))!
+func clockTime(_ text:String) -> DateComponents? { LimitStop.reset(in:text,at:evening).map { west.dateComponents([.year,.month,.day,.hour,.minute],from:$0) } }
+check(clockTime("You've hit your 5-hour limit · resets 2:10am (America/Los_Angeles)") == DateComponents(year:2026,month:12,day:23,hour:2,minute:10),"reset after midnight")
+check(clockTime("You've hit your session limit · resets 10:20pm (America/Los_Angeles)") == DateComponents(year:2026,month:12,day:22,hour:22,minute:20),"reset later today")
+check(clockTime("You've hit your weekly limit · resets Jan 3 at 9am (America/Los_Angeles)") == DateComponents(year:2027,month:1,day:3,hour:9,minute:0),"reset on a date next year")
+check(clockTime("resets soon") == nil && !LimitStop.matches("The rate limiter is fixed") && LimitStop.matches("You’ve hit your usage limit."),"other text is not a limit stop")
+var stopped = Transcript(session:Session(agent:.claude))
+stopped.consume(["type":"user","sessionId":"cap","cwd":"/Projects/Cap","message":["content":"go"]])
+stopped.consume(["type":"assistant","isApiErrorMessage":true,"error":"rate_limit","timestamp":"2026-12-23T06:05:00.000Z",
+                 "message":["content":[["type":"text","text":"You've hit your 5-hour limit · resets 2:10am (America/Los_Angeles)"]]]])
+check(stopped.session.limited == true && stopped.session.phase == .failed && stopped.session.limitReset == west.date(from:DateComponents(year:2026,month:12,day:23,hour:2,minute:10)),"Claude session stopped by its plan")
+stopped.consume(["type":"user","message":["content":"continue"]])
+check(stopped.session.limited == nil && stopped.session.phase == .working,"a new turn clears the stop")
+var codexStop = Transcript(session:Session(agent:.codex))
+codexStop.consume(["type":"event_msg","payload":["type":"task_complete","error":["message":"You’ve hit your usage limit.","codex_error_info":"usage_limit_exceeded"]]])
+check(codexStop.session.limited == true && codexStop.session.last.contains("usage limit"),"Codex session stopped by its plan")
+
+check(LimitWatch.levels(typed:"90, 75%") == [75,90] && LimitWatch.levels(typed:"") == nil && LimitWatch.levels(typed:"75, x") == nil && LimitWatch.levels(typed:"0") == nil,"typed alert levels")
+func window(_ used:Double,_ hours:Double) -> PlanReport { PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"5-hour",minutes:300,used:used,reset:clock.addingTimeInterval(hours*3600))]) }
+var step = LimitWatch.check(window(74,3),levels:[75,90],marks:[:],now:clock)
+check(step.alerts.isEmpty && step.marks.isEmpty,"no alert below the first level")
+step = LimitWatch.check(window(76,3),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.map(\.title) == ["Claude 5-hour limit is at 76%"],"alert at the first level")
+step = LimitWatch.check(window(88,3.01),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.isEmpty,"no repeat within a level")
+step = LimitWatch.check(window(97,3),levels:[75,90],marks:step.marks,now:clock)
+check(step.alerts.count == 1 && step.marks.values.first?.level == 90,"one alert at the second level")
+check(LimitWatch.check(window(97,3),levels:[75,90],marks:step.marks,now:clock.addingTimeInterval(4*3600)).alerts.map(\.title) == ["Claude 5-hour limit has reset"],"alert when the time passes")
+let renewed = LimitWatch.check(window(2,8),levels:[75,90],marks:step.marks,now:clock.addingTimeInterval(60))
+check(renewed.alerts.map(\.title) == ["Claude 5-hour limit has reset"] && renewed.marks.isEmpty,"alert when the provider resets early")
+
+LocalStateFile().save()
+let relay = Store()
+let soon = Date(timeIntervalSinceNow:3600)
+var capSession = Session(id:"cap",agent:.claude,folder:"/Projects/Cap",title:"t",last:"You've hit your limit",phase:.failed)
+capSession.limited = true;capSession.limitReset = soon
+relay.sessions = [capSession]
+check(NextSteps(store:relay).steps.first?.target == .resume("cap"),"Next offers to continue a stopped session")
+relay.continueStopped()
+check(relay.local.queue.isEmpty,"nothing continues by itself until the setting is on")
+relay.autoContinue = true
+check(relay.local.queue.count == 1 && relay.local.queue[0].resume == true && abs(relay.local.queue[0].at!.timeIntervalSince(soon)-60) < 1,"continue one minute after the reset")
+relay.local.queue = []
+relay.continueStopped()
+check(relay.local.queue.isEmpty,"a cancelled continuation stays cancelled")
+relay.autoContinue = false
+relay.local.plans = ["claude":PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"Week",minutes:10080,used:100,reset:soon.addingTimeInterval(86400))])]
+check(relay.opens(capSession) == soon.addingTimeInterval(86400),"a used-up weekly limit delays the continuation")
+relay.local.queue = [Turn(session:capSession,text:"Continue",at:Date(timeIntervalSinceNow:-5),resume:true)]
+relay.drain()
+check(relay.local.queue.count == 1 && relay.local.queue[0].at! > soon,"a due message waits for the weekly limit")
+
+// The live reset can't be undone, so a stand-in CLI answers here.
+func standIn(_ name:String,_ answer:String) throws -> String {
+    let url = dir.appendingPathComponent(name)
+    try Data("#!/bin/sh\ncat > '\(dir.path)/\(name).in' &\necho '{\"id\":1,\"result\":{}}'\necho '\(answer)'\nsleep 1\n".utf8).write(to:url)
+    try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:url.path)
+    return url.path
+}
+check(PlanReader.redeem(binary:try standIn("spent",#"{"id":2,"result":{"outcome":"reset"}}"#),key:"key-1",seconds:5) == .success(.reset),"redeem a free reset")
+check(PlanReader.redeem(binary:try standIn("none",#"{"id":2,"result":{"outcome":"noCredit"}}"#),key:"key-2",seconds:5) == .success(.noCredit),"no reset left")
+if case .failure(let failure) = PlanReader.redeem(binary:try standIn("bad",#"{"id":2,"error":{"message":"offline"}}"#),key:"key-3",seconds:5) {check(failure.message.contains("offline"),"a failed reset shows why")} else {check(false,"a failed reset shows why")}
+
+// Windows
+let terminal = AgentWindow.Host(bundle:"com.apple.Terminal",url:URL(fileURLWithPath:"/System/Applications/Utilities/Terminal.app"))
+let thread = Session(id:"019B0000-0000-7000-8000-000000000001",agent:.codex,folder:"/Projects/Orchard")
+check(AgentWindow.target(for:thread,host:terminal,tty:"/dev/ttys004") == .terminal(bundle:"com.apple.Terminal",app:terminal.url,tty:"/dev/ttys004"),"a terminal session selects its tab")
+check(AgentWindow.target(for:thread,host:.init(bundle:"com.openai.codex",url:terminal.url),tty:nil) == .link(URL(string:"codex://threads/019b0000-0000-7000-8000-000000000001")!),"a Codex app session opens its thread")
+check(AgentWindow.target(for:thread,host:.init(bundle:"dev.zed.Zed",url:terminal.url),tty:"/dev/ttys004") == .editor(app:terminal.url,folder:"/Projects/Orchard"),"an editor session opens its folder window")
+check(AgentWindow.codexLink("../../x?y") == nil,"only a thread ID becomes a link")
+let me = RunningProcess(getpid())
+check(me?.parent == getppid() && RunningProcess.all().contains(getpid()) && RunningProcess.folder(getpid()) == URL(fileURLWithPath:FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path,"process parent and folder")
+let helper = Process()
+let bench = dir.appendingPathComponent("bench");try FileManager.default.createDirectory(at:bench,withIntermediateDirectories:true)
+try Data("sleep 20\n".utf8).write(to:bench.appendingPathComponent("gemini"))
+helper.executableURL = URL(fileURLWithPath:"/bin/sh");helper.arguments = [bench.path+"/gemini"];helper.currentDirectoryURL = bench
+try helper.run()
+usleep(200_000)
+check(AgentWindow.processes(Session(agent:.gemini,folder:bench.path)) == [helper.processIdentifier] && AgentWindow.processes(Session(agent:.qwen,folder:bench.path)).isEmpty,"find an agent by its folder and name")
+let records = dir.appendingPathComponent(".claude/sessions");try FileManager.default.createDirectory(at:records,withIntermediateDirectories:true)
+try JSONSerialization.data(withJSONObject:["pid":Int(helper.processIdentifier),"sessionId":"s1"]).write(to:records.appendingPathComponent("1.json"))
+check(AgentWindow.claudeProcess("s1",base:dir.path) == nil,"a reused process number is not trusted")
+helper.terminate()
+for bundle in AgentWindow.terminals {
+    let out = dir.appendingPathComponent("tab.scpt").path
+    if bundle == "com.apple.Terminal" {check(Command.run("/usr/bin/osacompile",["-o",out,"-e",AgentWindow.script(bundle)],seconds:20,limit:1000)?.status == 0,"tab script compiles")}
+}
+if CommandLine.arguments.contains("--windows") {
+    for session in History().poll().filter({ $0.time.timeIntervalSinceNow > -86400 && $0.parent.isEmpty }).prefix(12) {
+        let begun = Date(), target = AgentWindow.find(session)
+        let kind:String
+        switch target {
+        case .link:kind = "link";case .terminal(let b,_,_):kind = "tab in "+b;case .editor(let a,_):kind = "folder in "+a.lastPathComponent
+        case .app(let a):kind = "app "+a.lastPathComponent;case nil:kind = "none"
+        }
+        print("Window",session.agent.rawValue,kind,String(format:"%.0f ms",Date().timeIntervalSince(begun)*1000))
+    }
+}
+
+// The strip grows by the same amount on both sides of the camera.
+for (w,h,cut,inset) in [(1512,982,185,32),(1728,1117,185,32),(1280,800,160,27),(1920,1080,0,0)] {
+    let slim = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:false)
+    let wide = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:false,wide:true)
+    let open = NotchLayout.fixture(CGFloat(w),CGFloat(h),CGFloat(cut),CGFloat(inset),expanded:true,wide:true)
+    let peek = PeekLayout(wide).frame
+    check(wide.frame.width >= slim.frame.width+27 && abs(wide.frame.midX-slim.frame.midX) < 0.6 && peek.insetBy(dx:-0.6,dy:-0.6).contains(wide.frame) && open.frame.insetBy(dx:-0.6,dy:-0.6).contains(peek),"usage strip \(w)")
+}

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="Site/preview/14-Sessions.png" width="604" alt="Perch Sessions page with three sample coding sessions">
+  <img src="Site/preview/14-Next.png" width="604" alt="Perch Next page with sample coding sessions">
 </p>
 
 [What it does](#what-it-does) · [Install](#install) · [First run](#first-run) · [Supported agents](#supported-agents) · [Privacy](#privacy-and-security) · [Help wanted](#help-wanted) · [Contribute](#contribute)
@@ -25,11 +25,14 @@
 
 If you run coding agents such as Codex, Claude Code or Gemini CLI, you probably have several terminals open and keep checking which one needs you. Perch puts them in one small panel at the top of your screen.
 
+- **Next.** Open Perch and see what needs you first: blocked requests, failed runs and finished replies.
 - **Sessions.** See which agents are working, finished or waiting for you.
 - **Approvals.** Read a tool request and allow or deny it without hunting for the right terminal.
 - **Inbox.** Collect finished work, images and queued follow-ups in one place.
 - **Chat.** Start a new chat with any installed agent, or continue a session where the agent supports it.
-- **Usage.** See reported tokens for each agent, plus plan windows for Codex and Claude Code.
+- **Changes.** Read what an agent changed in a Git folder and send comments back to it.
+- **Usage.** See plan limits and reset times for Claude Code, Codex, Antigravity and Grok Build, plus reported tokens for every agent.
+- **Every display.** Show the strip on each screen and drag it where you like on displays without a notch.
 - **Extras.** Start local dev servers, view the iOS Simulator and compare two screenshots.
 
 Perch is a companion to the agents' own command-line tools (CLIs). It does not include any agent, account or subscription. You install and sign in to the ones you want.
@@ -103,6 +106,7 @@ Features differ between agents. [Compatibility](COMPATIBILITY.md) lists what was
 
 - Perch has no account, analytics or public network listener.
 - Your sessions, drafts and images stay on your Mac in `~/Library/Application Support/Perch`. They can contain private code, so treat that folder accordingly.
+- To show plan limits, Perch asks your installed CLIs, which use their own sign-in. It doesn't read your credentials. You can turn off the regular check in Settings.
 - Agents still send your prompts and attachments to their own providers, under your plan with them.
 - Agents run with your macOS permissions. Only use project folders you trust, and read a request before you allow it.
 

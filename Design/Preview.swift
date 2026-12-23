@@ -8,28 +8,45 @@ extension AppController {
         store.sessions = [
             Session(started:Date(timeIntervalSinceNow:-413),agent:.codex,folder:"/Projects/Orchard",title:"Add keyboard navigation to the gallery",tokens:43281,cost:0.35,phase:.working),
             Session(started:Date(timeIntervalSinceNow:-870),agent:.claude,folder:"/Projects/Fieldnotes",title:"Review the new offline sync flow",tokens:71241,cost:0.82,phase:.finished,time:Date(timeIntervalSinceNow:-240)),
+            Session(started:Date(timeIntervalSinceNow:-5200),id:"cap",agent:.claude,folder:"/Projects/Harbor",title:"Split the import job",tokens:52110,cost:0.61,phase:.failed,time:Date(timeIntervalSinceNow:-1500),limited:true,limitReset:Date(timeIntervalSinceNow:2*3600)),
             Session(started:Date(timeIntervalSinceNow:-952),agent:.codex,folder:"/Projects/Tide",title:"Run the snapshot tests on macOS",tokens:17342,cost:0.15,phase:.finished,time:Date(timeIntervalSinceNow:-720))]
+        let hour = 3600.0
+        store.local.plans = [
+            "claude":PlanReport(agent:.claude,plan:"Pro",windows:[PlanWindow(label:"5-hour",minutes:300,used:32,reset:Date(timeIntervalSinceNow:2*hour)),PlanWindow(label:"Week",minutes:10080,used:47,reset:Date(timeIntervalSinceNow:61*hour))]),
+            "codex":PlanReport(agent:.codex,plan:"ChatGPT Plus",windows:[PlanWindow(label:"5-hour",minutes:300,used:88,reset:Date(timeIntervalSinceNow:hour)),PlanWindow(label:"Week",minutes:10080,used:21,reset:Date(timeIntervalSinceNow:88*hour))],notes:["1 free reset · next expires Fri, Jan 8"],resets:1),
+            "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))]),
+            "grok":PlanReport(agent:.grok,plan:"Free",windows:[PlanWindow(label:"Weekly credits",minutes:0,used:nil,reset:Date(timeIntervalSinceNow:40*hour))],notes:["Grok reports no percentage for this plan"])]
         let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
         store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
 
+        store.displays = [ConnectedDisplay(key:"a",name:"Built-in Display",movable:false),
+                          ConnectedDisplay(key:"b",name:"Studio Display",movable:true),
+                          ConnectedDisplay(key:"c",name:"Desk Monitor",movable:true)]
+        store.local.queue = [Turn(session:store.sessions[3],text:"Update the baseline images",held:true)]
+        // Text renders at the scale of the window’s display, which may not be the main one.
+        guard let retina = NSScreen.screens.first(where:{ $0.backingScaleFactor >= 2 }) else {print("Previews need a Retina display");exit(1)}
         print("Vector marks loaded",Artwork.all.count)
         let screens:[(String,Page,Screen)] = [
-            ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
+            ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
-            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home)
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
         ]
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
             for (name,page,scr) in screens {
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:name != "Compact")
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!["Compact","Resting"].contains(name),wide:true)
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)
-                let peek = PeekLayout(NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:false))
+                let peek = PeekLayout(NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:false,wide:true))
                 let size = isPeek ? peek.frame.size:layout.frame.size
                 let original = store.sessions
-                if name == "Idle" { store.sessions = [] }
+                if ["Idle","Resting"].contains(name) { store.sessions = [] }
+                if name == "Edit" {store.requests = [Request(agent:.claude,folder:"/Projects/Fieldnotes",name:"Allow Edit?",details:"{}",edits:Diff.edits(tool:"Edit",input:["file_path":"Sources/Sync.swift","old_string":"func sync() {\n    upload(all)\n}","new_string":"func sync() {\n    guard online else { return }\n    upload(changed)\n}"]),decide:{_,_ in})]}
+                if name == "Changes" {store.sessions[0].folder = CommandLine.arguments.dropFirst(3).first ?? "/"
+                    store.selected = store.sessions[0].id
+                    store.changeComments[store.selected] = [ChangeComment(path:"Sources/Gallery.swift",line:5,code:"    var selected = 0",text:"Remember the last selection")]}
                 let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
-                let win = NSWindow(contentRect:NSRect(origin:.zero,size:size),styleMask:.borderless,backing:.buffered,defer:false)
+                let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
                 h.sizingOptions = []
@@ -37,11 +54,12 @@ extension AppController {
                 h.appearance = NSAppearance(named:.darkAqua)
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
+                if name == "Changes" {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
                 }
-                if name == "Idle" {store.sessions = original}
+                store.sessions = original
             }
         }
         exit(0)

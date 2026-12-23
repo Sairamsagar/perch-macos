@@ -29,10 +29,7 @@ ditto -x -k Site/Perch.zip /Applications
 open /Applications/Perch.app
 ```
 
-`build.sh` compiles the app, signs it for local use and creates two copies:
-
-- `Site/Perch.zip`, the clean copy to install from
-- `Perch.app`, a copy in the source folder for quick testing
+`build.sh` compiles the app, signs it for local use and packs it into `Site/Perch.zip`. It leaves no other copy in the source folder, so Spotlight shows only the app you install.
 
 Copy the app to Applications before you connect any terminal sessions, because those connections remember where the app is.
 
@@ -112,6 +109,6 @@ python3 Tests/assets.py
 ./Design/preview.sh
 ```
 
-The optional --providers flag asserts that all 13 CLIs are available locally. The motion test briefly displays a separate widget with synthetic data. The live hover check positions a temporary panel under the system pointer for about four seconds. Keep the pointer still during that check. Run ./Tests/motion.sh --live-click to click the expanded preview in the temporary test. The preview script writes 44 Retina renders to a temporary directory. Both run separately from the release build.
+The optional --providers flag asserts that all 13 CLIs are available locally. The motion test briefly displays a separate widget with synthetic data. The live hover check positions a temporary panel under the system pointer for about four seconds. Keep the pointer still during that check. Run ./Tests/motion.sh --live-click to click the expanded preview in the temporary test. The preview script writes 48 Retina renders to a temporary directory. Both run separately from the release build.
 
 The build script signs and verifies the staged app before generating Site/Perch.zip. A synced workspace can add Finder metadata to its app copy. Use the ZIP for a clean installation. The icon is included. To regenerate it, run `node Design/export-icons.cjs` with Sharp installed, then `iconutil -c icns /tmp/PerchNext.iconset -o Perch.icns`.

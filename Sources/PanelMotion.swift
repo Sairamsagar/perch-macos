@@ -90,6 +90,8 @@ final class PanelMotion {
     private(set) var destination = Mode.compact
     let hover = HoverIntent()
     var settled:Bool {current == .open}
+    /// Called when the panel has finished shrinking back to the strip.
+    var collapsed:()->Void = {}
 
     private let window:NSPanel
     private let reduceMotion:()->Bool
@@ -110,8 +112,8 @@ final class PanelMotion {
 
     convenience init(window:NSPanel,store:Store,screen:NSScreen,
                      reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
-        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true),
-                  small:NotchLayout(on:screen,expanded:false),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
+        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true,wide:store.stripIsWide),
+                  small:NotchLayout(on:screen,expanded:false,wide:store.stripIsWide),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
         prewarm()
     }
 
@@ -122,7 +124,7 @@ final class PanelMotion {
         let rect = CGRect(x:b.frame.minX-a.frame.minX,y:a.frame.maxY-b.frame.maxY,width:b.frame.width,height:b.frame.height)
         let layout = PeekLayout(b)
         peek = layout
-        let rectPeek = CGRect(x:layout.frame.minX-a.frame.minX,y:0,width:layout.frame.width,height:layout.frame.height)
+        let rectPeek = CGRect(x:layout.frame.minX-a.frame.minX,y:a.frame.maxY-layout.frame.maxY,width:layout.frame.width,height:layout.frame.height)
         peekPath = IslandShape(shoulder:layout.shoulder,radius:layout.radius).path(in:rectPeek).cgPath
         self.store = store;self.window = window;large = a;small = b
         smallInStage = rect
@@ -142,6 +144,7 @@ final class PanelMotion {
         viewport.addSubview(stage)
         hover.frame = b.frame
         hover.peekFrame = layout.frame
+        hover.enterDelay = { [weak store] in store?.hoverDelay ?? 0.5 }
         hover.changed = { [weak self] show in
             guard let self,self.destination != .open else {return}
             self.transition(show ? .peek:.compact,animated:true)
@@ -202,9 +205,13 @@ final class PanelMotion {
         rect = rect.offsetBy(dx:testOffset.x,dy:testOffset.y)
         #endif
         if window.frame != rect {window.setFrame(rect,display:false)}
-        // Keep every path in one camera-centered coordinate system even
+        // Keep every path in one coordinate system fixed to the open tray, even
         // when a rapid click promotes a half-open peek into the main panel.
-        stage.setFrameOrigin(CGPoint(x:(rect.width-large.frame.width)/2,y:0))
+        var tray = large.frame
+        #if PERCH_MOTION
+        tray = tray.offsetBy(dx:testOffset.x,dy:testOffset.y)
+        #endif
+        stage.setFrameOrigin(CGPoint(x:tray.minX-rect.minX,y:rect.maxY-tray.maxY))
     }
     private func settle(_ mode:Mode) {
         moving = false;current = mode
@@ -223,10 +230,20 @@ final class PanelMotion {
         window.invalidateShadow()
         CATransaction.commit()
         if mode == .peek && hover.peeking {hover.track()}
+        if mode == .compact {collapsed()}
     }
     func show(_ expanded:Bool,animated:Bool = true) {
         hover.cancel(suppressUntilExit:!expanded)
         transition(expanded ? .open:.compact,animated:animated)
+    }
+    /// Open the preview without a hover. It closes by itself unless the pointer is on it.
+    func announce(for seconds:Double) {
+        guard destination == .compact else {return}
+        transition(.peek,animated:true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { [weak self] in
+            guard let self,self.destination == .peek,!self.hover.peeking else {return}
+            self.transition(.compact,animated:true)
+        }
     }
     /// Read the presentation path before changing the target. Old completions
     /// cannot shrink a panel that the user has reopened.
