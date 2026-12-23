@@ -8,7 +8,7 @@ struct SessionRow:View {
             VStack(alignment:.leading,spacing:5) {
                 HStack(spacing:6) {
                     Text(s.project).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    Text(s.agent.rawValue).font(.caption).foregroundStyle(muted)
+                    Text(s.agent.rawValue+(s.host.map { " on "+Machine(host:$0).title } ?? "")).font(.caption).foregroundStyle(muted).lineLimit(1)
                     Spacer()
                     if s.status == .working { Dot();Text("Working").foregroundStyle(mint).font(.caption) }
                     else { ActivityAge(date:s.time).font(.caption).foregroundStyle(muted).lineLimit(1) }
@@ -32,7 +32,8 @@ struct SessionList:View {
         guard words.trimmingCharacters(in:.whitespaces).count > 1,!searching else {return}
         searching = true
         Task {
-            let found = await Task.detached(priority:.userInitiated) {SessionSearch.find(words)}.value
+            let accounts = store.accounts
+            let found = await Task.detached(priority:.userInitiated) {SessionSearch.find(words,accounts:accounts)}.value
             hits = found;searched = words;searching = false
         }
     }

@@ -166,7 +166,7 @@ extension Store {
         } else if status == 0 {
             checksSent[id] = nil
             card(session.project+" · Check passed","`\(check.command)` passed"+(sent > 0 ? " after \(sent) correction"+(sent == 1 ? "":"s"):"")+".\n\n"+session.last,id:id)
-        } else if direct,sent < check.tries,session.agent.canReply,session.resumable,blocked(session.agent) == nil {
+        } else if direct,sent < check.tries,session.agent.canReply,session.resumable,blocked(session.agent,account(session.account)) == nil {
             checksSent[id] = sent+1
             checkRuns[id]?.sent = sent+1
             launch(session.agent,session.folder,Checks.message(check.command,output),nil,session,foreground:false,correction:true)

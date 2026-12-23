@@ -207,8 +207,8 @@ struct Panel:View {
         let session = store.screen == .detail ? store.current:nil
         let canReply = session.map { $0.agent.canReply && $0.resumable } ?? false
         let editing = newChat || canReply
-        let available = newChat ? !store.folder.isEmpty && store.installed.contains(store.agent) :
-            (session.map {store.installed.contains($0.agent)} ?? false)
+        let available = newChat ? store.machine != nil && Remote.agents.contains(store.agent) || store.machine == nil && !store.folder.isEmpty && store.installed.contains(store.agent) :
+            (session.map {store.reachable($0.agent,$0.host)} ?? false)
         return VStack(alignment:.leading,spacing:12) {
             if store.screen == .detail {detail}
             else if newChat {composer}

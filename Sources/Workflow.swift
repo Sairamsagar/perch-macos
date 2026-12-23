@@ -70,6 +70,10 @@ struct LocalStateFile:Codable {
     var jobs: [Job]?
     var tasks: [BoardTask]?
     var budgets: [Budget]?
+    var accounts: [Account]?
+    /// The account folder for "agent|project". A missing one means the main account.
+    var projectAccounts: [String:String]?
+    var machines: [Machine]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -88,9 +92,7 @@ struct LocalStateFile:Codable {
     }
 }
 extension Store {
-    var claudeLimits:Session? {
-        (sessions.filter{$0.agent == .claude && !$0.limits.isEmpty}+[local.claudeUsage,planSession(.claude)].compactMap{$0}).max{$0.limitsDate < $1.limitsDate}
-    }
+    var claudeLimits:Session? { liveLimits(.claude) }
     func card(_ title:String,_ message:String,id:String = "",paths:[String] = [],expand:Bool = true) {
         local.cards.insert(Card(title:title,message:message,session:id,paths:paths),at:0)
         local.save()
@@ -210,7 +212,7 @@ extension Store {
             case .deliver: break
             }
             // Another limit, such as the weekly one, may still be used up.
-            if t.at != nil,let open = blocked(s.agent) {
+            if t.at != nil,let open = blocked(s.agent,account(s.account)) {
                 local.queue[i].at = open.addingTimeInterval(60);local.save();continue
             }
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}

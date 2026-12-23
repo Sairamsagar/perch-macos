@@ -131,7 +131,7 @@ struct Crown:View {
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
                 } else if let limit {
-                    StripUsage(store:store,agent:limit.agent,window:limit.window)
+                    StripUsage(store:store,source:limit.source,window:limit.window)
                 } else {status}
             }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
         }.frame(height:layout.crown).background(Color.black)

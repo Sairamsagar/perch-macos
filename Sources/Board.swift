@@ -95,7 +95,7 @@ extension Store {
             var note = ""
             if !installed.contains(task.agent) {note = "\(task.agent.rawValue) isn’t installed."}
             else if !FileManager.default.fileExists(atPath:task.folder) {note = "Its folder is gone."}
-            else if let open = blocked(task.agent,now:now) {
+            else if let open = blocked(task.agent,account(task.agent,in:task.folder),now:now) {
                 note = "Waiting for \(task.agent.short)’s plan limit, which resets "+PlanReader.moment(open,now:now)+"."
                 wait = min(wait ?? open,open)
             } else if let over = overBudget(task.agent,task.folder,now:now) {note = over}

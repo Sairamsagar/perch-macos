@@ -96,7 +96,7 @@ extension Store {
         if let key = jobRuns[job.id],runs[key] != nil {problem = "Skipped because the last run is still working."}
         else if job.agent.binary == nil {problem = "Skipped because \(job.agent.rawValue) isn’t installed."}
         else if !FileManager.default.fileExists(atPath:job.folder) {problem = "Skipped because its folder is gone."}
-        else if let open = blocked(job.agent) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
+        else if let open = blocked(job.agent,account(job.agent,in:job.folder)) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
         else if let over = overBudget(job.agent,job.folder) {problem = "Skipped. "+over}
         guard problem.isEmpty else {
             job.note = problem

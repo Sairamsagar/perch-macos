@@ -101,7 +101,7 @@ extension Store {
     /// Why work that Perch would start by itself has to wait.
     func overBudget(_ agent: Agent,_ folder: String,now: Date = .now) -> String? {
         let place = settingsFolder(folder)
-        for budget in local.budgets ?? [] where budget.holds && (budget.agent == agent || (budget.agent == nil && budget.folder == place)) {
+        for budget in local.budgets ?? [] where budget.holds && ((budget.agent == agent && account(agent,in:folder) == nil) || (budget.agent == nil && budget.folder == place)) {
             if let spent = spent(budget,now:now),spent >= budget.limit {return "Your budget for \(budget.name) is used up."}
         }
         return nil
@@ -130,6 +130,8 @@ extension Store {
         startTasks()
     }
     func record(_ report: PlanReport,now: Date = .now) {
+        // Budgets and their history follow the main account.
+        guard report.account == nil else {return}
         let next = PlanLog.adding(report,to:planSamples,now:now)
         guard next != planSamples else {return}
         planSamples = next

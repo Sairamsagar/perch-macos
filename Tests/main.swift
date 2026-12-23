@@ -34,6 +34,8 @@ if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
+if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}
 if ["--share","--connectors"].contains(CommandLine.arguments.dropFirst().first ?? "") {
     try CommandLine.arguments[1] == "--share" ? testShare():testConnectors()
     exit(0)

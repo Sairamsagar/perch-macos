@@ -44,12 +44,12 @@ struct SettingsView:View {
                     Spacer()
                     Menu {
                         Button("Automatic") {store.stripUsage = "auto"}
-                        ForEach(store.planAgents) { agent in Button(agent.short) {store.stripUsage = agent.cli} }
+                        ForEach(store.planSources) { source in Button(source.fullTitle) {store.stripUsage = source.key} }
                         Divider()
                         Button("Off") {store.stripUsage = "off"}
                     } label: {
                         HStack(spacing:6) {
-                            Text(store.stripUsage == "off" ? "Off":PlanReader.agents.first { $0.cli == store.stripUsage }?.short ?? "Automatic").lineLimit(1)
+                            Text(store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
@@ -74,6 +74,8 @@ struct SettingsView:View {
                     Spacer()
                     Button("Open") {store.screen = .setup}.buttonStyle(Press())
                 }
+                Divider()
+                MachinesView(store:store)
                 Divider()
                 Text("Terminal connections").font(.headline)
                 Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)

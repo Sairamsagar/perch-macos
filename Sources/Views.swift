@@ -125,6 +125,7 @@ struct SessionBody:View {
     @LocalState private var expanded = false
     private var facts:[String] {
         var facts = [s.duration,s.tokenText]
+        if let account = store.account(s.account) {facts.insert(account.name,at:0)}
         if let context = s.contextText {facts.append(context)}
         if let cost = s.cost {facts.append(cost.formatted(.currency(code:"USD")))}
         return facts
@@ -143,7 +144,7 @@ struct SessionBody:View {
                     }
                 }
                 if showSchedule {
-                    let report = s.agent == .codex ? store.limits:store.claudeLimits
+                    let report = store.liveLimits(s.agent,store.account(s.account))
                     let future = (report?.limits ?? []).filter{$0.reset>Date()}
                     Text(future.isEmpty ? "No upcoming reset reported." : "Send “Continue where you left off.” once, one minute after reset. Choose a time only if the CLI won’t resume automatically. This uses your plan.").foregroundStyle(amber)
                     ForEach(future,id:\.minutes) { l in

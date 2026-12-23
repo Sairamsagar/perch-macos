@@ -88,9 +88,27 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             configurePlanChecks()
         }
     }
-    var checkingPlans = Set<Agent>()
-    var planErrors = [Agent:String]()
-    @ObservationIgnored var planChecks = [Agent:Date]()
+    /// Keyed by `PlanSource.key`.
+    var checkingPlans = Set<String>()
+    var planErrors = [String:String]()
+    @ObservationIgnored var planChecks = [String:Date]()
+    // Other computers, by host.
+    var machineStates = [String:MachineState]()
+    var remoteSessions = [String:[Session]]()
+    @ObservationIgnored var mirrors = [String:Remote.Mirror]()
+    @ObservationIgnored var remoteReads = [String:Date]()
+    @ObservationIgnored var readingRemote = Set<String>()
+    @ObservationIgnored var remoteTimer: Timer?
+    @ObservationIgnored let remoteQueue = DispatchQueue(label:"perch.remote",qos:.utility)
+    /// Where the composer starts a chat. Nil is this Mac.
+    var machine: String?
+    var remoteFolder = "~/"
+    /// Whether a session's agent can be asked to go on.
+    func reachable(_ agent: Agent,_ host: String?) -> Bool {
+        host.map { host in machines.contains { $0.host == host } } ?? installed.contains(agent)
+    }
+    /// Whether each second account is signed in, by its folder. Missing while asking.
+    var signIns = [String:Bool]()
     @ObservationIgnored var planTimer: Timer?
     @ObservationIgnored var limitTimer: Timer?
     /// "auto", "off" or the command name of one agent.
@@ -213,6 +231,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         page = target
         if target == .ports {scan()}
         if target == .providers {detectChanges()}
+        if target == .sessions && monitoring {refreshRemotes(olderThan:20)}
         if target == .usage && monitoring {refreshPlans(olderThan:60)}
     }
     func choose(_ a:Agent) {
@@ -274,8 +293,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         _ = activityRevision
         return sessions.lazy.filter { $0.status == .working }.count
     }
-    var limits:Session? {
-        (sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }+[planSession(.codex)].compactMap { $0 }).max { $0.limitsDate < $1.limitsDate }
+    var limits:Session? { liveLimits(.codex) }
+    /// Watches the logs of accounts that were just added or removed.
+    func followAccounts() {
+        if monitoring {configureHistory()}
     }
     func monitor() {
         ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
@@ -308,11 +329,15 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             reading = false
             disk.removeAll()
             queue.async { [history] in history.clear() }
+            remoteSessions = [:]
             merge()
+            scheduleRemote()
             return
         }
         reading = disk.isEmpty
-        historyEvents = HistoryEvents { [weak self] paths in
+        let accounts = accounts
+        queue.async { [history] in if history.accounts != accounts {history.accounts = accounts} }
+        historyEvents = HistoryEvents(accounts:accounts) { [weak self] paths in
             self?.refreshHistory(paths)
         }
         // Recover from missing roots, unsupported mounts or missed events.
@@ -323,12 +348,15 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         timer.tolerance = interval * 0.2
         historyTimer = timer
         refreshHistory(nil)
+        refreshRemotes()
+        scheduleRemote()
     }
 
     private func refreshHistory(_ paths: [String]?) {
         guard watch, !quitting else { return }
         if let paths {
-            changedHistory.formUnion(paths.filter { History.affectsHistory($0) })
+            let accounts = accounts
+            changedHistory.formUnion(paths.filter { History.affectsHistory($0,accounts:accounts) })
         } else {
             fullRefresh = true
         }
@@ -416,7 +444,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func merge() {
         var all = [String:Session]()
         for s in local.chats.reversed() {all[s.id] = s}
-        for s in Array(disk.reversed())+Array(external.values) {
+        for s in Array(disk.reversed())+Array(external.values)+remoteSessions.values.flatMap({ $0.reversed() }) {
             if let cached = all[s.id],cached.time > s.time {continue}
             var s = s
             if let cached = all[s.id] {
@@ -491,6 +519,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func startNew(_ choice:Agent? = nil) {
         goHome()
         if let choice {agent = choice}
+        machine = nil
         detectChanges()
         screen = .composer
         if folder.isEmpty { folder = UserDefaults.standard.string(forKey:"project") ?? "" }
@@ -499,7 +528,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         let old = screen == .detail ? current : nil
         let project = old?.folder ?? folder, kind = old?.agent ?? agent
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty, !project.isEmpty else {return}
+        guard !text.isEmpty else {return}
+        if old == nil,let machine {startRemote(kind,machine,remoteFolder,text);return}
+        guard !project.isEmpty else {return}
         guard kind.images || attachment == nil else {notice = "Remove the image for this CLI.";return}
         if let old,old.phase == .working {
             local.queue.append(Turn(session:old,text:text,image:attachment))
@@ -509,13 +540,15 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         launch(kind,project,text,attachment,old,foreground:true)
     }
     @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) -> Run? {
-        guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
-        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id)
+        let host = Remote.split(project)?.host
+        guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
+        // A follow-up stays with the account that has the conversation.
+        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,account:old != nil ? old?.account:host == nil ? account(kind,in:project)?.folder:nil)
         if let old,!correction {
             checkProcesses.removeValue(forKey:old.id)?.stop()
             checkRuns[old.id] = nil;checksSent[old.id] = nil
         }
-        if old == nil && foreground { UserDefaults.standard.set(project,forKey:"project") }
+        if old == nil && foreground && host == nil { UserDefaults.standard.set(project,forKey:"project") }
         let key = run.key
         runs[key] = run
         if foreground {
@@ -553,9 +586,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             self.complete(latest,from:run?.point,direct:true)
             self.continueStopped()
             self.drain()
+            if let machine = self.machines.first(where:{ $0.host == host }) {self.refreshRemote(machine)}
         }
         update()
-        guard restorePoints else {run.start();return run}
+        guard restorePoints && host == nil else {run.start();return run}
         run.session.activity = "Saving a restore point…"
         let id = run.session.id
         RestorePoints.queue.async { [weak run] in
@@ -580,6 +614,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         pullTimer?.invalidate()
         jobTimer?.invalidate()
         taskTimer?.invalidate()
+        remoteTimer?.invalidate()
         for run in Array(reviewRuns.values) { run.finish(.stopped) }
         for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()

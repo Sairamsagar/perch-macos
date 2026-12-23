@@ -30,8 +30,8 @@ extension AppController {
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
             ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
-            ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
-        ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
+            ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
+        ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Duo "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -87,8 +87,17 @@ extension AppController {
                 }
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
                 store.usageDetails = name == "Tokens"
-                store.local.plans = name.hasPrefix("Hard") ? hard:plans
-                store.planErrors = name.hasPrefix("Hard") ? [.codex:"Codex did not answer in time."]:[:]
+                // Two agents with a second account each.
+                let duo = name.hasPrefix("Duo") ? [Account(agent:.claude,name:"Work",folder:"/a/.claude-work"),Account(agent:.codex,name:"University",folder:"/a/.codex-university")]:[]
+                store.local.accounts = duo.isEmpty ? nil:duo
+                store.local.projectAccounts = duo.isEmpty ? nil:["claude|/Projects/Orchard":"/a/.claude-work"]
+                store.signIns = duo.isEmpty ? [:]:["/a/.claude-work":true,"/a/.codex-university":false]
+                if name == "Duo Accounts" {store.focusedAgent = .codex}
+                if name == "Duo Chat" {store.agent = .claude;store.folder = "/Projects/Orchard"}
+                store.local.plans = name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
+                    "claude@/a/.claude-work":PlanReport(agent:.claude,account:"/a/.claude-work",plan:"Team",windows:[PlanWindow(label:"5-hour",minutes:300,used:41,reset:Date(timeIntervalSinceNow:3*hour)),PlanWindow(label:"Week",minutes:10080,used:62,reset:Date(timeIntervalSinceNow:90*hour))]),
+                    "codex@/a/.codex-university":PlanReport(agent:.codex,account:"/a/.codex-university",plan:"ChatGPT Edu",windows:[PlanWindow(label:"5-hour",minutes:300,used:7,reset:Date(timeIntervalSinceNow:4*hour)),PlanWindow(label:"Week",minutes:10080,used:18,reset:Date(timeIntervalSinceNow:130*hour))])]) { a, _ in a }
+                store.planErrors = name.hasPrefix("Hard") ? [Agent.codex.cli:"Codex did not answer in time."]:[:]
                 if name.hasPrefix("Hard") {store.sessions[0].model = "sample-model-a-2026-12-01-long-context";store.sessions[1].model = "sample-model-b"}
                 if name == "Board" {
                     store.tasksTab = .board

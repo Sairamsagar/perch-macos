@@ -46,11 +46,11 @@ enum LimitWatch {
         return Set(parts.compactMap { $0 }).sorted()
     }
 
-    static func check(_ report: PlanReport,levels: [Double],marks: [String:LimitMark],now: Date = .now) -> (alerts: [LimitAlert],marks: [String:LimitMark]) {
+    static func check(_ report: PlanReport,name title: String? = nil,levels: [Double],marks: [String:LimitMark],now: Date = .now) -> (alerts: [LimitAlert],marks: [String:LimitMark]) {
         var marks = marks, alerts = [LimitAlert]()
         for window in report.windows {
-            let key = report.agent.cli+"|"+window.label
-            let name = "\(report.agent.short) "+(window.label == "Week" ? "weekly":window.label)+" limit"
+            let key = report.agent.cli+(report.account.map { "@"+$0 } ?? "")+"|"+window.label
+            let name = "\(title ?? report.agent.short) "+(window.label == "Week" ? "weekly":window.label)+" limit"
             let over = window.reset.map { $0 <= now } ?? false
             if let mark = marks[key] {
                 // Providers recompute the reset time, so allow it to drift a little.
@@ -79,8 +79,8 @@ struct Banner: Equatable {
 
 extension Store {
     /// The latest time at which a used-up limit of this agent opens again.
-    func blocked(_ agent: Agent,now: Date = .now) -> Date? {
-        plan(agent)?.windows.filter { $0.minutes > 0 && ($0.used ?? 0) >= 99.5 }.compactMap(\.reset).filter { $0 > now }.max()
+    func blocked(_ agent: Agent,_ account: Account? = nil,now: Date = .now) -> Date? {
+        plan(agent,account)?.windows.filter { $0.minutes > 0 && ($0.used ?? 0) >= 99.5 }.compactMap(\.reset).filter { $0 > now }.max()
     }
 
     func stoppedAtLimit(_ session: Session,now: Date = .now) -> Bool {
@@ -90,7 +90,7 @@ extension Store {
 
     /// When a stopped session can go on. Nil means now.
     func opens(_ session: Session,now: Date = .now) -> Date? {
-        [session.limitReset,blocked(session.agent,now:now)].compactMap { $0 }.filter { $0 > now }.max()
+        [session.limitReset,blocked(session.agent,account(session.account),now:now)].compactMap { $0 }.filter { $0 > now }.max()
     }
 
     func continueAfterReset(_ session: Session,now: Date = .now) {
@@ -116,11 +116,11 @@ extension Store {
     func checkLimits(now: Date = .now) {
         guard limitAlerts else {return}
         var marks = local.limitMarks ?? [:], found = [(Agent,LimitAlert)]()
-        for agent in planAgents {
-            guard let report = plan(agent) else {continue}
-            let result = LimitWatch.check(report,levels:alertLevels,marks:marks,now:now)
+        for source in planSources {
+            guard let report = plan(source.agent,source.account) else {continue}
+            let result = LimitWatch.check(report,name:source.fullTitle,levels:alertLevels,marks:marks,now:now)
             marks = result.marks
-            found += result.alerts.map { (agent,$0) }
+            found += result.alerts.map { (source.agent,$0) }
         }
         if marks != local.limitMarks ?? [:] {local.limitMarks = marks;local.save()}
         for (agent,alert) in found {

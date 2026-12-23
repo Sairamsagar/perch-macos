@@ -139,9 +139,10 @@ struct ProviderDetails:View {
                     }
                     Text("Totals include cached tokens when reported. Codex costs are estimates at recognized API rates. Other costs come from the CLI.").font(.caption).foregroundStyle(muted)
                 }
+                if path != nil,Account.agents.contains(agent) {AccountsView(store:store,agent:agent)}
                 Caption("Connection")
                 if let path {
-                    Text("Run the CLI in Terminal to sign in if needed. Perch uses its current account.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                    Text("Run the CLI in Terminal to sign in if needed. Perch uses its current account unless you choose another for a project.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                     HStack {
                         Text(path.replacingOccurrences(of:home,with:"~")).font(.system(size:11.5,design:.monospaced)).lineLimit(1).truncationMode(.middle).help(path)
                         Spacer()
@@ -177,11 +178,11 @@ extension Panel {
                 Caption("Provider")
                 Spacer()
                 Text(store.agent.rawValue).fontWeight(.semibold)
-                Dot(color:store.installed.contains(store.agent) ? mint:amber)
+                Dot(color:store.machine != nil || store.installed.contains(store.agent) ? mint:amber)
             }
             let installed = store.installed
             HStack(spacing:2) {
-                ForEach(Agent.allCases){ a in
+                ForEach(store.machine == nil ? Agent.allCases:Remote.agents){ a in
                     let selected = a == store.agent
                     Button {
                         store.agent = a
@@ -192,17 +193,23 @@ extension Panel {
                             .frame(maxWidth:.infinity,minHeight:33)
                             .background(selected ? mint.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:8))
                             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(selected ? mint:.clear))
-                            .opacity(installed.contains(a) ? 1:0.48).contentShape(Rectangle())
+                            .opacity(store.machine != nil || installed.contains(a) ? 1:0.48).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(a.rawValue).accessibilityAddTraits(selected ? .isSelected:[]).help(a.rawValue)
                 }
             }.padding(4).surface(11)
-            Caption("Project")
+            MachineMenu(store:store)
+            Caption(store.machine == nil ? "Project":"Project folder on \(store.machine!)")
+            if store.machine != nil {
+                TextField("~/project",text:$store.remoteFolder).textFieldStyle(.plain).font(.system(size:12.5,design:.monospaced)).padding(12).surface(11).accessibilityLabel("Project folder")
+            } else {
             Button { if let url = store.pick(true) { store.folder = url.path } } label:{
                 HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
             }.buttonStyle(.plain)
+            AccountMenu(store:store,agent:store.agent,folder:store.folder)
+            }
             if let from = store.continuing {
                 Text("Takes over from \(from.rawValue) in the same folder. Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-            } else {
+            } else if store.machine == nil {
                 HStack(spacing:8) {
                     VStack(alignment:.leading,spacing:2) {
                         Text("Work in a separate copy").fontWeight(.medium)
@@ -223,14 +230,15 @@ extension Panel {
                     Glyph("xmark","Remove this issue") {store.dropIssue()}
                 }.font(.system(size:12)).padding(.leading,10).padding(.trailing,4).frame(height:32).surface(9)
             }
-            JobEditor(store:store)
-            if store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
+            if store.machine == nil {JobEditor(store:store)}
+            if store.machine == nil && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
                 HStack(spacing:8) {
                     Button("Start from an issue…") {store.pickingIssue = true}.buttonStyle(Press())
                     Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())
                 }
             }
-            if !store.installed.contains(store.agent) {
+            if store.machine != nil {Text("The agent runs there with that account’s permissions, and its requests come to Perch. Changes, undo, tests and pull requests work only for projects on this Mac.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
+            else if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {
                 if store.jobDraft == nil && store.chosenIssue == nil {Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}

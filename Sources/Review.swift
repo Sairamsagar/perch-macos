@@ -60,7 +60,7 @@ extension Store {
         let id = session.id
         reviews[id] = ReviewStatus(agent:agent)
         changeComments[id]?.removeAll { !$0.author.isEmpty && !$0.included }
-        let run = Run(agent:agent,folder:session.folder,prompt:Reviewer.prompt(files,task:session.title),reading:true)
+        let run = Run(agent:agent,folder:session.folder,prompt:Reviewer.prompt(files,task:session.title),reading:true,account:account(agent,in:session.folder)?.folder)
         reviewRuns[id] = run
         // A reviewer only reads. Whatever else it asks for is declined.
         run.ask = { $0.decide(false,[:]) }
@@ -83,7 +83,7 @@ extension Store {
 
 /// A short account of unfinished work for another agent.
 enum Handoff {
-    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]) -> String {
+    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]?) -> String {
         // Chats keep messages in pairs: what was asked, then the answer.
         let asked = stride(from:0,to:earlier.count,by:2).map { earlier[$0] }.filter { $0 != session.title && !$0.isEmpty }.suffix(4)
         func short(_ text: String,_ limit: Int) -> String {
@@ -94,7 +94,8 @@ enum Handoff {
         if !asked.isEmpty {parts.append("Earlier requests:\n"+asked.map { "- "+short($0,400) }.joined(separator:"\n"))}
         parts.append("The latest request:\n"+short(session.title.isEmpty ? "[Describe the task]":session.title,4000))
         if !session.last.isEmpty && session.limited != true {parts.append("Its last reply:\n"+short(session.last,3000))}
-        parts.append(files.isEmpty ? "It left no changes that Git can see.":"Files changed so far:\n"+files.prefix(40).map { "- \($0.path) (\($0.state.rawValue.lowercased()), +\($0.added) −\($0.removed))" }.joined(separator:"\n")+(files.count > 40 ? "\n- and \(files.count-40) more":""))
+        if let files {parts.append(files.isEmpty ? "It left no changes that Git can see.":"Files changed so far:\n"+files.prefix(40).map { "- \($0.path) (\($0.state.rawValue.lowercased()), +\($0.added) −\($0.removed))" }.joined(separator:"\n")+(files.count > 40 ? "\n- and \(files.count-40) more":""))}
+        else {parts.append("Run git status and git diff to see what has changed so far.")}
         parts.append("Read those changes first and keep what is good. Work out what is left, then finish it.")
         return parts.joined(separator:"\n\n")
     }
@@ -107,12 +108,13 @@ extension Store {
         let earlier = local.messages[session.id] ?? [], issue = local.issues?[session.id]
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             var files = [ChangedFile]()
-            if case .success(let changes) = GitReader.read(session.folder,since:session.started) {files = changes.files}
-            let brief = Handoff.brief(session,earlier:earlier,files:files)
+            if session.host == nil,case .success(let changes) = GitReader.read(session.folder,since:session.started) {files = changes.files}
+            let brief = Handoff.brief(session,earlier:earlier,files:session.host == nil ? files:nil)
             DispatchQueue.main.async {
                 guard let self,self.screen == .detail,self.selected == session.id else {return}
                 self.startNew(agent)
-                self.folder = session.folder
+                if let remote = Remote.split(session.folder) {self.choose(machine:remote.host);self.agent = agent;self.remoteFolder = remote.path}
+                else {self.machine = nil;self.folder = session.folder}
                 self.draft = brief
                 self.continuing = session.agent
                 self.chosenIssue = issue

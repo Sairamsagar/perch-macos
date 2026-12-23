@@ -5,15 +5,16 @@ enum SessionSearch {
     static let longestLine = 4_000_000
 
     /// Session ids with the text around the first match. Newest files first.
-    static func find(_ query: String,base: String = home,most: Int = 80,stop: @escaping ()->Bool = { false }) -> [String:String] {
+    static func find(_ query: String,base: String = home,accounts: [Account] = [],most: Int = 80,stop: @escaping ()->Bool = { false }) -> [String:String] {
         let words = query.trimmingCharacters(in:.whitespacesAndNewlines)
         // Logs are JSON, so quotes and backslashes are escaped in them.
         guard words.count > 1,let quoted = try? JSONSerialization.data(withJSONObject:[words],options:.withoutEscapingSlashes) else {return [:]}
         let needle = [UInt8](quoted.dropFirst(2).dropLast(2)).map(lower)
         let keys: [URLResourceKey] = [.contentModificationDateKey,.isRegularFileKey,.isSymbolicLinkKey]
         var files = [(URL,Date,Bool)]()
-        for (root,claude) in [("/.codex/sessions",false),("/.claude/projects",true)] {
-            guard let walker = FileManager.default.enumerator(at:URL(fileURLWithPath:base+root),includingPropertiesForKeys:keys,options:.skipsHiddenFiles) else {continue}
+        for root in History.roots(base,accounts) {
+            let claude = root.agent == .claude
+            guard let walker = FileManager.default.enumerator(at:root.url,includingPropertiesForKeys:keys,options:.skipsHiddenFiles) else {continue}
             for case let url as URL in walker {
                 if url.lastPathComponent == "subagents" {walker.skipDescendants();continue}
                 guard url.pathExtension == "jsonl",let values = try? url.resourceValues(forKeys:Set(keys)),values.isRegularFile == true,values.isSymbolicLink != true else {continue}

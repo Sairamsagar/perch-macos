@@ -75,10 +75,15 @@ struct Session: Identifiable, Codable,Equatable {
         return seconds >= 3600 ? "\(seconds/3600)h \(seconds/60%60)m" : seconds >= 60 ? "\(seconds/60)m" : "\(seconds)s"
     }
     var tokenText:String { tokens > 0 ? tokens.formatted(.number.notation(.compactName))+" tok":"Usage unavailable" }
-    var handoff:String { "cd "+quoteShell(folder)+" && "+([agent.binary ?? agent.cli]+agent.resumeArgs(id)).map(quoteShell).joined(separator:" ") }
+    var handoff:String {
+        if let remote = Remote.split(folder) {return Remote.handoff(remote.host,remote.path,[agent.cli]+agent.resumeArgs(id))}
+        return "cd "+quoteShell(folder)+" && "+Account.prefix(agent,account)+([agent.binary ?? agent.cli]+agent.resumeArgs(id)).map(quoteShell).joined(separator:" ")
+    }
 
     var id = UUID().uuidString
     var agent: Agent
+    /// The settings folder of a second account. Nil for the main one.
+    var account: String?
     var folder = ""
     var title = ""
     var last = ""
@@ -155,7 +160,7 @@ struct Transcript {
 
     mutating func read(_ url: URL, date: Date, size: UInt64, identifier: UInt64? = nil) {
         if size < offset || identifier != fileIdentifier || (size == offset && offset > 0 && date != session.time) {
-            self = Transcript(session:Session(agent:session.agent))
+            self = Transcript(session:Session(agent:session.agent,account:session.account))
         }
         fileIdentifier = identifier
         guard size > offset, let h = try? FileHandle(forReadingFrom: url) else { return }
@@ -290,17 +295,25 @@ final class History {
     private var helpers = [URL:Transcript]()
     private let databases = Databases()
     private let base:String
-    private let roots: [(URL, Agent)]
+    private var roots: [(url: URL,agent: Agent,account: String?)]
+    /// Set on the queue that calls `poll`.
+    var accounts = [Account]() {didSet {roots = Self.roots(base,accounts)}}
 
     init(base: String = home) {
         self.base = URL(fileURLWithPath:base).resolvingSymlinksInPath().path
-        roots = [(URL(fileURLWithPath: self.base+"/.codex/sessions"), .codex),
-                 (URL(fileURLWithPath: self.base+"/.claude/projects"), .claude)]
+        roots = Self.roots(self.base,[])
+    }
+    /// Where each CLI writes its logs, for the main accounts and any others.
+    static func roots(_ base: String,_ accounts: [Account]) -> [(url: URL,agent: Agent,account: String?)] {
+        [(URL(fileURLWithPath:base+"/.codex/sessions"),.codex,nil),(URL(fileURLWithPath:base+"/.claude/projects"),.claude,nil)]
+            + accounts.map { account in
+                (URL(fileURLWithPath:URL(fileURLWithPath:account.folder).resolvingSymlinksInPath().path+(account.agent == .codex ? "/sessions":"/projects")),account.agent,account.folder)
+            }
     }
 
-    static func affectsHistory(_ path: String, base: String = home) -> Bool {
+    static func affectsHistory(_ path: String, base: String = home, accounts: [Account] = []) -> Bool {
         let base = URL(fileURLWithPath:base).resolvingSymlinksInPath().path
-        let transcriptRoot = [base+"/.codex/sessions", base+"/.claude/projects"]
+        let transcriptRoot = roots(base,accounts).map(\.url.path)
         let url = URL(fileURLWithPath: path)
         if transcriptRoot.contains(where: { path == $0 || path.hasPrefix($0+"/") }) {
             return !url.pathComponents.contains("subagents") &&
@@ -323,25 +336,25 @@ final class History {
     func poll(changes: Set<String>? = nil) -> [Session] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]
         let rescan = changes?.contains { path in
-            roots.contains { path == $0.0.path || path.hasPrefix($0.0.path+"/") } && !path.hasSuffix(".jsonl")
+            roots.contains { path == $0.url.path || path.hasPrefix($0.url.path+"/") } && !path.hasSuffix(".jsonl")
         } ?? true
         if rescan {
             var found = Set<URL>()
-            for (root, agent) in roots {
+            for (root, agent, account) in roots {
                 guard let walker = FileManager.default.enumerator(at:root, includingPropertiesForKeys:Array(keys), options:[.skipsHiddenFiles]) else {continue}
                 for case let url as URL in walker {
                     if url.lastPathComponent == "subagents" { walker.skipDescendants(); continue }
                     guard url.pathExtension == "jsonl" else {continue}
                     let file = URL(fileURLWithPath:url.path)
                     found.insert(file)
-                    autoreleasepool { update(file, agent, keys) }
+                    autoreleasepool { update(file, agent, account, keys) }
                 }
             }
             cache = cache.filter { found.contains($0.key) }
         } else if let changes {
             for path in changes where path.hasSuffix(".jsonl") {
-                guard let (_, agent) = roots.first(where: { path.hasPrefix($0.0.path+"/") }) else {continue}
-                autoreleasepool { update(URL(fileURLWithPath:path), agent, keys) }
+                guard let (_, agent, account) = roots.first(where: { path.hasPrefix($0.url.path+"/") }) else {continue}
+                autoreleasepool { update(URL(fileURLWithPath:path), agent, account, keys) }
             }
         }
         let stored = autoreleasepool { databases.poll(base) }
@@ -355,12 +368,13 @@ final class History {
     func usage(since: Date,calendar: Calendar = .current) -> [UsageRow] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]
         var found = Set<URL>()
-        if let walker = FileManager.default.enumerator(at:roots[1].0,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles) {
+        for root in roots where root.agent == .claude {
+            guard let walker = FileManager.default.enumerator(at:root.url,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles) else {continue}
             for case let url as URL in walker where url.pathExtension == "jsonl" && url.path.contains("/subagents/") {
                 guard let date = (try? url.resourceValues(forKeys:keys))?.contentModificationDate,date >= since else {continue}
                 let file = URL(fileURLWithPath:url.path)
                 found.insert(file)
-                autoreleasepool {helpers[file] = refreshed(file,.claude,keys,helpers.removeValue(forKey:file))}
+                autoreleasepool {helpers[file] = refreshed(file,.claude,root.account,keys,helpers.removeValue(forKey:file))}
             }
         }
         helpers = helpers.filter { found.contains($0.key) }
@@ -387,17 +401,17 @@ final class History {
         return rows.values.sorted { ($0.day,$0.session,$0.model) < ($1.day,$1.session,$1.model) }
     }
 
-    private func update(_ url: URL, _ agent: Agent, _ keys: Set<URLResourceKey>) {
-        cache[url] = refreshed(url,agent,keys,cache.removeValue(forKey:url))
+    private func update(_ url: URL, _ agent: Agent, _ account: String?, _ keys: Set<URLResourceKey>) {
+        cache[url] = refreshed(url,agent,account,keys,cache.removeValue(forKey:url))
     }
-    private func refreshed(_ url: URL,_ agent: Agent,_ keys: Set<URLResourceKey>,_ cached: Transcript?) -> Transcript? {
+    private func refreshed(_ url: URL,_ agent: Agent,_ account: String?,_ keys: Set<URLResourceKey>,_ cached: Transcript?) -> Transcript? {
         guard let values = try? url.resourceValues(forKeys:keys),
               values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size >= 0, let date = values.contentModificationDate else {
             return nil
         }
         if let cached, cached.offset == UInt64(size), cached.session.time == date { return cached }
-        var transcript = cached ?? Transcript(session:Session(agent:agent))
+        var transcript = cached ?? Transcript(session:Session(agent:agent,account:account))
         let attributes = try? FileManager.default.attributesOfItem(atPath:url.path)
         let identifier = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
         transcript.read(url,date:date,size:UInt64(size),identifier:identifier)

@@ -65,9 +65,11 @@ extension Panel {
                 }
                 Spacer()
                 Text(s.status.rawValue).foregroundStyle(mint).font(.caption)
-                Button("Changes") {store.openChanges(s)}.buttonStyle(Press()).help("Review what changed in this folder")
-                Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
-                Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
+                if s.host == nil {
+                    Button("Changes") {store.openChanges(s)}.buttonStyle(Press()).help("Review what changed in this folder")
+                    Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
+                    Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
+                }
                 Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
             }
             if let copy = store.workspace(for:s.folder) {
@@ -97,7 +99,8 @@ extension Panel {
         } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
     }
     @ViewBuilder func handOffMenu(_ s:Session)->some View {
-        let others = Agent.allCases.filter { $0 != s.agent && store.installed.contains($0) }
+        let there = s.host.flatMap { store.machineStates[$0]?.agents } ?? []
+        let others = Agent.allCases.filter { $0 != s.agent && (s.host == nil ? store.installed.contains($0):there.contains($0)) }
         if !others.isEmpty {
             Menu {
                 ForEach(others) { agent in Button(agent.rawValue) {store.handOff(s,to:agent)} }
@@ -114,7 +117,7 @@ extension Panel {
         return VStack(spacing:8) {
             TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
             HStack {
-                if (store.current?.agent ?? store.agent).images {
+                if (store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).images && (store.screen == .detail ? store.current?.host:store.machine) == nil {
                     Glyph("paperclip","Attach a screenshot") { if let u = store.pick() { store.attachment = u } }
                     Glyph("doc.on.clipboard","Paste screenshot"){if !store.pasteImage(){store.notice = "No image on clipboard"}}
                 }
@@ -123,7 +126,7 @@ extension Panel {
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
                 Spacer()
-                if store.screen == .composer && job == nil {
+                if store.screen == .composer && job == nil && store.machine == nil {
                     Button(store.editingTask == nil ? "Add to tasks":"Save task") {store.addTask()}.buttonStyle(Press())
                         .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .help("Perch starts it when there is room on the board")

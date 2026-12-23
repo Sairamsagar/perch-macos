@@ -48,10 +48,10 @@ final class Run {
     private var diffs = [String:[JSON]]()
     private var ended = false
     private var refreshScheduled = false
-    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false) {
+    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false, account:String? = nil) {
         self.reading = reading
         self.prompt = prompt; self.image = image; self.resume = resume
-        session = Session(id:resume ?? UUID().uuidString, agent:agent, folder:folder, title:prompt, phase:.working)
+        session = Session(id:resume ?? UUID().uuidString, agent:agent, account:account, folder:folder, title:prompt, phase:.working)
     }
     func finish(_ phase:Phase, _ text:String = "") {
         guard !ended else { return }
@@ -75,15 +75,18 @@ final class Run {
     }
     func start() {
         guard !ended else { return }
-        guard let binary = session.agent.binary else { finish(.failed,"Install the \(session.agent.rawValue) CLI first."); return }
+        let remote = Remote.split(session.folder)
+        guard let binary = remote == nil ? session.agent.binary:Remote.ssh else { finish(.failed,"Install the \(session.agent.rawValue) CLI first."); return }
+        if remote != nil && !Remote.agents.contains(session.agent) {finish(.failed,"Only Claude Code and Codex can run on another computer.");return}
         let p = Process(), input = Pipe(), output = Pipe(), err = Pipe()
         p.executableURL = URL(fileURLWithPath:binary)
-        p.currentDirectoryURL = URL(fileURLWithPath:session.folder)
+        p.currentDirectoryURL = URL(fileURLWithPath:remote == nil ? session.folder:home)
         p.standardInput = input; p.standardOutput = output; p.standardError = err
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = ([Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS").path]+searchPaths).joined(separator:":") + ":" + (env["PATH"] ?? "")
         env["PERCH_MANAGED_RUN"] = "1"
         if session.agent == .droid {env["DROID_DISABLE_AUTO_UPDATE"] = "true";env["FACTORY_DROID_AUTO_UPDATE_ENABLED"] = "false"}
+        env.merge(Account.environment(session.agent,session.account)) { _, new in new }
         p.environment = env
         switch session.agent {
         case .codex:
@@ -100,6 +103,7 @@ final class Run {
             p.arguments = acp
         }
         if let resume,resume.hasPrefix("-") || resume.isEmpty {finish(.failed,"Invalid session identifier.");return}
+        if let remote {p.arguments = Remote.arguments(remote.host,Remote.launch(remote.path,[session.agent.cli]+(p.arguments ?? [])))}
         let writer = DispatchQueue(label:"perch.input")
         send = { [weak self] message in
             guard let bytes = try? JSONSerialization.data(withJSONObject:message,options:[.withoutEscapingSlashes]) else { return }
@@ -130,6 +134,7 @@ final class Run {
             DispatchQueue.main.async {
                 guard let self, !self.ended else { return }
                 let msg = String(decoding:self.errors,as:UTF8.self)
+                if let remote,!msg.isEmpty {self.finish(.failed,Remote.reason(msg,remote.host));return}
                 self.finish(.failed, msg.isEmpty ? "The agent closed the connection. Check its login in Terminal." : msg)
             }
         }
@@ -219,7 +224,7 @@ final class Run {
             let capabilities = result.obj("agentCapabilities")
             if image != nil && capabilities.obj("promptCapabilities")["image"] as? Bool != true { finish(.failed,"This agent does not accept images."); return }
             session.resumable = capabilities["loadSession"] as? Bool == true && session.agent.canReply
-            var config:JSON = ["cwd":session.folder,"mcpServers":[JSON]()]
+            var config:JSON = ["cwd":Remote.path(session.folder),"mcpServers":[JSON]()]
             if let resume {
                 guard session.resumable else { finish(.failed,"This CLI does not support session/load.");return }
                 config["sessionId"] = resume
@@ -280,7 +285,7 @@ final class Run {
             switch id {
             case 1:
                 send(["method":"initialized"])
-                var config:JSON = ["cwd":session.folder,"approvalPolicy":"on-request","sandbox":"workspace-write"]
+                var config:JSON = ["cwd":Remote.path(session.folder),"approvalPolicy":"on-request","sandbox":"workspace-write"]
                 if reading { config["approvalPolicy"] = "never"; config["sandbox"] = "read-only"; config["ephemeral"] = true }
                 if let resume { config["threadId"] = resume; config["excludeTurns"] = true }
                 send(["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config])

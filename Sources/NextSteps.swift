@@ -75,12 +75,13 @@ struct NextSteps {
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }
         }
-        for (agent,report) in [(Agent.codex,store.limits),(.claude,store.claudeLimits)] {
-            guard let report,let limit = report.limits.filter({ $0.reset > now }).max(by:{ $0.used < $1.used }) else {continue}
+        for source in store.planSources.filter({ Account.agents.contains($0.agent) }) {
+            let agent = source.agent
+            guard let report = store.liveLimits(agent,source.account),let limit = report.limits.filter({ $0.reset > now }).max(by:{ $0.used < $1.used }) else {continue}
             if tightest.map({ limit.used > $0.limit.used }) ?? true {tightest = (agent,limit)}
             guard limit.used >= Self.nearLimit else {continue}
             steps.append(NextStep(kind:.limit,target:.usage,agent:agent,
-                title:"\(agent.rawValue) is at \(Int(limit.used))% of its \(limit.label.lowercased()) limit",
+                title:"\(source.account == nil ? agent.rawValue:source.fullTitle) is at \(Int(limit.used))% of its \(limit.label.lowercased()) limit",
                 detail:"Resets "+limit.reset.formatted(date:.abbreviated,time:.shortened),action:"Usage"))
         }
         if store.installed.isEmpty {
@@ -161,7 +162,9 @@ extension Store {
         } else {
             // The session is gone. Keep the text in a new chat for that project.
             startNew(turn.session.agent)
-            folder = turn.session.folder
+            if let remote = Remote.split(turn.session.folder) {
+                if machines.contains(where:{ $0.host == remote.host }) {choose(machine:remote.host);agent = turn.session.agent;remoteFolder = remote.path}
+            } else {folder = turn.session.folder}
         }
         draft = turn.text
         attachment = turn.image
