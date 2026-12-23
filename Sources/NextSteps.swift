@@ -75,7 +75,9 @@ struct NextSteps {
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }
         }
-        for source in store.planSources.filter({ Account.agents.contains($0.agent) }) {
+        // Session logs report limits too, so the CLI need not be installed.
+        let sources = Account.agents.flatMap { agent in [PlanSource(agent:agent)]+store.accounts(agent).map { PlanSource(agent:agent,account:$0) } }
+        for source in sources {
             let agent = source.agent
             guard let report = store.liveLimits(agent,source.account),let limit = report.limits.filter({ $0.reset > now }).max(by:{ $0.used < $1.used }) else {continue}
             if tightest.map({ limit.used > $0.limit.used }) ?? true {tightest = (agent,limit)}
