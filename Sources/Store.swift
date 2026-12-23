@@ -31,16 +31,16 @@ struct Listener: Identifiable {
     }
 }
 enum Page: String, CaseIterable {
-    case sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
+    case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider }
+enum Screen { case home, settings, composer, detail, approval, provider, changes }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
     var external = [String:Session]()
     let servers = Servers()
     let sim = Simulator()
-    var page = Page.providers {
+    var page = Page.next {
         willSet { if page != newValue {resignEditor()} }
     }
     private func resignEditor() {
@@ -63,14 +63,83 @@ enum Screen { case home, settings, composer, detail, approval, provider }
     var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
         didSet {UserDefaults.standard.set(!peekEnabled,forKey:"disablePeek")}
     }
+    static let shortestHover = 0.1, longestHover = 3600.0
+    /// Seconds the pointer must rest on the strip before the preview opens.
+    var hoverDelay = Store.hover(UserDefaults.standard.object(forKey:"hoverDelay") as? Double ?? 0.5) {
+        didSet {
+            let value = Store.hover(hoverDelay)
+            if value != hoverDelay {hoverDelay = value}
+            UserDefaults.standard.set(value,forKey:"hoverDelay")
+        }
+    }
+    static func hover(_ seconds:Double)->Double {
+        seconds.isFinite ? min(longestHover,max(shortestHover,(seconds*100).rounded()/100)):0.5
+    }
+    /// Accepts "0.5", "0,5" and "2 s". Anything else is not a delay yet.
+    static func hover(typed text:String)->Double? {
+        let digits = text.trimmingCharacters(in:CharacterSet(charactersIn:"s").union(.whitespaces)).replacingOccurrences(of:",",with:".")
+        guard let value = Double(digits),value.isFinite,(shortestHover...longestHover).contains(value) else {return nil}
+        return hover(value)
+    }
+    var trackPlans = !UserDefaults.standard.bool(forKey:"pausePlanChecks") {
+        didSet {
+            guard trackPlans != oldValue else {return}
+            UserDefaults.standard.set(!trackPlans,forKey:"pausePlanChecks")
+            configurePlanChecks()
+        }
+    }
+    var checkingPlans = Set<Agent>()
+    var planErrors = [Agent:String]()
+    @ObservationIgnored var planChecks = [Agent:Date]()
+    @ObservationIgnored var planTimer: Timer?
+    @ObservationIgnored var limitTimer: Timer?
+    /// "auto", "off" or the command name of one agent.
+    var stripUsage = UserDefaults.standard.string(forKey:"stripUsage") ?? "auto" {
+        didSet {
+            guard stripUsage != oldValue else {return}
+            UserDefaults.standard.set(stripUsage,forKey:"stripUsage")
+            displaysChanged()
+        }
+    }
+    var limitAlerts = !UserDefaults.standard.bool(forKey:"muteLimits") {
+        didSet {
+            UserDefaults.standard.set(!limitAlerts,forKey:"muteLimits")
+            if limitAlerts {checkLimits()} else {limitTimer?.invalidate();limitTimer = nil}
+        }
+    }
+    var alertLevels = UserDefaults.standard.array(forKey:"limitLevels") as? [Double] ?? LimitWatch.defaults {
+        didSet {UserDefaults.standard.set(alertLevels,forKey:"limitLevels")}
+    }
+    var autoContinue = UserDefaults.standard.bool(forKey:"autoContinue") {
+        didSet {
+            UserDefaults.standard.set(autoContinue,forKey:"autoContinue")
+            if autoContinue {continueStopped()}
+        }
+    }
+    var banner: Banner?
+    @ObservationIgnored var flash: ()->Void = {}
+    var redeeming = false
+    var redeemMessage = ""
+    var jumping = false
+    var changeComments = [String:[ChangeComment]]()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
+    var displayPreferences = DisplayPreferences.read() {
+        didSet {
+            guard displayPreferences != oldValue else {return}
+            displayPreferences.save()
+            displaysChanged()
+        }
+    }
+    var displays = [ConnectedDisplay]()
+    @ObservationIgnored var displaysChanged: ()->Void = {}
+    var hasActivity: Bool { !requests.isEmpty || busy > 0 }
     private var discoveryID = 0
     func refreshProviders() {
         discoveryID += 1
         let found = Store.discover()
-        if providerPaths != found {providerPaths = found}
+        if providerPaths != found {providerPaths = found;displaysChanged()}
     }
     func detectChanges() {
         discoveryID += 1
@@ -80,6 +149,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.discoveryID == id,self.providerPaths != found else {return}
                 self.providerPaths = found
+                self.displaysChanged()
             }
         }
     }
@@ -91,6 +161,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         page = target
         if target == .ports {scan()}
         if target == .providers {detectChanges()}
+        if target == .usage && monitoring {refreshPlans(olderThan:60)}
     }
     func choose(_ a:Agent) {
         goHome();focusedAgent = a;screen = .provider
@@ -123,6 +194,9 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             if monitoring { configureHistory() }
         }
     }
+    var sounds = UserDefaults.standard.bool(forKey:"attentionSound") {
+        didSet { UserDefaults.standard.set(sounds,forKey:"attentionSound") }
+    }
     var show: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var choosing = false
@@ -148,7 +222,9 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         _ = activityRevision
         return sessions.lazy.filter { $0.status == .working }.count
     }
-    var limits:Session? { sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }.max { $0.limitsDate < $1.limitsDate } }
+    var limits:Session? {
+        (sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }+[planSession(.codex)].compactMap { $0 }).max { $0.limitsDate < $1.limitsDate }
+    }
     func monitor() {
         ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
         monitoring = true
@@ -158,9 +234,11 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             guard let self else {return}
             if self.watch { self.refreshHistory(nil) }
             else { self.drain() }
+            if self.trackPlans { self.refreshPlans(olderThan:60) }
         }
         merge()
         configureHistory()
+        configurePlanChecks()
     }
 
     private func configureHistory() {
@@ -213,11 +291,13 @@ enum Screen { case home, settings, composer, detail, approval, provider }
                         let ownedIDs = Set(owned.values.map(\.id))
                         let workingIDs = Set(disk.lazy.filter { $0.status == .working }.map(\.id))
                         let completed = items.filter {
-                            $0.phase == .finished && workingIDs.contains($0.id) && !ownedIDs.contains($0.id)
+                            ($0.phase == .finished || $0.limited == true) && workingIDs.contains($0.id) && !ownedIDs.contains($0.id)
                         }
                         disk = items
                         merge()
                         for item in completed { finished(item) }
+                        checkLimits()
+                        continueStopped()
                     }
                     if reading { reading = false }
                     drain()
@@ -309,6 +389,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         if local.rules.contains(where:{$0.matches(request)}) {request.decide(true,[:]);return}
         requests.append(request)
         merge()
+        if sounds { NSSound(named:"Glass")?.play() }
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }
@@ -379,6 +460,7 @@ enum Screen { case home, settings, composer, detail, approval, provider }
             self.owned.removeValue(forKey:key)
             self.merge()
             self.finished(latest)
+            self.continueStopped()
             self.drain()
         }
         update()
@@ -390,6 +472,8 @@ enum Screen { case home, settings, composer, detail, approval, provider }
         historyEvents = nil
         historyTimer?.invalidate()
         queueTimer?.invalidate()
+        planTimer?.invalidate()
+        limitTimer?.invalidate()
         statusTimer?.invalidate()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         for server in servers.all { server.stop() }

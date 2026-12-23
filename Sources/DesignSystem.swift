@@ -2,6 +2,7 @@ import SwiftUI
 typealias LocalState<T> = SwiftUI.State<T>
 let mint = Color(red:0.49,green:0.93,blue:0.80)
 let amber = Color(red:1,green:0.76,blue:0.42)
+let danger = Color(red:1,green:0.36,blue:0.34)
 let muted = Color(red:0.66,green:0.68,blue:0.71)
 let secondaryInk = Color(red:0.52,green:0.55,blue:0.6)
 let card = Color(red:0.094,green:0.102,blue:0.12)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.0
+
+- Added **Next**, the page Perch opens on. It lists what needs you in order: requests that block an agent, failed runs, paused messages, finished replies and plan windows close to their limit.
+- Drag the compact strip anywhere on a display without a notch. The tray opens from that spot. Every display keeps its own position across restarts, reconnects and resolution changes, with no limit on the number of displays.
+- Added per-display settings to always show a strip, show it only while agents are busy, or hide it. You can also pick a position without dragging and copy the setup to your other external displays.
+- **Usage** shows your plan, each limit and its reset time for Claude Code, Codex, Antigravity and Grok Build, plus free resets that Codex has granted you. Each CLI answers with its own sign-in. A check sends no prompt.
+- The hover preview shows plan usage while no agent is running.
+- **Go to window** brings forward the terminal tab, editor or app where an agent is running.
+- **Changes** shows what is different in a session's Git folder. Click a line to comment, then send every comment to the agent in one message. A request to edit a file now shows the edit itself.
+- Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.
+- Use a free Codex reset from the Usage page, after a confirmation.
+- The compact strip shows your tightest plan limit without hovering. Choose one provider or turn it off in Settings.
+- Alerts when a limit passes 75% and 90%, and when it resets. Type your own percentages in Settings.
+- Choose how long to hover before the preview opens, from 0.1 to 3600 seconds. The default is now 0.5 seconds instead of 2.5.
+- Added an optional sound when an agent needs you.
+- A finished subagent no longer opens the tray or adds an Inbox card. The parent session reports the result.
+- A paused message whose session is gone now opens in a new chat instead of being lost.
+- The build leaves only the ZIP in the source folder, so Spotlight no longer lists extra copies of Perch.
+
 ## 1.4.5
 
 - Show a compact widget on every extended display and put the full tray on the clicked display or the one under the pointer.

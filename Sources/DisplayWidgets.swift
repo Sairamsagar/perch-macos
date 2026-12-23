@@ -5,20 +5,31 @@ struct DisplayPlacement: Equatable {
     let id: CGDirectDisplayID
     let compact: NotchLayout
     let expanded: NotchLayout
+    let key: String
+    let visibility: StripVisibility
 
-    init(id: CGDirectDisplayID, compact: NotchLayout, expanded: NotchLayout) {
+    init(id: CGDirectDisplayID, compact: NotchLayout, expanded: NotchLayout,
+         key: String = "", visibility: StripVisibility = .always) {
         self.id = id
+        self.key = key
+        self.visibility = visibility
         self.compact = compact
         self.expanded = expanded
     }
 
-    init?(screen: NSScreen) {
+    static func identifier(_ screen: NSScreen) -> CGDirectDisplayID? {
         let key = NSDeviceDescriptionKey("NSScreenNumber")
         guard let number = screen.deviceDescription[key] as? NSNumber else {return nil}
         let id = number.uint32Value
         // A mirror already shows the source display's widget.
-        guard CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay else {return nil}
-        self.init(id:id,compact:NotchLayout(on:screen,expanded:false),expanded:NotchLayout(on:screen,expanded:true))
+        return CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay ? id:nil
+    }
+
+    init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false) {
+        guard let id = Self.identifier(screen) else {return nil}
+        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide),
+                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide),
+                  key:key,visibility:preference.visibility)
     }
 
     static func preferred(in displays: [Self], at point: CGPoint) -> Self? {
@@ -54,6 +65,21 @@ final class DisplayWidget {
         window.isMovable = false
         window.becomesKeyOnlyIfNeeded = false
         motion = PanelMotion(window:window,store:store,large:placement.expanded,small:placement.compact,tray:tray)
+    }
+
+    /// Move the strip with the pointer, kept inside its own display. It catches
+    /// on the original spot so that a user can put it back exactly.
+    func drag(to origin: CGPoint) {
+        let layout = placement.compact, room = NotchLayout.roaming(layout.screen), size = layout.frame.size
+        var target = CGPoint(x:max(room.minX,min(room.maxX-size.width,origin.x)).rounded(),
+                             y:max(room.minY,min(room.maxY-size.height,origin.y)).rounded())
+        if hypot(target.x-layout.home.minX,target.y-layout.home.minY) < 14 {target = layout.home.origin}
+        window.setFrameOrigin(target)
+    }
+
+    var draggedAnchor: StripAnchor? {
+        window.frame.origin == placement.compact.home.origin ? nil :
+            NotchLayout.anchor(for:window.frame,in:placement.compact.screen)
     }
 
     func relinquishFocus() {

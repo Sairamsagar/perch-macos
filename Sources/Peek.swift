@@ -16,7 +16,8 @@ struct PeekLayout {
         let mid = compact.frame.midX
         let width = min(s.width-12,2*(mid-floor(mid-ideal/2)))
         let height = crown+78
-        frame = CGRect(x:mid-width/2,y:compact.frame.maxY-height,width:width,height:height)
+        frame = compact.anchor == nil ? CGRect(x:mid-width/2,y:compact.frame.maxY-height,width:width,height:height) :
+            NotchLayout.surround(compact.frame,size:CGSize(width:width,height:height),in:s)
     }
 }
 
@@ -30,6 +31,14 @@ struct PeekSummary {
     let attention:Bool
     init(store:Store) {
         let count = store.requests.count
+        if let banner = store.banner,banner.until > .now,count == 0 {
+            agent = banner.agent
+            title = banner.title
+            detail = banner.detail
+            status = "Plan limit"
+            attention = true
+            return
+        }
         attention = count>0
         if let request = store.requests.first {
             agent = request.agent
@@ -46,7 +55,7 @@ struct PeekSummary {
             agent = nil
             let n = store.installed.count, total = store.sessions.count
             title = n == 0 ? "Set up a provider":"\(n) provider"+(n == 1 ? "":"s")+" ready"
-            detail = total == 0 ? "Click to open Perch":"\(total) local session"+(total == 1 ? "":"s")
+            detail = store.planLine ?? (total == 0 ? "Click to open Perch":"\(total) local session"+(total == 1 ? "":"s"))
             status = "Perch"
         }
     }

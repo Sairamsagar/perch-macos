@@ -39,9 +39,10 @@ struct Panel:View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
         let visible = layout.expanded && playback.visible
-        let timestampPage = [.sessions,.inbox,.chats].contains(store.page)
+        let timestampPage = [.next,.sessions,.inbox,.chats,.usage].contains(store.page)
         let detailShowsAges = store.screen == .detail || (store.screen == .provider && store.page == .usage)
         let updateAges = visible && ((store.screen == .home && timestampPage) || detailShowsAges)
+        let read = visible && store.screen == .detail ? store.current.flatMap { $0.status == .working ? nil:$0 }:nil
         return VStack(spacing:0) {
             Crown(store:store,layout:layout,playback:playback)
             if layout.expanded {
@@ -66,6 +67,10 @@ struct Panel:View {
                             conversation
                                 .environment(\.activityClock,visible && store.screen == .detail ? playback:nil)
                                 .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail))
+                            if store.screen == .changes {
+                                if let session = store.current {ChangesView(store:store,session:session).id(session.id)}
+                                else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
+                            }
                             if store.screen == .provider,let a = store.focusedAgent {
                                 ProviderDetails(store:store,agent:a).id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
@@ -102,6 +107,9 @@ struct Panel:View {
         .clipShape(IslandShape(shoulder:layout.shoulder,radius:layout.corner))
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(mint)
         .onChange(of:updateAges,initial:true) { _, enabled in playback.setAgeUpdates(enabled) }
+        .onChange(of:read.map { ReadMark(id:$0.id,time:$0.time) }) { _, mark in
+            if mark != nil,let read {store.markReviewed([read])}
+        }
         .onDisappear { if layout.expanded { playback.setAgeUpdates(false) } }
     }
     private func bar(review:Bool)->some View {
@@ -113,17 +121,21 @@ struct Panel:View {
                     Dot(color:store.installed.isEmpty ? amber:mint)
                     Text("\(store.installed.count) installed").font(.system(size:12,weight:.medium)).foregroundStyle(muted)
                     Glyph("arrow.clockwise","Check installed providers"){store.refreshProviders()}
-                case .sessions,.chats:
+                case .next,.sessions,.chats:
                     Button {store.startNew(store.providerFilter ?? store.agent)} label:{
                         HStack(spacing:5) { Image(systemName:"plus");Text("New chat") }
-                    }.buttonStyle(Press(primary:true))
+                    }.buttonStyle(Press(primary:store.page != .next))
                 case .usage:
-                    Text("On this Mac").font(.caption).foregroundStyle(muted)
+                    Glyph("arrow.clockwise","Check plan usage now"){store.refreshPlans()}
                 default: EmptyView()
                 }
             } else {
                 if store.screen != .settings {
-                    Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    if store.screen == .changes {
+                        Glyph("chevron.left","Back to the session"){store.screen = .detail;store.notice = ""}
+                    } else {
+                        Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    }
                 }
                 Heading(title:title)
                 if !store.notice.isEmpty {Text(store.notice).lineLimit(2).foregroundStyle(mint).font(.caption).help(store.notice)}
@@ -135,7 +147,7 @@ struct Panel:View {
     }
     private var count:Int? {
         switch store.page {
-        case .providers,.usage:return Agent.allCases.count
+        case .providers:return Agent.allCases.count
         case .chats:return store.local.chats.count
         case .sessions:return store.sessions.count
         case .inbox:return store.local.queue.count+store.local.cards.count
@@ -149,6 +161,7 @@ struct Panel:View {
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
+        case .changes:return "Changes · "+(store.current?.project ?? "")
         case .home:return store.page.rawValue
         }
     }
@@ -156,11 +169,17 @@ struct Panel:View {
     // scroll position. Only start the simulator while it is actually visible.
     private func workspace(showing: Bool) -> some View {
         ZStack(alignment:.topLeading) {
+            // Next reads every session, so it is mounted only while selected.
+            if store.page == .next {
+                NextView(store:store).environment(\.activityClock,showing ? playback:nil)
+            }
             ProviderGrid(store:store).onPage(.providers,store.page)
             VStack(spacing:12) {SessionList(store:store)}
                 .environment(\.activityClock,showing && store.page == .sessions ? playback:nil)
                 .onPage(.sessions,store.page)
-            UsageView(store:store).onPage(.usage,store.page)
+            UsageView(store:store)
+                .environment(\.activityClock,showing && store.page == .usage ? playback:nil)
+                .onPage(.usage,store.page)
             ActivityView(store:store)
                 .environment(\.activityClock,showing && store.page == .inbox ? playback:nil)
                 .onPage(.inbox,store.page)
@@ -197,6 +216,11 @@ struct Panel:View {
                 .accessibilityHidden(!editing)
         }
     }
+}
+
+private struct ReadMark:Equatable {
+    let id:String
+    let time:Date
 }
 
 private extension View {
