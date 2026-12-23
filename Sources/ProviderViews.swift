@@ -165,8 +165,14 @@ struct ProviderDetails:View {
 }
 
 extension Panel {
-    var composer:some View {
-        VStack(alignment:.leading,spacing:12) {
+    @ViewBuilder var composer:some View {
+        if store.pickingIssue {IssuePicker(store:store)} else {newChat}
+    }
+    private var newChat:some View {
+        ScrollView {newChatOptions}.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
+    }
+    private var newChatOptions:some View {
+        VStack(alignment:.leading,spacing:11) {
             HStack(spacing:7) {
                 Caption("Provider")
                 Spacer()
@@ -194,21 +200,40 @@ extension Panel {
             Button { if let url = store.pick(true) { store.folder = url.path } } label:{
                 HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
             }.buttonStyle(.plain)
-            HStack(spacing:8) {
-                VStack(alignment:.leading,spacing:2) {
-                    Text("Work in a separate copy").fontWeight(.medium)
-                    Text(store.separate ? "Starts from your last commit, on its own branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
+            if let from = store.continuing {
+                Text("Takes over from \(from.rawValue) in the same folder. Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+            } else {
+                HStack(spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("Work in a separate copy").fontWeight(.medium)
+                        Text(store.separate ? "Starts from your last commit, on its own branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
+                    }
+                    Spacer(minLength:4)
+                    if store.separate && store.jobDraft == nil {
+                        TextField("Name (optional)",text:$store.workspaceName).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal,9).frame(width:150,height:28).surface(8)
+                    }
+                    Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
-                Spacer(minLength:4)
-                if store.separate {
-                    TextField("Name (optional)",text:$store.workspaceName).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal,9).frame(width:150,height:28).surface(8)
+            }
+            if let issue = store.chosenIssue {
+                HStack(spacing:7) {
+                    Text(issue.label).font(.system(size:11.5,design:.monospaced)).foregroundStyle(mint)
+                    Text(verbatim:issue.title).lineLimit(1)
+                    Spacer(minLength:4)
+                    Glyph("xmark","Remove this issue") {store.dropIssue()}
+                }.font(.system(size:12)).padding(.leading,10).padding(.trailing,4).frame(height:32).surface(9)
+            }
+            JobEditor(store:store)
+            if store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
+                HStack(spacing:8) {
+                    Button("Start from an issue…") {store.pickingIssue = true}.buttonStyle(Press())
+                    Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())
                 }
-                Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {
-                Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                if store.jobDraft == nil && store.chosenIssue == nil {Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
             }
             Spacer(minLength:1)
         }

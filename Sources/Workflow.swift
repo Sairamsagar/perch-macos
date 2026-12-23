@@ -65,6 +65,9 @@ struct LocalStateFile:Codable {
     /// Keyed by project folder.
     var checks: [String:ProjectCheck]?
     var pulls: [PullWatch]?
+    /// The issue each session works on.
+    var issues: [String:Issue]?
+    var jobs: [Job]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else

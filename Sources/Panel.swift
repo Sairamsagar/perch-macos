@@ -209,10 +209,11 @@ struct Panel:View {
             if store.screen == .detail {detail}
             else if newChat {composer}
             else {Spacer(minLength:0)}
+            let editing = editing && !(newChat && store.pickingIssue)
             input(disabled:!editing || !available)
                 .disabled(!editing)
                 .opacity(editing ? 1:0)
-                .frame(height:!editing && store.screen == .detail ? 0:nil)
+                .frame(height:!editing && (store.screen == .detail || newChat) ? 0:nil)
                 .accessibilityHidden(!editing)
         }
     }

@@ -135,6 +135,16 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @ObservationIgnored var checksSent = [String:Int]()
     @ObservationIgnored var livePoints = [String:RestorePoint]()
     @ObservationIgnored var pullTimer: Timer?
+    var pickingIssue = false
+    var chosenIssue: Issue?
+    /// The new chat takes over from this agent, in the same folder.
+    var continuing: Agent?
+    var reviews = [String:ReviewStatus]()
+    @ObservationIgnored var reviewRuns = [String:Run]()
+    /// Set while a new chat is being saved as a recurring job.
+    var jobDraft: Job?
+    @ObservationIgnored var jobRuns = [UUID:UUID]()
+    @ObservationIgnored var jobTimer: Timer?
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -248,11 +258,13 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if self.watch { self.refreshHistory(nil) }
             else { self.drain() }
             if self.trackPlans { self.refreshPlans(olderThan:60) }
+            self.runDueJobs()
         }
         merge()
         configureHistory()
         configurePlanChecks()
         schedulePulls()
+        runDueJobs()
     }
 
     private func configureHistory() {
@@ -413,6 +425,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     }
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
+        pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -440,22 +453,24 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
-        if old == nil && separate {startSeparate(kind,project,text,attachment);return}
+        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName);return}
         launch(kind,project,text,attachment,old,foreground:true)
     }
-    func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) {
-        guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return }
+    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) -> Run? {
+        guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
         let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id)
         if let old,!correction {
             checkProcesses.removeValue(forKey:old.id)?.stop()
             checkRuns[old.id] = nil;checksSent[old.id] = nil
         }
-        if old == nil { UserDefaults.standard.set(project,forKey:"project") }
+        if old == nil && foreground { UserDefaults.standard.set(project,forKey:"project") }
         let key = run.key
         runs[key] = run
         if foreground {
             selected = run.session.id
             draft = ""; attachment = nil; notice = ""; screen = .detail
+            if old == nil,let chosenIssue {link(chosenIssue,to:run.session.id)}
+            chosenIssue = nil; continuing = nil
         }
         if let old {run.session.started = old.started}
         if old == nil && !kind.canReply {run.session.resumable = false}
@@ -463,6 +478,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             guard let self,let run else { return }
             if let previous = self.owned[key]?.id,previous != run.session.id {
                 if self.selected == previous {self.selected = run.session.id}
+                if let issue = self.local.issues?.removeValue(forKey:previous) {self.link(issue,to:run.session.id)}
                 for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
             }
             self.owned[key] = run.session
@@ -483,7 +499,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             self.drain()
         }
         update()
-        guard restorePoints else {run.start();return}
+        guard restorePoints else {run.start();return run}
         run.session.activity = "Saving a restore point…"
         let id = run.session.id
         RestorePoints.queue.async { [weak run] in
@@ -495,6 +511,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 run.start()
             }
         }
+        return run
     }
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
@@ -505,6 +522,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         planTimer?.invalidate()
         limitTimer?.invalidate()
         pullTimer?.invalidate()
+        jobTimer?.invalidate()
+        for run in Array(reviewRuns.values) { run.finish(.stopped) }
         for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }

@@ -179,20 +179,27 @@ extension Store {
     /// Settings made for a project also apply to its copies.
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?) {
-        guard !preparing else {return}
-        preparing = true;notice = "Making a separate copy…"
-        let name = workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName
+    /// `job` is a recurring job, which starts without taking over the screen.
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,job: UUID? = nil) {
+        if job == nil {
+            guard !preparing else {return}
+            preparing = true;notice = "Making a separate copy…"
+        }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let result = Workspaces.create(project,name:name)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
-                self.preparing = false
+                if job == nil {self.preparing = false}
                 switch result {
-                case .failure(let failure): self.notice = failure.message
+                case .failure(let failure):
+                    if job == nil {self.notice = failure.message} else {self.card("Recurring job skipped",name+"\n"+failure.message,expand:false)}
                 case .success(let made):
                     self.local.workspaces = [made.workspace]+(self.local.workspaces ?? [])
                     self.local.save()
+                    if let job {
+                        self.jobRuns[job] = self.launch(kind,made.workspace.folder,text,image,nil,foreground:false)?.key
+                        return
+                    }
                     self.workspaceName = ""
                     self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer)
                     UserDefaults.standard.set(project,forKey:"project")

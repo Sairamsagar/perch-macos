@@ -17,6 +17,19 @@ if CommandLine.arguments.dropFirst().first == "--measure",let folder = CommandLi
     try? FileManager.default.removeItem(atPath:folder+"/perch-measure.txt")
     exit(0)
 }
+// Asks a real reviewer about a project's changes. This uses the account's own plan.
+if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "--review",let agent = Reviewer.agents.first(where:{$0.cli == CommandLine.arguments[2]}) {
+    if let other = ProcessInfo.processInfo.environment["REVIEW_CLI"] {Agent.standIns[agent] = other}
+    let store = Store(), folder = CommandLine.arguments[3];store.local = LocalStateFile()
+    guard case .success(let changes) = GitReader.read(folder) else {fatalError("changes")}
+    let session = Session(id:"review",agent:.codex,folder:folder,title:"Return the average of the numbers",phase:.finished)
+    store.review(session,by:agent,files:changes.files)
+    let end = Date(timeIntervalSinceNow:90)
+    while store.reviews["review"]?.running == true && Date() < end {RunLoop.current.run(until:Date(timeIntervalSinceNow:0.05))}
+    print(agent.rawValue,store.reviews["review"]?.message ?? "",store.changeComments["review"]?.map {"\($0.path):\($0.line ?? 0) \($0.text)"} ?? [])
+    store.stopAll()
+    exit(0)
+}
 if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)

@@ -174,6 +174,7 @@ struct ChatList:View {
     var body:some View {
         ScrollView {
             LazyVStack {
+                JobList(store:store)
                 ForEach(store.local.chats){s in
                     HStack {
                         Button{store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)
