@@ -166,7 +166,7 @@ var shipPlan = Ship.Plan(branch:"perch/first",create:true,base:"main",files:["a"
 if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("lint failed") && shell(origin,"git branch --list perch/first").isEmpty,"the project's own hook can stop a commit")} else {fatalError("hook ignored")}
 try FileManager.default.removeItem(at:hook)
 shipPlan.create = false
-if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("GitHub only"),"other hosts get the branch, not a pull request")} else {fatalError("host")}
+if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("open this one on your host"),"other hosts get the branch, not a pull request")} else {fatalError("host")}
 check(shell(origin,"git show --stat --format=%B perch/first | cat").contains("Why") && shell(shipRepo,"git show --name-only --format= HEAD; git status --porcelain") == "a\nnew [x].txt\nM  mine\n?? .env","commit only the ticked files")
 if case .failure = Ship.publish(shipRepo.path,Ship.Plan(branch:"--force",create:true,base:"main",files:[],title:"x",body:"",draft:true)) {check(shell(shipRepo,"git branch --show-current") == "perch/first","reject a branch name that looks like an option")} else {fatalError("branch name")}
 let ghStandIn = work.appendingPathComponent("gh")

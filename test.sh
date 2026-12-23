@@ -7,7 +7,7 @@ PERCH_TEST_SOCKET_ROOT=$(mktemp -d /tmp/perch-bridge.XXXXXX)
 trap 'rm -rf "$bin" "$PERCH_TEST_SOCKET_ROOT"' EXIT
 swiftc -j 4 -D PERCH_TEST -module-cache-path /tmp/perch-swift-cache $(find Sources -name "*.swift" ! -name main.swift -print) Tests/main.swift Tests/Work.swift Tests/Share.swift Tests/Reach.swift Tests/Prices.swift Tests/Later.swift -o "$bin/check"
 # The parts share nothing, so they run side by side. Each has its own folder for Perch's files.
-parts="work share accounts remote phone hostile costs top trust five six options ways tools helpers"
+parts="work share accounts remote phone hostile costs top trust five six options ways tools helpers forges"
 for part in $parts; do
   mkdir -m 700 "$PERCH_TEST_SOCKET_ROOT/$part"
   PERCH_TEST_SOCKET_ROOT="$PERCH_TEST_SOCKET_ROOT/$part" "$bin/check" "--$part" > "$bin/$part.log" 2>&1 & echo $! > "$bin/$part.pid"

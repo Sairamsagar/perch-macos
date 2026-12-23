@@ -479,3 +479,81 @@ func testHelpers() throws {
     check(store.mood() == .working && store.moodText() == "Codex in app: Editing a.txt","it says what the agent does")
     store.useCompanion = false
 }
+
+func testForges() throws {
+    let files = FileManager.default
+    let top = files.temporaryDirectory.appendingPathComponent("perch-forges-"+UUID().uuidString).resolvingSymlinksInPath()
+    let real = Forge.tools
+    try files.createDirectory(at:top,withIntermediateDirectories:true)
+    defer {try? files.removeItem(at:top);Forge.tools = real}
+    func calls(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name+".args",encoding:.utf8)) ?? "" }
+    // Remotes
+    let lab = Forge(kind:.gitlab,host:"gitlab.com",path:"team/web/app")
+    check(["https://gitlab.com/team/web/app.git","git@gitlab.com:team/web/app.git","ssh://git@gitlab.com:22/team/web/app","https://oauth2:x@gitlab.com/team/web/app/"].allSatisfy { Forge.read($0) == lab },"read a GitLab remote")
+    check(Forge.read("https://gitlab.example.org:8443/a/b")?.host == "gitlab.example.org:8443" && Forge.read("git@github.com:me/app.git")?.kind == .github,"read a GitLab of one's own")
+    let azure = Forge(kind:.azure,host:"dev.azure.com",path:"org/My Project/app")
+    check(["https://org@dev.azure.com/org/My%20Project/_git/app","git@ssh.dev.azure.com:v3/org/My%20Project/app","https://org.visualstudio.com/DefaultCollection/My%20Project/_git/app"].allSatisfy { Forge.read($0) == azure },"read an Azure DevOps remote")
+    check(["https://bitbucket.org/a/b","git@evil.com:a/b","https://gitlab.com/a","https://gitlab.com/../b","https://dev.azure.com/a/b/c","https://dev.azure.com/a/%2D%2Dx/_git/c","https://notgitlab.com/a/b","file:///tmp/x"].allSatisfy { Forge.read($0) == nil },"leave other remotes alone")
+    check(azure.web == "https://dev.azure.com/org/My%20Project/_git/app" && lab.project == "projects/team%2Fweb%2Fapp","name the project")
+    check(["@/etc/passwd","x=@/etc/passwd"].map(Forge.safe) == [" @/etc/passwd","x= @/etc/passwd"] && Forge.safe("mail a@b =@c") == "mail a@b =@c","az never reads a file named in a message")
+
+    // A project with a stand-in server
+    func project(_ name:String,_ remote:String) throws -> String {
+        let folder = top.path+"/"+name, store = top.path+"/"+name+".git"
+        try files.createDirectory(atPath:folder,withIntermediateDirectories:true)
+        try "one\n".write(toFile:folder+"/a.txt",atomically:true,encoding:.utf8)
+        check(sh(folder,"init","-q","-b","main") && sh(folder,"add","-A") && sh(folder,"commit","-qm","one") && sh(folder,"init","-q","--bare",store) && sh(folder,"remote","add","origin",remote) && sh(folder,"config","url."+store+".insteadOf",remote) && sh(folder,"push","-q","-u","origin","main") && sh(folder,"config","user.email","t@localhost") && sh(folder,"config","user.name","T"),"prepare "+name)
+        try "two\n".write(toFile:folder+"/a.txt",atomically:true,encoding:.utf8)
+        return folder
+    }
+    let plan = Ship.Plan(branch:"perch/x",create:true,base:"main",files:["a.txt"],title:"@me fix",body:"Why",draft:true)
+    Forge.tools[.gitlab] = try standIn(top,"glab","""
+    case "$*" in
+    *"POST"*) echo '{"iid":7,"web_url":"https://gitlab.com/team/web/app/-/merge_requests/7"}';;
+    *"/merge_requests?"*) echo '[{"iid":3,"state":"merged"},{"iid":7,"state":"opened"}]';;
+    *"/merge_requests/7/merge"*) case "$*" in *sha=abc*) echo '{}';; *) echo '{"message":"SHA does not match HEAD of source branch"}'; exit 1;; esac;;
+    *"/merge_requests/7") echo '{"iid":7,"state":"opened","draft":true,"title":"Fix","web_url":"https://gitlab.com/team/web/app/-/merge_requests/7","target_branch":"main","sha":"abc","has_conflicts":false,"detailed_merge_status":"mergeable","head_pipeline":{"id":9,"status":"failed","web_url":"x"}}';;
+    *"/pipelines/9/jobs"*) echo '[{"name":"test","status":"failed","allow_failure":false,"web_url":"https://gitlab.com/team/web/app/-/jobs/55"},{"name":"lint","status":"failed","allow_failure":true,"web_url":""},{"name":"build","status":"success","web_url":""},{"name":"deploy","status":"manual","web_url":""}]';;
+    *"/jobs/55/trace") printf 'section_start:1:x\\nassert failed\\n';;
+    *"/issues?"*) echo '[{"iid":4,"title":"Slow","description":"It is slow","web_url":"https://gitlab.com/team/web/app/-/issues/4","author":{"username":"sam"}},{"iid":5,"title":"No","web_url":"https://evil.test/5"}]';;
+    *"mr update"*) echo ok;;
+    *) echo '{"squash_option":"default_off"}';;
+    esac
+
+    """)
+    let web = try project("web","https://gitlab.com/team/web/app.git")
+    guard case .success(let state) = Ship.state(web) else {return check(false,"read the GitLab project")}
+    check(state.forge == lab && state.repository == "team/web/app" && state.needsBranch,"know that it is on GitLab")
+    let opened = Ship.publish(web,plan)
+    check((try? opened.get()) == "https://gitlab.com/team/web/app/-/merge_requests/7" && calls("glab").contains("source_branch=perch/x") && calls("glab").contains("title=Draft: @me fix"),"open a draft merge request")
+    guard let pull = Ship.pull(web) else {return check(false,"read the merge request")}
+    check(pull.number == 7 && pull.open && pull.draft && pull.head == "abc" && pull.mergeable == "MERGEABLE" && pull.checks.map(\.bucket) == ["fail","skipping","pass","skipping"],"read its jobs, and forgive the optional one")
+    check(Ship.message(web,pull).contains("assert failed") && !Ship.message(web,pull).contains("section_start"),"send the failed job's output")
+    check(Ship.methods(web) == ["squash","merge"] && Ship.merge(web,pull,"squash") == nil && calls("glab").contains("squash=true"),"merge the commit on screen")
+    var moved = pull;moved.head = "old"
+    check(Ship.merge(web,moved,"merge")?.message.contains("SHA does not match") == true && Ship.merge(web,pull,"rebase") != nil && Ship.ready(web,pull) == nil,"never merge another commit")
+    let issues = try Issues.project(web,search:"a b&c").get()
+    check(issues.map(\.key) == ["4"] && issues[0].closing == "Closes #4" && issues[0].label == "#4" && calls("glab").contains("search=a%20b%26c"),"start from a GitLab issue")
+
+    Forge.tools[.azure] = try standIn(top,"az","""
+    H=$(cat '\(top.path)/head' 2>/dev/null || echo abc)
+    R='{"pullRequestId":12,"status":"active","isDraft":false,"title":"Fix","targetRefName":"refs/heads/main","mergeStatus":"succeeded","lastMergeSourceCommit":{"commitId":"'$H'"}}'
+    case "$*" in
+    *"pr create"*|*"pr show"*|*"pr update"*) echo "$R";;
+    *"pr list"*) echo "[$R]";;
+    *"policy list"*) echo '[{"status":"running","configuration":{"isEnabled":true,"type":{"displayName":"Build"},"settings":{"displayName":"CI"}}},{"status":"queued","configuration":{"isEnabled":true,"type":{"displayName":"Minimum number of reviewers"}}}]';;
+    esac
+
+    """)
+    let desk = try project("desk","https://org@dev.azure.com/org/My%20Project/_git/app")
+    check((try? Ship.publish(desk,plan).get()) == "https://dev.azure.com/org/My%20Project/_git/app/pullrequest/12" && calls("az").contains("--title= @me fix") && calls("az").contains("--project My Project"),"open a pull request on Azure DevOps")
+    guard let other = Ship.pull(desk) else {return check(false,"read the Azure pull request")}
+    check(other.number == 12 && other.base == "main" && other.pending && other.checks.map(\.name) == ["CI"],"follow its build, not its reviewers")
+    check(Ship.merge(desk,other,"merge") == nil && calls("az").contains("--status completed --squash false"),"complete it")
+    try "def".write(toFile:top.path+"/head",atomically:true,encoding:.utf8)
+    check(Ship.merge(desk,other,"merge")?.message.contains("changed since") == true,"look again before completing")
+
+    // Without the tools
+    Forge.tools = [:]
+    check(Forge.isForm(lab.form(plan)) && lab.form(plan).contains("perch/x") && Forge.isForm(azure.form(plan)) && !Forge.isForm(pull.url),"fall back to the site's own form")
+}

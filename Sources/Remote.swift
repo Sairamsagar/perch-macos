@@ -352,7 +352,7 @@ extension Store {
         remoteFolder = UserDefaults.standard.string(forKey:"remoteFolder."+host) ?? "~/"
         if !Remote.agents.contains(agent) {agent = .claude}
         separate = false;attachment = nil;jobDraft = nil
-        if let chosen = chosenIssue,chosen.source == .github {dropIssue()}
+        if let chosen = chosenIssue,chosen.source != .linear {dropIssue()}
     }
 }
 
