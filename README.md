@@ -1,104 +1,147 @@
-# Perch 2.0 for Mac
+<p align="center">
+  <img src="Assets/Perch.svg" width="96" alt="Perch hummingbird logo">
+</p>
 
-Perch is an independent SwiftUI app inspired by [Mote](https://trymote.app/). It targets Apple silicon and macOS 14 or later. Connect your own provider CLIs to see sessions, review requests, browse your inbox and start follow-ups.
+<h1 align="center">Perch</h1>
 
-![Perch’s Next page, with sample sessions](Site/preview/14-Next.png)
+<p align="center">
+  Watch and steer your coding agents from the notch of your Mac.<br>
+  Free, open source, and no Perch account.
+</p>
 
-**Build and install.** On an Apple silicon Mac with current Xcode command-line tools, run `./build.sh`. Unzip `Site/Perch.zip` and move Perch.app into Applications. The generated app is ad hoc signed for local use. A public installer needs Developer ID signing and notarization. Launch Perch or press **Control Option Space** once it is running. Perch launches compact. Click either side of the camera to open the full tray immediately, even during the hover delay. Escape and the × button collapse it. Pin keeps it open. Settings contains Quit Perch and the optional animated companions. Turning on companions restores the previously selected character.
+<p align="center">
+  <a href="https://github.com/Sairamsagar/perch-macos/actions/workflows/ci.yml"><img src="https://github.com/Sairamsagar/perch-macos/actions/workflows/ci.yml/badge.svg?branch=main" alt="macOS checks"></a>
+  <a href="https://github.com/Sairamsagar/perch-macos/actions/workflows/codeql.yml"><img src="https://github.com/Sairamsagar/perch-macos/actions/workflows/codeql.yml/badge.svg?branch=main" alt="Swift security scan"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-**Peek on hover** is enabled by default. Rest the pointer over the collapsed strip for half a second, or set your own delay in Settings, from 0.1 to 3600 seconds. A small preview shows active work, pending reviews or provider availability. Move into it to keep it open. Move away for 210 ms to retract it, or click to open the full panel. Hover leaves keyboard focus in your editor. After you press Escape, move out and back to peek again. Disable Peek on hover in Settings to use clicks alone. Reduce Motion in macOS skips the animations and keeps the same wait.
+<p align="center">
+  <img src="Site/preview/14-Next.png" width="604" alt="Perch Next page with sample coding sessions">
+</p>
 
-**Multiple displays.** A compact Perch strip appears on each extended display, for any number of displays. On a MacBook display it stays beside the camera. On a display without a notch it starts below the menu bar, and you can drag it anywhere on that screen. The tray opens from wherever you leave it. Drop the strip near its original spot to reset it. **Settings → Displays** also sets a position from a menu, shows a strip only while agents are busy, or hides it. Perch remembers each display separately, so unplugging a monitor or changing its resolution keeps your layout.
+[What it does](#what-it-does) · [Install](#install) · [First run](#first-run) · [Supported agents](#supported-agents) · [Privacy](#privacy-and-security) · [Help wanted](#help-wanted) · [Contribute](#contribute)
 
-Click a strip or move the pointer to that display and press **Control Option Space** to open the tray there. All displays share Sessions, Inbox and your draft. Mirrored screens share the source widget.
+## What it does
 
-See the [design sources, architecture and motion measurements](Design/README.md) or open the [offline preview](Site/index.html) to compare 14-inch and 16-inch layouts.
+If you run coding agents such as Codex, Claude Code or Gemini CLI, you probably have several terminals open and keep checking which one needs you. Perch puts them in one small panel at the top of your screen.
 
-## Getting started
+- **Next.** Open Perch and see what needs you first: blocked requests, failed runs and finished replies.
+- **Sessions.** See which agents are working, finished or waiting for you.
+- **Approvals.** Read a tool request and allow or deny it without hunting for the right terminal.
+- **Inbox.** Collect finished work, images and queued follow-ups in one place.
+- **Chat.** Start a new chat with any installed agent, from a GitHub or Linear issue, or on a schedule. Hand work over to another agent.
+- **Changes.** Read what an agent changed in a Git folder and send comments back to it. Undo any turn, run your tests after each one, or open a pull request.
+- **Usage.** See plan limits and reset times for Claude Code, Codex, Antigravity and Grok Build, plus reported tokens for every agent.
+- **Every display.** Show the strip on each screen and drag it where you like on displays without a notch.
+- **Extras.** Start local dev servers, view the iOS Simulator and compare two screenshots.
 
-- **Next** opens first and answers one question: what should I do now? A request that blocks an agent comes first, then failed runs, paused messages, finished replies from the last 12 hours, and plan windows above 85%. Opening a session marks its reply as read. Use the check mark or **Clear replies** to dismiss them, and a newer reply brings a session back.
-- **Providers** shows every supported CLI. The featured provider follows your last selection in the composer. Select any card for its local launch command, setup guide, sessions and New chat. The copy icon beside the path gives you a quoted Terminal command for first-time sign-in.
-- **New chat** lets you choose an installed CLI and a trusted project folder. Type a message and press Command Return. Sign in through the CLI first. The project’s code, instructions and tools can run with your local permissions. Prompts and attachments use the CLI’s provider and plan.
-- **Sessions** shows work that needs a response first, then running and completed sessions. Click a row for the latest reply, usage, elapsed session time and available subagent details. Use the Terminal icon to copy a resume command. Use the paperclip, clipboard button or Command V for an image where supported.
-- **Inbox** keeps completion cards, photos, comparisons and queued follow-ups. Review a paused message before sending. Quit and relaunch pauses pending sends to avoid duplicate work. A live terminal approval expires after about 115 seconds and falls back to the CLI’s own handling. A pending approval cannot outlive its requesting process.
-- **Chat** lists local conversation copies. The trash button removes that chat copy and associated completion cards. Source logs remain under the agent’s control and can still appear in Sessions.
-- **Usage** starts with your account: the plan, each limit with its percentage and reset time, and any free resets, for Claude Code, Codex, Antigravity and Grok Build. Perch asks each installed CLI, which uses its own sign-in. It reads no token or cookie, starts no session and sends no prompt. It checks when you open the page and every 10 minutes, which you can turn off in Settings. Grok reports no percentage on its free plan. Below that are local session counts and reported tokens for all 13 providers. A dash means no count was reported. Choose a row to see session details and reported cached input, total input and generated output. Perch reuses the selected thread for follow-ups and shows cache counts supplied by the provider. Codex and Claude rows also include plan windows. Codex reads logs and protocol events. Connect Claude limits uses the [Claude Code status line](https://code.claude.com/docs/en/statusline), keeps an existing custom status line intact, and only receives usage when the CLI supplies it. Restart Claude after connecting. Costs are estimates. Codex uses [standard short-context API prices](https://developers.openai.com/api/docs/pricing) for four recognized model IDs as of December 17, 2026. Actual subscription usage, context tiers, discounts and pricing changes can differ. Other costs come from the CLI or its local database.
-- **Usage in the strip** shows the plan limit closest to running out, beside the camera or on the floating strip. Settings can pin one provider or hide it. **Alerts** appear when a limit passes 75% and 90% and when it resets. Type any percentages you like in Settings.
-- **Changes** opens from a session and compares its folder with the last commit, or with the commit from before the session started. It includes your own edits in that folder. Click a line to add a comment, then send all comments in one message. Perch queues it if the agent is still working. The page has more tabs:
-  - **Undo** lists a restore point from before each turn of a chat started in Perch, and of a terminal agent connected in Settings. Choose one to see what would change, then confirm. Perch saves your current files first. Undo covers tracked and new files. It leaves ignored files, submodules, commits and new files over 25 MB alone. Perch keeps 60 points per project for up to 14 days in its own folder. Turn this off or delete them all in Settings.
-  - **Tests** runs a command you choose after each turn that changes files. It is off until you turn it on for a project. The command runs with your full access and can run code the agent just wrote, so use it only in projects you trust. Chats started in Perch are corrected automatically. A terminal session shows the result and lets you send it.
-  - **Pull request** needs a GitHub remote named origin and [GitHub’s command line tool](https://cli.github.com), signed in. Without the tool, Perch pushes the branch and opens GitHub’s form. Files that may hold a secret start unticked. Perch never forces a push, and your project’s own Git hooks run as usual.
-- **Work in a separate copy**, in New chat, makes a Git worktree from your last commit under `~/.perch/workspaces`, which you can change in Settings. List ignored files to copy, such as `.env`, in a `.worktreeinclude` file. Use **Merge** in Changes to bring the work back. Removing a copy commits what is left to its branch, then moves the folder to the Trash.
-- **Start from an issue**, in New chat, lists a project's open GitHub issues through GitHub’s command line tool, or the Linear issues assigned to you. Linear needs a personal API key, which Perch keeps in your Keychain. Choosing an issue writes the first message for you to check before you send it. A pull request made from that chat closes the issue when it merges.
-- **Second opinion**, in Changes, asks Codex or Claude Code to review what a session changed. The reviewer can read the project but not change it, and it uses that provider's plan. Tick the notes you agree with, then send them to the working agent.
-- **Hand off**, in a session, opens a new chat with another agent in the same folder. Perch writes a summary of the requests and the files changed so far. Edit it, then send it.
-- **Recurring jobs** start from **Repeat on a schedule** in New chat and are listed in Chat. Perch must be open. A job that comes due while the Mac sleeps runs when it wakes, up to 6 hours late. A job is skipped, with a note, while its last run is still working or its provider is at a plan limit. Permission requests still wait for you.
-- **Go to window** finds the process behind a session. It selects the tab in Terminal and iTerm2, opens the project window in an editor, and opens the thread in the Codex app. Claude's desktop app has no documented link to an existing Code session, so Perch brings the app forward. If nothing is running, it copies the resume command. macOS asks once before Perch may select a terminal tab.
-- **Continue after a reset** appears when a plan limit stops a Claude Code or Codex session. Perch sends “Continue” a minute after the reset, and waits longer if another limit is still used up. It is off by default for every session and can be turned on in Settings. It uses your plan and may run tools.
-- **Free Codex resets** granted by OpenAI can be spent from Usage. Perch asks first, because a reset can't be returned.
-- **Autopilot** is opt-in per session. Open a stopped or completed Codex or Claude session, select Autopilot, and choose an upcoming reset. Perch sends one continuation a minute after that reset. It can use paid quota and may run tools. Use it only if the original CLI is no longer continuing the task itself. It holds a scheduled message for review if the session advances, the app restarts, or the reset is missed by over 30 minutes. The Mac can sleep normally. When it wakes, Perch checks whether the follow-up is still due. Cancel in Inbox.
-- **Servers** lists local TCP listeners and opens HTTP services. Add a trusted folder containing package.json. Review the script and confirm before launching. Perch chooses npm, pnpm, Bun or Yarn from the package declaration or lockfile. Start, restart, stop and the latest 500 lines of logs apply to scripts launched here. Quit stops managed processes. System services and unrelated listeners are left alone.
-- **Simulator** needs full Xcode and a booted iOS runtime. Choose a device to view refreshed screenshots, change light or dark mode, save a screenshot or start and stop a video. Reveal capture opens the saved file’s folder. The view uses periodic simctl screenshots. Video uses simctl recordVideo.
-- **Compare** accepts two screenshots. Drag across them, use the slider, or enable Difference to see changed pixels. Use matching dimensions for accurate alignment.
+Perch is a companion to the agents' own command-line tools (CLIs). It does not include any agent, account or subscription. You install and sign in to the ones you want.
 
-## Agent setup
+## Install
 
-Perch looks for CLIs in ~/.local/bin, ~/.opencode/bin, ~/.amp/bin, ~/.droid/bin, /opt/homebrew/bin, /usr/local/bin the Perch-specific folder under ~/Library/Application Support/Perch/Providers/bin and system locations. The Perch ZIP contains the widget and artwork. Each Mac needs its own CLI installations and provider accounts.
+> **Perch is in beta and is built from source for now.** There is no signed, ready-to-download app yet. Building takes a few commands and does not need full Xcode or an Apple developer account.
 
-Install the CLIs you want from the guide on each provider card, then authenticate from the provider’s Terminal CLI. Gemini and Qwen also need Node.js on the CLI search path. Perch discovers local executable paths. Provider accounts and login sessions stay with the CLI.
+**You need**
 
-For Codex, Claude Code, Gemini CLI or Grok Build, open **Settings → Terminal connections**. Click **Connect**, review the path, and confirm. Use **Update** if an older connection is missing events. Restart the CLI. In Codex review and trust the hook using /hooks. This is optional for chats started in Perch. Grok’s extra pre-tool check requires its hook.
+- a Mac with Apple silicon (M1 or later)
+- macOS 14 or later
+- a recent version of Apple's Command Line Tools
 
-The app backs up an existing JSON file as a sibling .perch-UUID.bak before updating it. Unsupported or symlinked settings files are left untouched. Use the copy icon for manual merging. Disconnect before moving the app. Disconnect only removes hook entries for this executable. If you moved the app first, remove the old command from the agent’s settings. Managed policies or other clients may block hooks.
-
-Project rules require a separate explicit decision in the approval card. An exact command matches only that text, agent and folder. A suffix of :* permits additional simple arguments for the displayed prefix. Broader patterns can approve unanticipated actions. Compound shell syntax does not match. Revoke rules in settings. A one-time decision never saves a rule. Denial notes are sent only by transports that support them. An ACP client offering only a permanent grant receives a cancellation.
-
-## Command line
-
-Use **Settings → Copy perch shell alias** and paste into a shell, or run the executable at Perch.app/Contents/MacOS/Perch directly. Start the app first. The alias is local to that shell unless you save it.
+**1. Install the Command Line Tools.** Skip this if you already have them.
 
 ```sh
-perch notify "Finished reviewing the release"
-perch proof ./before.png ./after.png
-perch photos ./screen1.png ./screen2.png
-perch watch my-command argument
+xcode-select --install
 ```
 
-The last form runs the supplied program with its arguments and posts its exit status. It can wrap a one-shot Aider, Auggie, Cline, Goose, OpenHands or custom command. It reports process exit for an interactive shell, not every turn. Explicit photos and comparisons retain local file references. Keep those files available. The optional viewed-image setting copies images reported by compatible Claude and Codex post-tool hooks. Turning it off removes these copies.
+**2. Download the source and build it.**
 
-## Local storage and scope
+```sh
+git clone https://github.com/Sairamsagar/perch-macos.git
+cd perch-macos
+./build.sh
+```
 
-The Unix socket under ~/Library/Application Support/Perch is limited to the signed-in macOS user. The app uses no Perch account, analytics or public listener. Agents still contact their providers. Perch itself contacts Linear only when you add a key and open its issue list. Local files include activity.json for cards, queued messages, rules, test commands, recurring jobs, linked issues and chat history, Restore for copies of changed files that undo needs, Paste-*.png for pasted images, Viewed-* for opt-in screenshots, and Captures for Simulator output. These files can contain private code and messages. Quit the app before manually clearing stored files. Other apps running as the same user may be able to access them.
+**3. Copy the app to Applications and open it.**
 
-**Site/index.html** is an offline interactive sample with a link to **Site/Perch.zip**. Build once to make the local app download available. See [Compatibility and validation](COMPATIBILITY.md) for exact coverage and limitations.
+```sh
+ditto -x -k Site/Perch.zip /Applications
+open /Applications/Perch.app
+```
 
-## Check Mac resource use
+Perch has no Dock icon. Look for the small strip around the camera at the top of your screen, or at the top center if your display has no notch.
 
-Open the Memory or Energy pane in macOS Activity Monitor and search for **Perch**. Check Memory, Energy Impact and Preventing Sleep. For repeatable CPU, memory, wakeup and power samples, run `./Tests/resources.sh 31` from this directory. Run it once with the tray compact and once with Providers open. The first CPU sample establishes a baseline. See the [14-inch Mac measurements](Design/Resources.md) for the results and test conditions.
+To update, remove or troubleshoot Perch, see the [install and build guide](BUILDING.md).
 
-Perch updates local history in batches when provider files change. The compact status is static, and the hover ribbon settles after opening. Session and Inbox age labels refresh together every 30 seconds while their page is visible. Perch keeps the tray ready for quick clicks. macOS memory pressure can release the hidden dashboard. The Simulator preview is scaled down and stops fetching frames when its view closes. Saved screenshots and recordings retain their original resolution.
+## First run
+
+1. **Install at least one agent.** Pick one from [Supported agents](#supported-agents) and follow its guide.
+2. **Sign in to it in Terminal.** Run its command once, for example `claude` or `codex`, and complete its sign-in. Perch never asks for your password or API key.
+3. **Open Perch.** Click the strip or press **Control Option Space**. Your agent should show as installed under **Providers**.
+4. **Start a chat.** Choose **New chat**, pick a project folder you trust, type a message and press **Command Return**.
+5. **Optional: connect your terminal sessions.** To get approvals and updates from Codex, Claude Code, Gemini CLI or Grok Build sessions you start in Terminal, open **Settings → Terminal connections**, click **Connect**, and restart that CLI. Perch backs up the settings file before it changes it.
+
+The [user guide](Docs/GUIDE.md) explains every page and setting.
+
+## Supported agents
+
+| Agent | Command | Set it up |
+|---|---|---|
+| Codex | `codex` | [Guide](https://developers.openai.com/codex/cli/) |
+| Claude Code | `claude` | [Guide](https://code.claude.com/docs/en/overview) |
+| Grok Build | `grok` | [Guide](https://x.ai/cli) |
+| Copilot CLI | `copilot` | [Guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) |
+| opencode | `opencode` | [Guide](https://opencode.ai/docs/) |
+| Gemini CLI | `gemini` | [Guide](https://geminicli.com/docs/) |
+| Kilo Code | `kilo` | [Guide](https://kilo.ai/docs/code-with-ai/platforms/cli) |
+| Qwen Code | `qwen` | [Guide](https://qwenlm.github.io/qwen-code-docs/en/users/overview/) |
+| Kiro (new chats only) | `kiro-cli` | [Guide](https://kiro.dev/docs/getting-started/installation/) |
+| Antigravity | `agy` | [Guide](https://antigravity.google/) |
+| Factory Droid | `droid` | [Guide](https://docs.factory.com/) |
+| Devin | `devin` | [Guide](https://docs.devin.ai/cli) |
+| Amp | `amp` | [Guide](https://ampcode.com/manual) |
+
+Features differ between agents. [Compatibility](COMPATIBILITY.md) lists what was tested and what was not.
+
+## Privacy and security
+
+- Perch has no account, analytics or public network listener.
+- Your sessions, drafts and images stay on your Mac in `~/Library/Application Support/Perch`. They can contain private code, so treat that folder accordingly.
+- To show plan limits, Perch asks your installed CLIs, which use their own sign-in. It doesn't read your credentials. You can turn off the regular check in Settings.
+- Agents still send your prompts and attachments to their own providers, under your plan with them.
+- Agents run with your macOS permissions. Only use project folders you trust, and read a request before you allow it.
+
+Found a security problem? Please [report it privately](https://github.com/Sairamsagar/perch-macos/security/advisories/new) instead of opening an issue. See the [security policy](SECURITY.md).
+
+## Help wanted
+
+Perch works today, and these are the areas where help matters most:
+
+- **A ready-to-install app.** Set up Developer ID signing and Apple notarization so people can download Perch without building it.
+- **Agent setup reports.** Tell us which agents and versions work for you, and where sign-in or setup was confusing.
+- **More Macs.** Try Perch on macOS 14 and later, different screen sizes and external displays.
+- **Simulator testing.** Live preview, screenshots and recording still need checking on a Mac with full Xcode.
+- **Sessions and Inbox.** Suggest better grouping and navigation.
+
+The [roadmap](Docs/ROADMAP.md) has more detail.
 
 ## Contribute
 
-Bug reports and feature ideas are welcome. See the [contributor guide](CONTRIBUTING.md), [security policy](SECURITY.md), [changelog](CHANGELOG.md), and [license](LICENSE). Provider artwork has its own [attribution and notices](Assets/NOTICE.txt).
+- **Something broken?** [Report a bug](https://github.com/Sairamsagar/perch-macos/issues/new?template=bug.yml).
+- **Have a suggestion?** [Share an idea](https://github.com/Sairamsagar/perch-macos/issues/new?template=idea.yml) or [start a discussion](https://github.com/Sairamsagar/perch-macos/discussions).
+- **Want to write code?** Branch from `develop`, make your change and open a pull request back to `develop`. The [contributor guide](CONTRIBUTING.md) has the steps and checks.
 
-## Build and test
+`main` holds reviewed versions. `develop` holds the next one.
 
-Use the macOS command-line tools from this directory. The bridge test uses a temporary socket. Use `--file-events` for an isolated filesystem test or `--history` to also read your local session summaries. The server test runs a temporary Node script. The bridge test denies a simulated request. The Python checks initialize the CLIs with temporary home directories without starting a chat.
+## More documentation
 
-```sh
-./build.sh
-./test.sh --history --server --bridge --providers
-python3 Tests/handshake.py
-python3 Tests/providers.py
-python3 Tests/assets.py
-./Tests/motion.sh
-./Tests/motion.sh --live-hover
-./Tests/motion.sh --displays
-./Tests/motion.sh --external
-./Design/preview.sh
-```
+| Read this | For |
+|---|---|
+| [Install and build guide](BUILDING.md) | Building, updating, removing, troubleshooting and running the tests |
+| [User guide](Docs/GUIDE.md) | Every page, setting and command-line option |
+| [Compatibility](COMPATIBILITY.md) | What was tested with each agent |
+| [Design notes](Design/README.md) | Architecture, design sources and performance measurements |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
-The optional --providers flag asserts that all 13 CLIs are available locally. The motion test briefly displays a separate widget with synthetic data. The live hover check positions a temporary panel under the system pointer for about four seconds. Keep the pointer still during that check. Run ./Tests/motion.sh --live-click to click the expanded preview in the temporary test. The preview script writes 48 Retina renders to a temporary directory. Both run separately from the release build.
+## License and credits
 
-The build script signs and verifies the staged app before generating Site/Perch.zip. A synced workspace can add Finder metadata to its app copy. Use the ZIP for a clean installation. The icon is included. To regenerate it, run `node Design/export-icons.cjs` with Sharp installed, then `iconutil -c icns /tmp/PerchNext.iconset -o Perch.icns`.
+Perch is available under the [MIT License](LICENSE). It is an independent project inspired by [Mote](https://trymote.app/) and is not affiliated with Mote or with any agent provider. Provider logos belong to their owners and have their own [notices](Assets/NOTICE.txt).
