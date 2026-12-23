@@ -50,6 +50,9 @@ struct ApprovalView:View {
                             }
                         }
                         DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
+                    } else if !request.command.isEmpty {
+                        CommandPartsView(parts:CommandReader.parts(request.command,in:request.folder))
+                        DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
                     } else {
                         Text(verbatim:request.details).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }
