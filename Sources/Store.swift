@@ -293,6 +293,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     #endif
     @ObservationIgnored var panelOpen: ()->Bool = {false}
     @ObservationIgnored var frontApp: ()->String? = {NSWorkspace.shared.frontmostApplication?.bundleIdentifier}
+    /// The list of old sessions to put away.
+    var cleaning = false
     var show: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var choosing = false
@@ -379,6 +381,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         scheduleRemote()
     }
 
+    func refreshAll() {refreshHistory(nil)}
     private func refreshHistory(_ paths: [String]?) {
         guard watch, !quitting else { return }
         if let paths {

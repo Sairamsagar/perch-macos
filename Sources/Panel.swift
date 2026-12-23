@@ -186,7 +186,7 @@ struct Panel:View {
                 NextView(store:store).environment(\.activityClock,showing ? playback:nil)
             }
             ProviderGrid(store:store).onPage(.providers,store.page)
-            VStack(spacing:12) {SessionList(store:store)}
+            VStack(spacing:12) {if store.cleaning {CleanupView(store:store)} else {SessionList(store:store)}}
                 .environment(\.activityClock,showing && store.page == .sessions ? playback:nil)
                 .onPage(.sessions,store.page)
             UsageView(store:store)

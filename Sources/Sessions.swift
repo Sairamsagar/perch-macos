@@ -57,6 +57,7 @@ struct SessionList:View {
                     Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                 }.contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Provider")
+            Glyph("archivebox","Clean up old sessions") {store.cleaning = true}
         }.padding(.horizontal,10).frame(height:36).surface(10)
             // Subagents have logs of their own, and their cost belongs to the session.
             .onAppear {store.loadUsage(olderThan:300)}
