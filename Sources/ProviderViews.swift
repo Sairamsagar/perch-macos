@@ -121,6 +121,13 @@ struct ProviderDetails:View {
                             Caption("Reported tokens")
                             Text(summary.tokenText).font(.title3.weight(.medium)).monospacedDigit()
                         }.frame(maxWidth:.infinity,alignment:.leading)
+                        let priced = summary.sessions.filter { $0.cost != nil }
+                        if !priced.isEmpty {
+                            VStack(alignment:.leading,spacing:4){
+                                Caption("Cost")
+                                Text(money(priced.compactMap(\.cost).reduce(0,+),exact:priced.allSatisfy(\.costExact))).font(.title3.weight(.medium)).monospacedDigit()
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }
                         Image(systemName:"chevron.right").font(.caption).foregroundStyle(muted)
                     }.padding(14).surface()
                 }.buttonStyle(.plain).help("View sessions")
@@ -137,11 +144,12 @@ struct ProviderDetails:View {
                             Button {store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)
                         }
                     }
-                    Text("Totals include cached tokens when reported. Codex costs are estimates at recognized API rates. Other costs come from the CLI.").font(.caption).foregroundStyle(muted)
+                    Text("Totals include cached tokens when reported. Costs with ≈ are estimates at API prices of \(Price.checked). The others come from the CLI. Neither is a charge to your plan.").font(.caption).foregroundStyle(muted)
                 }
+                if path != nil,Account.agents.contains(agent) {AccountsView(store:store,agent:agent)}
                 Caption("Connection")
                 if let path {
-                    Text("Run the CLI in Terminal to sign in if needed. Perch uses its current account.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                    Text("Run the CLI in Terminal to sign in if needed. Quindeo uses its current account unless you choose another for a project.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                     HStack {
                         Text(path.replacingOccurrences(of:home,with:"~")).font(.system(size:11.5,design:.monospaced)).lineLimit(1).truncationMode(.middle).help(path)
                         Spacer()
@@ -165,19 +173,28 @@ struct ProviderDetails:View {
 }
 
 extension Panel {
-    var composer:some View {
-        VStack(alignment:.leading,spacing:12) {
+    @ViewBuilder var composer:some View {
+        if store.pickingIssue {IssuePicker(store:store)} else {newChat}
+    }
+    private var newChat:some View {
+        ScrollView {newChatOptions}.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
+    }
+    private var newChatOptions:some View {
+        VStack(alignment:.leading,spacing:11) {
+            LinkedNote(store:store)
+            if let fork = store.fork {ForkCard(store:store,fork:fork)} else {
             HStack(spacing:7) {
                 Caption("Provider")
                 Spacer()
-                Text(store.agent.rawValue).fontWeight(.semibold)
-                Dot(color:store.installed.contains(store.agent) ? mint:amber)
+                Text(store.rivals.count > 1 ? "\(store.rivals.count) agents":store.agent.rawValue).fontWeight(.semibold)
+                Dot(color:store.machine != nil || store.installed.contains(store.agent) ? mint:amber)
             }
             let installed = store.installed
             HStack(spacing:2) {
-                ForEach(Agent.allCases){ a in
-                    let selected = a == store.agent
+                ForEach(store.machine == nil ? Agent.allCases:Remote.agents){ a in
+                    let selected = store.rivals.isEmpty ? a == store.agent:store.rivals.contains(a)
                     Button {
+                        if !store.rivals.isEmpty {if installed.contains(a) {store.toggleRival(a)};return}
                         store.agent = a
                         if !a.images {store.attachment = nil}
                         store.notice = ""
@@ -186,18 +203,59 @@ extension Panel {
                             .frame(maxWidth:.infinity,minHeight:33)
                             .background(selected ? mint.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:8))
                             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(selected ? mint:.clear))
-                            .opacity(installed.contains(a) ? 1:0.48).contentShape(Rectangle())
+                            .opacity(store.machine != nil || installed.contains(a) ? 1:0.48).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(a.rawValue).accessibilityAddTraits(selected ? .isSelected:[]).help(a.rawValue)
                 }
             }.padding(4).surface(11)
-            Caption("Project")
+            MachineMenu(store:store)
+            Caption(store.machine == nil ? "Project":"Project folder on \(store.machine!)")
+            if store.machine != nil {
+                TextField("~/project",text:$store.remoteFolder).textFieldStyle(.plain).font(.system(size:12.5,design:.monospaced)).padding(12).surface(11).accessibilityLabel("Project folder")
+            } else {
             Button { if let url = store.pick(true) { store.folder = url.path } } label:{
                 HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
             }.buttonStyle(.plain)
-            if !store.installed.contains(store.agent) {
+            if store.continuing == nil {AlsoFolders(store:store)}
+            AccountMenu(store:store,agent:store.agent,folder:store.folder)
+            }
+            }
+            if let from = store.continuing {
+                Text((from == store.agent ? "A fresh chat in the same folder. ":"Takes over from \(from.rawValue) in the same folder. ")+" Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+            } else if store.machine == nil && store.fork == nil && store.rivals.isEmpty {
+                HStack(spacing:8) {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("Work in a separate copy").fontWeight(.medium)
+                        Text(store.separate ? "Starts from your last commit, on its own branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
+                    }
+                    Spacer(minLength:4)
+                    if store.separate && store.jobDraft == nil {
+                        TextField("Name (optional)",text:$store.workspaceName).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal,9).frame(width:150,height:28).surface(8)
+                    }
+                    Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+            }
+            if store.machine == nil && store.fork == nil && store.continuing == nil && (store.separate || store.rivals.count > 1) {SetupCommandField(store:store).id(store.folder)}
+            RivalToggle(store:store)
+            if let issue = store.chosenIssue {
+                HStack(spacing:7) {
+                    Text(issue.label).font(.system(size:11.5,design:.monospaced)).foregroundStyle(mint)
+                    Text(verbatim:issue.title).lineLimit(1)
+                    Spacer(minLength:4)
+                    Glyph("xmark","Remove this issue") {store.dropIssue()}
+                }.font(.system(size:12)).padding(.leading,10).padding(.trailing,4).frame(height:32).surface(9)
+            }
+            if store.machine == nil && store.fork == nil && store.rivals.isEmpty {JobEditor(store:store)}
+            if store.machine == nil && store.fork == nil && store.rivals.isEmpty && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
+                HStack(spacing:8) {
+                    Button("Start from an issue…") {store.pickingIssue = true}.buttonStyle(Press())
+                    Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())
+                }
+            }
+            if store.machine != nil {Text("The agent runs there with that account’s permissions, and its requests come to Quindeo. Changes, undo, tests and pull requests work only for projects on this Mac.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
+            else if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {
-                Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                if !store.trusts(store.folder) {Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
             }
             Spacer(minLength:1)
         }

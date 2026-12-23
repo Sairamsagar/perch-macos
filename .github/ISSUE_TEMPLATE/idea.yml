@@ -1,12 +1,12 @@
 name: Feature idea
-description: Suggest an improvement to Perch
+description: Suggest an improvement to Quindeo
 title: "[Idea] "
 body:
   - type: textarea
     id: task
     attributes:
       label: What are you trying to do?
-      description: Describe the workflow and where Perch could help.
+      description: Describe the workflow and where Quindeo could help.
     validations:
       required: true
   - type: textarea

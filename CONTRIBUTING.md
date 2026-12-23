@@ -1,4 +1,4 @@
-# Contributing to Perch
+# Contributing to Quindeo
 
 Bug reports, usability fixes and ideas are welcome. For a larger change, start with a feature issue so maintainers can discuss its scope. Use synthetic sessions and avoid uploading provider settings, credentials, private logs or unredacted screenshots.
 

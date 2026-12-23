@@ -15,6 +15,11 @@ struct Turn:Identifiable,Codable {
     var image:URL?
     var at:Date?
     var held = false
+    /// Waits for a plan limit to open again. Optional, so older queues decode.
+    var resume: Bool?
+    static let goOn = "Continue where you left off."
+    /// Quindeo wrote this one, to go on after a limit. Words the user changed are theirs.
+    var automatic: Bool { (resume == true || at != nil) && text == Self.goOn && image == nil }
     enum Action {case wait,hold,deliver}
     func action(_ s:Session,at now:Date) -> Action {
         if held || s.agent != session.agent || s.id != session.id || s.folder != session.folder {return .wait}
@@ -54,7 +59,41 @@ struct LocalStateFile:Codable {
     var messages = [String:[String]]()
     var claudeUsage:Session?
     var keepImages = false
-    #if PERCH_TEST
+    /// Optional, so state files written before 2.0 still decode.
+    var reviewed: [String:Date]?
+    var plans: [String:PlanReport]?
+    var limitMarks: [String:LimitMark]?
+    var continued: [String:Date]?
+    var workspaces: [Workspace]?
+    /// Keyed by project folder.
+    var checks: [String:ProjectCheck]?
+    var pulls: [PullWatch]?
+    /// The issue each session works on.
+    var issues: [String:Issue]?
+    var jobs: [Job]?
+    var tasks: [BoardTask]?
+    var budgets: [Budget]?
+    var accounts: [Account]?
+    /// The account folder for "agent|project". A missing one means the main account.
+    var projectAccounts: [String:String]?
+    var machines: [Machine]?
+    /// The latest days each agent was used, to pick the ones in the strip.
+    var agentDays: [String:[Int]]?
+    /// Folders the user said an agent may start in.
+    var trusted: [String]?
+    var spaces: [Space]?
+    /// Model and effort for each session, and the ones used last with each agent.
+    var options: [String:ChatOptions]?
+    var defaults: [String:ChatOptions]?
+    /// The command that prepares a new copy of each project.
+    var setups: [String:String]?
+    var names: [String:String]?
+    var pins: [String]?
+    var prompts: [SavedPrompt]?
+    var contests: [Contest]?
+    /// Sessions whose latest turn only planned.
+    var planned: [String]?
+    #if QUINDEO_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
     static var file:URL {URL(fileURLWithPath:Bridge.directory+"/activity.json")}
@@ -72,20 +111,38 @@ struct LocalStateFile:Codable {
     }
 }
 extension Store {
-    var claudeLimits:Session? {
-        (sessions.filter{$0.agent == .claude && !$0.limits.isEmpty}+[local.claudeUsage].compactMap{$0}).max{$0.limitsDate < $1.limitsDate}
-    }
+    var claudeLimits:Session? { liveLimits(.claude) }
     func card(_ title:String,_ message:String,id:String = "",paths:[String] = [],expand:Bool = true) {
         local.cards.insert(Card(title:title,message:message,session:id,paths:paths),at:0)
         local.save()
-        if expand && alerts {
-            if screen == .home && !pinned {page = .inbox}
-            show(false)
+        if expand {reveal(id)}
+    }
+    private func reveal(_ id: String) {
+        guard alerts else {return}
+        if screen == .home && !pinned {page = id.isEmpty ? .inbox:.next}
+        show(false)
+    }
+    /// A sound and the open panel, unless the user is already looking at that session.
+    func announce(_ session: Session,_ kind: AlertKind?) {
+        looking(session) { [weak self] seen in
+            guard let self,!seen,!self.quitting else {return}
+            if let kind {self.play(kind)}
+            self.reveal(session.id)
         }
     }
     func finished(_ s:Session) {
+        // The parent session is still working and reports the result itself.
+        guard s.parent.isEmpty else {return}
+        phone.finished(s)
+        if s.limited == true {
+            let opens = opens(s).map { "It can continue "+PlanReader.moment($0)+"." } ?? "It can continue now."
+            card(s.project+" · Stopped at a plan limit",opens,id:s.id,expand:false)
+            announce(s,.limit)
+            return
+        }
         if local.cards.first(where:{$0.session == s.id}).map({abs($0.time.timeIntervalSince(s.time))<5 && $0.message == s.last}) != true {
-            card(s.project+" · "+s.phase.rawValue,s.last,id:s.id)
+            card(s.project+" · "+s.phase.rawValue,s.last,id:s.id,expand:false)
+            announce(s,s.phase == .failed ? .failed:s.phase == .finished ? .finished:nil)
         }
     }
     func keep(_ session:Session,log:Bool = true) {
@@ -142,6 +199,13 @@ extension Store {
             finished(s)
         }
         external[id] = s;merge()
+        if kind == "finish" {
+            complete(s,from:livePoints.removeValue(forKey:id),direct:false)
+        } else {
+            checkProcesses.removeValue(forKey:id)?.stop()
+            checkRuns[id] = nil
+            if let point = msg["point"] as? String {livePoints[id] = RestorePoint(tree:point)}
+        }
         drain()
         return ok
     }
@@ -165,11 +229,22 @@ extension Store {
     func schedule(_ s:Session,limit:Limit) {
         guard s.resumable,limit.reset > Date(),s.phase != .working else {return}
         local.queue.removeAll{$0.session.id == s.id && $0.at != nil}
-        local.queue.append(Turn(session:s,text:"Continue where you left off.",at:limit.reset.addingTimeInterval(60)))
+        local.queue.append(Turn(session:s,text:Turn.goOn,at:limit.reset.addingTimeInterval(60)))
         local.save();notice = "Autopilot armed";scheduleQueueCheck()
+    }
+    /// A chat that went on by itself, or that the user continued elsewhere, needs no push from Quindeo.
+    func dropContinued() {
+        let before = local.queue.count
+        local.queue.removeAll { turn in
+            guard turn.automatic,let now = sessions.first(where:{ $0.id == turn.session.id && $0.agent == turn.session.agent }) else {return false}
+            return now.phase == .working || now.time.timeIntervalSince(turn.session.time) > 1
+        }
+        if local.queue.count != before {local.save()}
     }
     func drain() {
         guard !quitting else {return}
+        dropContinued()
+        startTasks()
         defer { scheduleQueueCheck() }
         for t in local.queue where !t.held {
             guard let i = local.queue.firstIndex(where:{$0.id == t.id}),let s = sessions.first(where:{$0.id == t.session.id && $0.agent == t.session.agent && $0.folder == t.session.folder}) else { continue }
@@ -178,7 +253,13 @@ extension Store {
             case .wait: continue
             case .deliver: break
             }
+            // Another limit, such as the weekly one, may still be used up.
+            if t.at != nil,let open = blocked(s.agent,account(s.account)) {
+                local.queue[i].at = open.addingTimeInterval(60);local.save();continue
+            }
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}
+            // The check may send the agent back to work.
+            if checkProcesses[s.id] != nil {continue}
             guard s.phase != .working, !runs.values.contains(where:{$0.session.id == s.id}),
                   !requests.contains(where:{$0.sessionID == s.id}) else {continue}
             local.queue.remove(at:i);local.save()

@@ -1,7 +1,10 @@
 import Foundation
 
+/// Info.plist is the only place that sets the version.
+let appVersion = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "dev"
+
 /// A single source for command discovery, transport, hooks, help and presentation.
-let providerRoot = home + "/Library/Application Support/Perch/Providers"
+let providerRoot = home + "/Library/Application Support/Quindeo/Providers"
 let searchPaths = [home+"/.local/bin",home+"/.opencode/bin",home+"/.amp/bin",home+"/.droid/bin",
                    "/opt/homebrew/bin","/usr/local/bin",providerRoot+"/bin","/usr/bin","/bin","/usr/sbin","/sbin"]
 
@@ -11,7 +14,12 @@ enum Agent: String, CaseIterable, Codable, Identifiable {
 
     var id:String { cli }
     var cli:String { self == .kiro ? "kiro-cli" : String(describing:self) }
+    #if QUINDEO_TEST
+    static var standIns = [Agent:String]()
+    var binary:String? { Self.standIns[self] ?? executable(in:searchPaths) }
+    #else
     var binary:String? { executable(in:searchPaths) }
+    #endif
     func executable(in dirs:[String])->String? {
         for dir in dirs {
             let path = dir+"/"+cli
@@ -61,7 +69,7 @@ enum Agent: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .claude: return ".claude/settings.json"
         case .codex: return ".codex/hooks.json"
-        case .grok: return ".grok/hooks/perch.json"
+        case .grok: return ".grok/hooks/quindeo.json"
         case .gemini: return ".gemini/settings.json"
         default:return nil
         }

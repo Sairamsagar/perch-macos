@@ -1,14 +1,14 @@
 import CoreServices
 import Foundation
 
-/// FSEvents batches writes from active providers without waking Perch to stat
+/// FSEvents batches writes from active providers without waking Quindeo to stat
 /// every transcript. A full refresh also repairs the index after dropped events.
 final class HistoryEvents {
     private var stream: FSEventStreamRef?
 
-    init(base: String = home, receive: @escaping ([String]?) -> Void) {
+    init(base: String = home, accounts: [Account] = [], receive: @escaping ([String]?) -> Void) {
         let base = URL(fileURLWithPath:base).resolvingSymlinksInPath().path
-        let roots = [base + "/.codex", base + "/.claude", base + "/.local/share"]
+        let roots = ([base + "/.codex", base + "/.claude", base + "/.local/share"] + accounts.map { URL(fileURLWithPath:$0.folder).resolvingSymlinksInPath().path })
             .filter { FileManager.default.fileExists(atPath: $0) }
         guard !roots.isEmpty else { return }
 

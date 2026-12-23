@@ -2,6 +2,7 @@ import SwiftUI
 typealias LocalState<T> = SwiftUI.State<T>
 let mint = Color(red:0.49,green:0.93,blue:0.80)
 let amber = Color(red:1,green:0.76,blue:0.42)
+let danger = Color(red:1,green:0.36,blue:0.34)
 let muted = Color(red:0.66,green:0.68,blue:0.71)
 let secondaryInk = Color(red:0.52,green:0.55,blue:0.6)
 let card = Color(red:0.094,green:0.102,blue:0.12)
@@ -12,7 +13,7 @@ let canvas = Color(red:0.046,green:0.050,blue:0.062)
 enum Artwork {
     static let all:[String:NSImage] = {
         let root = Bundle.main.resourceURL!.appendingPathComponent("Assets")
-        let names = Agent.allCases.map{"Providers/"+$0.cli} + ["Perch"]
+        let names = Agent.allCases.map{"Providers/"+$0.cli} + ["Quindeo"]
         var result = [String:NSImage]()
         for name in names {
             // CoreSVG renders the Antigravity filter mask at low resolution.
@@ -25,7 +26,7 @@ enum Artwork {
     }()
 }
 struct Mark:View {
-    var name:String = "Perch"
+    var name:String = "Quindeo"
     var size:CGFloat = 22
     var body:some View {
         Group {
@@ -100,5 +101,41 @@ extension View {
     func surface(_ radius:CGFloat = 14,hover:Bool = false)->some View {
         self.background(hover ? Color(white:0.16):card,in:RoundedRectangle(cornerRadius:radius))
             .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(.white.opacity(hover ? 0.15:0.06),lineWidth:0.7))
+    }
+}
+
+/// Gives a page exactly the room there is. A page that needs more can't widen the panel, so nothing else moves or gets cut off.
+struct Fitted: Layout {
+    var name = ""
+    #if QUINDEO_TEST
+    /// Pages that asked for more width than they got, with the difference.
+    nonisolated(unsafe) static var wide = [String:CGFloat]()
+    #endif
+    func sizeThatFits(proposal: ProposedViewSize,subviews: Subviews,cache: inout ()) -> CGSize {
+        let natural = subviews.reduce(CGSize.zero) { size,view in
+            let next = view.sizeThatFits(proposal)
+            return CGSize(width:max(size.width,next.width),height:max(size.height,next.height))
+        }
+        return CGSize(width:proposal.width ?? natural.width,height:proposal.height ?? natural.height)
+    }
+    func placeSubviews(in bounds: CGRect,proposal: ProposedViewSize,subviews: Subviews,cache: inout ()) {
+        for view in subviews {
+            #if QUINDEO_TEST
+            let more = view.sizeThatFits(ProposedViewSize(bounds.size)).width-bounds.width
+            if more > 0.5,bounds.width > 0 {Self.wide[name] = max(more,Self.wide[name] ?? 0)}
+            #endif
+            view.place(at:bounds.origin,anchor:.topLeading,proposal:ProposedViewSize(bounds.size))
+        }
+    }
+}
+extension View {
+    func fitted(_ name: String = "") -> some View { Fitted(name:name) {self} }
+}
+
+extension String {
+    /// A name for a menu's title, which can't shrink by itself.
+    func shortened(_ most: Int) -> String {
+        guard count > most else {return self}
+        return prefix((most-1)/2)+"…"+suffix(most-1-(most-1)/2)
     }
 }

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Perch — Coding agents in your Mac’s notch</title>
+<title>Quindeo — Coding agents in your Mac’s notch</title>
 <meta name="description" content="Switch between 13 coding agents, review tool requests, and pick up a session from the top of your Mac.">
-<link rel="icon" href="marks/Perch.svg">
-<link rel="stylesheet" href="perch.css">
+<link rel="icon" href="marks/Quindeo.svg">
+<link rel="stylesheet" href="quindeo.css">
 </head>
 <body id="top">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -15,17 +15,17 @@
 <symbol id="pet" viewBox="-1 -1 17 15"><g shape-rendering="crispEdges"><path fill="#152d3a" d="M6-1h2v1h4v2h1v3h2v1h1v2h-3v2h-2v1H9v3H3v-2H2v-2H0V9h-1V5h2v1h1V2h1V1h2V0h1Z"/><path fill="var(--body,#7be2bc)" d="M6 0h2v1h3v1h-1v1h2v7h-2v1H4v-1H2V9H1V8H0V6h1v1h2V3h1V2h2Z"/><path fill="var(--wing,#3aaf90)" d="M1 7h3V6h3v2H6v1H3V8H1Z"/><path fill="#fff9e9" d="M8 6h4v3h-1v1H6V9h1V8h1Z"/><path fill="#13212e" d="M9 4h2v2H9z"/><path fill="white" d="M9 4h1v1H9z"/><path fill="#ffb647" d="M12 5h2v1h1v1h-3zM5 11h1v2H4v-1h1zM8 11h1v2H7v-1h1z"/></g></symbol>
 </defs></svg>
 <nav class="wrap">
-  <a class="brand" href="#top"><img src="marks/Perch.svg" alt="" width="38" height="38">Perch</a>
+  <a class="brand" href="#top"><img src="marks/Quindeo.svg" alt="" width="38" height="38">Quindeo</a>
   <div class="links"><a href="#providers">Providers</a><a href="#demo">Demo</a><a href="#features">Features</a><a href="#faq">FAQ</a></div>
-  <a class="action small" href="Perch.zip" download><svg width="17" height="17"><use href="#down"/></svg>Download</a>
+  <a class="action small" href="Quindeo.zip" download><svg width="17" height="17"><use href="#down"/></svg>Download</a>
 </nav>
 <main>
 <header class="hero wrap">
   <div class="intro">
-    <p class="eyebrow"><span class="light"></span>Perch 1.4.4 for macOS</p>
+    <p class="eyebrow"><span class="light"></span>Quindeo 2.0 for macOS</p>
     <h1>Your agents,<br> <span>one notch.</span></h1>
-    <p class="lead">Start a chat, approve a command, or check a running session from the top of your Mac. Perch works with 13 coding agents.</p>
-    <div class="actions"><a class="action solid" href="Perch.zip" download>Download for Mac</a>
+    <p class="lead">Start a chat, approve a command, or check a running session from the top of your Mac. Quindeo works with 13 coding agents.</p>
+    <div class="actions"><a class="action solid" href="Quindeo.zip" download>Download for Mac</a>
       <a class="more" href="#demo">Try the demo <span>↘</span></a></div>
     <div class="meta">Apple silicon <b>·</b> macOS 14+ <b>·</b> Local build</div>
   </div>
@@ -45,11 +45,11 @@
           <path fill="url(#wave)" d="M780 317C503 485 622 381 0 588V629H780Z"/>
         </svg>
         <div class="menubar"><span>Finder</span><span>9:41</span></div>
-        <img id="shot" alt="Perch with all 13 provider choices in a 14-inch MacBook Pro layout" src="preview/14-Providers.png">
+        <img id="shot" alt="Quindeo’s Next page with a paused message to review, a finished reply and a working session" src="preview/14-Next.png">
       </div>
     </div>
     <div class="switches" aria-label="Sample panel previews">
-      <div class="views"><button aria-pressed="true">Providers</button><button>Sessions</button><button>Usage</button><button>Chat</button><button>Compact</button><button>Peek</button></div>
+      <div class="views"><button aria-pressed="true">Next</button><button>Providers</button><button>Sessions</button><button>Usage</button><button>Chat</button><button>Compact</button><button>Peek</button></div>
       <div class="sizes"><button aria-label="14-inch MacBook Pro" aria-pressed="true">14″</button><button aria-label="16-inch MacBook Pro">16″</button></div>
     </div>
   </div>
@@ -61,7 +61,7 @@
   <div class="selected" aria-live="polite"><strong id="provider-name">Codex</strong><span id="transport">App server</span></div>
 </section>
 <section id="demo" class="wrap section split">
-  <div><p class="eyebrow">Interactive demo</p><h2>Stay in your editor.</h2><p>Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> to open Perch. Rest the pointer over the notch for 2.5 seconds to preview activity. Click at any time to open the full tray.</p>
+  <div><p class="eyebrow">Interactive demo</p><h2>Stay in your editor.</h2><p>Press <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> to open Quindeo. Rest the pointer over the notch to preview activity. Click at any time to open the full tray.</p>
   <div class="modes" aria-label="Demo views"><button>Approvals</button><button>Replies</button><button>Sessions</button><button>Usage</button></div>
   <p class="fine">This demo uses sample data. No commands run.</p></div>
   <div class="live">
@@ -74,22 +74,25 @@
   <p>Search for a project, read the latest response, or queue a follow-up while a session is running.</p>
   <div class="chooser" id="companions" aria-label="Companion colors"></div><p class="fine">Prefer a companion? Pick from 13 in Settings.</p></div>
   <div class="list">
-    <article><h3>Track usage</h3><p>See local sessions and reported tokens for every provider. Codex and Claude Code also support plan windows and scheduled follow-ups.</p></article>
-    <article><h3>Review changes</h3><p>Drag a divider between two screenshots or highlight changed pixels. Capture the iOS Simulator when Xcode is installed.</p></article>
+    <article><h3>See your next step</h3><p>Next puts blocked agents first, then failed runs, paused messages and finished replies, with one button for the first thing to do.</p></article>
+    <article><h3>Track usage</h3><p>See your plan, limits and reset times for Claude, Codex, Gemini and Grok, plus local sessions and reported tokens for every provider. Get an alert at 75% and 90%, and continue stopped work after a reset.</p></article>
+    <article><h3>Review what changed</h3><p>Read an agent’s edits line by line, comment on them, and send every comment back in one message.</p></article>
+    <article><h3>Return to the right window</h3><p>Jump to the terminal tab, editor or app where an agent is running.</p></article>
+    <article><h3>Compare screenshots</h3><p>Drag a divider between two screenshots or highlight changed pixels. Capture the iOS Simulator when Xcode is installed.</p></article>
     <article><h3>Manage local servers</h3><p>Start, restart, and stop project scripts. Read their logs or open a localhost address in the browser.</p></article>
   </div>
 </section>
 <section class="wrap section split faq" id="faq">
   <h2>Good to know.</h2>
   <div>
-    <details><summary>How do I get started?</summary><p>Open Perch on your Mac. Press Control Option Space, choose a provider, and select New chat. You’ll need that provider’s CLI installed and signed in. The download includes the widget. Each CLI is installed separately.</p></details>
-    <details><summary>Does it fit my display?</summary><p>Perch measures the camera housing and menu bar, including on scaled displays. On screens without a notch, it switches to a floating compact panel.</p></details>
-    <details><summary>Can I connect an existing terminal session?</summary><p>Perch reads compatible local history. For supported hooks, open Settings, review the exact file and confirm the connection, then restart the CLI. Other providers connect directly when you start a chat in Perch.</p></details>
-    <details><summary>What stays on my Mac?</summary><p>Perch stores local sessions, project rules, queued messages, and Inbox items on your Mac. Each CLI sends your prompts and attachments according to that provider’s account and privacy settings.</p></details>
+    <details><summary>How do I get started?</summary><p>Open Quindeo on your Mac. Press Control Option Space, choose a provider, and select New chat. You’ll need that provider’s CLI installed and signed in. The download includes the widget. Each CLI is installed separately.</p></details>
+    <details><summary>Does it fit my display?</summary><p>Quindeo measures the camera housing and menu bar, including on scaled displays. On screens without a notch, it switches to a small floating strip. Drag it anywhere on that screen. Each display remembers its own spot, however many you connect.</p></details>
+    <details><summary>Can I connect an existing terminal session?</summary><p>Quindeo reads compatible local history. For supported hooks, open Settings, review the exact file and confirm the connection, then restart the CLI. Other providers connect directly when you start a chat in Quindeo.</p></details>
+    <details><summary>What stays on my Mac?</summary><p>Quindeo stores local sessions, project rules, queued messages, and Inbox items on your Mac. Each CLI sends your prompts and attachments according to that provider’s account and privacy settings.</p></details>
     <details><summary>Is this build signed?</summary><p>This is a locally signed, ad hoc Apple silicon build. It hasn’t been notarized by Apple. The project includes Swift source and a build script.</p></details>
   </div>
 </section>
 </main>
-<footer class="wrap"><a href="#top" class="brand"><img src="marks/Perch.svg" alt="" width="34" height="34">Perch</a><a href="marks/NOTICE.txt">Icon credits</a><a href="#top">Back to top ↑</a></footer>
+<footer class="wrap"><a href="#top" class="brand"><img src="marks/Quindeo.svg" alt="" width="34" height="34">Quindeo</a><a href="marks/NOTICE.txt">Icon credits</a><a href="#top">Back to top ↑</a></footer>
 <script src="demo.js"></script>
 </body></html>

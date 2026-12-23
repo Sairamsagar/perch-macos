@@ -35,13 +35,16 @@ struct Panel:View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalState var split:CGFloat = 0.5
     @LocalState var difference = false
+    @LocalState var naming = false
+    @FocusState var writing: Bool
     var body:some View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
         let visible = layout.expanded && playback.visible
-        let timestampPage = [.sessions,.inbox,.chats].contains(store.page)
+        let timestampPage = [.next,.sessions,.inbox,.chats,.usage].contains(store.page)
         let detailShowsAges = store.screen == .detail || (store.screen == .provider && store.page == .usage)
         let updateAges = visible && ((store.screen == .home && timestampPage) || detailShowsAges)
+        let read = visible && store.screen == .detail ? store.current.flatMap { $0.status == .working ? nil:$0 }:nil
         return VStack(spacing:0) {
             Crown(store:store,layout:layout,playback:playback)
             if layout.expanded {
@@ -62,12 +65,21 @@ struct Panel:View {
                                 .accessibilityElement(children:.contain)
                                 .accessibilityHidden(!dashboard)
                             SettingsView(store:store,playback:playback)
-                                .modifier(PageVisibility(visible:store.screen == .settings))
+                                .modifier(PageVisibility(visible:store.screen == .settings,name:"Settings"))
                             conversation
                                 .environment(\.activityClock,visible && store.screen == .detail ? playback:nil)
-                                .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail))
+                                .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail,name:"Conversation"))
+                            if store.screen == .changes {
+                                if let session = store.current {SessionChanges(store:store,session:session).fitted("Changes")}
+                                else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
+                            }
+                            if store.screen == .setup {SetupView(store:store).fitted("Agent setup")}
+                            if store.screen == .recap {RecapView(store:store).fitted("Recap")}
+                            if store.screen == .contest {
+                                if let contest = store.contest {ContestView(store:store,contest:contest).fitted("Compare agents")} else {empty("clock","Comparison unavailable","Return to Sessions to choose a chat.")}
+                            }
                             if store.screen == .provider,let a = store.focusedAgent {
-                                ProviderDetails(store:store,agent:a).id(a)
+                                ProviderDetails(store:store,agent:a).fitted("Provider").id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
                                     .transaction { $0.animation = nil }
                                     .transition(.asymmetric(insertion:.opacity.combined(with:.offset(y:5)),removal:.opacity))
@@ -76,20 +88,28 @@ struct Panel:View {
                         .animation(reduceMotion || !store.requests.isEmpty ? nil:.easeOut(duration:0.15),value:store.screen == .provider)
                         .animation(reduceMotion || !store.requests.isEmpty ? nil:.easeOut(duration:0.15),value:dashboard)
                     }
-                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .fitted("Page")
                     .padding(.horizontal,16).padding(.top,13).padding(.bottom,17)
                 }
                 .frame(height:layout.bodyHeight)
-                .allowsHitTesting(!reviewing)
+                .allowsHitTesting(!reviewing && store.trustAsk == nil)
                 .accessibilityElement(children:.contain)
-                .accessibilityHidden(reviewing)
+                .accessibilityHidden(reviewing || store.trustAsk != nil)
+                .overlay {
+                    if let ask = store.trustAsk {
+                        TrustView(store:store,ask:ask)
+                            .fitted("Trust")
+                            .padding(.horizontal,16).padding(.top,17).padding(.bottom,17)
+                            .background(canvas)
+                    }
+                }
                 .overlay {
                     if store.screen == .approval,let request = store.requests.first {
                         VStack(alignment:.leading,spacing:12) {
                             bar(review:true)
                             ApprovalView(store:store,request:request).id(request.id)
                         }
-                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                        .fitted("Review")
                         .padding(.horizontal,16).padding(.top,13).padding(.bottom,17)
                         .background(canvas)
                     }
@@ -102,6 +122,10 @@ struct Panel:View {
         .clipShape(IslandShape(shoulder:layout.shoulder,radius:layout.corner))
         .foregroundStyle(.white).preferredColorScheme(.dark).tint(mint)
         .onChange(of:updateAges,initial:true) { _, enabled in playback.setAgeUpdates(enabled) }
+        .onChange(of:read.map { ReadMark(id:$0.id,time:$0.time) }) { _, mark in
+            if mark != nil,let read {store.markReviewed([read])}
+        }
+        .onChange(of:store.selected) {naming = false}
         .onDisappear { if layout.expanded { playback.setAgeUpdates(false) } }
     }
     private func bar(review:Bool)->some View {
@@ -110,33 +134,39 @@ struct Panel:View {
                 Heading(title:store.page.rawValue,count:count)
                 switch store.page {
                 case .providers:
+                    Button("Agent setup") {store.screen = .setup}.buttonStyle(Press()).help("Share instructions, skills and connectors between agents")
                     Dot(color:store.installed.isEmpty ? amber:mint)
                     Text("\(store.installed.count) installed").font(.system(size:12,weight:.medium)).foregroundStyle(muted)
                     Glyph("arrow.clockwise","Check installed providers"){store.refreshProviders()}
-                case .sessions,.chats:
+                case .next,.sessions,.chats:
                     Button {store.startNew(store.providerFilter ?? store.agent)} label:{
                         HStack(spacing:5) { Image(systemName:"plus");Text("New chat") }
-                    }.buttonStyle(Press(primary:true))
+                    }.buttonStyle(Press(primary:store.page != .next))
                 case .usage:
-                    Text("On this Mac").font(.caption).foregroundStyle(muted)
+                    if !store.usageDetails {DesignMenu(store:store)}
+                    Glyph("arrow.clockwise","Check plan usage now"){store.refreshPlans();store.loadUsage(olderThan:2)}
                 default: EmptyView()
                 }
             } else {
                 if store.screen != .settings {
-                    Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    if store.screen == .changes {
+                        Glyph("chevron.left","Back to the session"){store.screen = .detail;store.notice = ""}
+                    } else {
+                        Glyph("chevron.left","Back to "+store.page.rawValue){store.goHome()}
+                    }
                 }
                 Heading(title:title)
                 if !store.notice.isEmpty {Text(store.notice).lineLimit(2).foregroundStyle(mint).font(.caption).help(store.notice)}
                 if store.screen == .settings {
-                    Button("Quit Perch"){NSApp.terminate(nil)}.buttonStyle(Press())
+                    Button("Quit Quindeo"){NSApp.terminate(nil)}.buttonStyle(Press())
                 }
             }
-        }.frame(height:30)
+        }.fitted("Heading").frame(height:30)
     }
     private var count:Int? {
         switch store.page {
-        case .providers,.usage:return Agent.allCases.count
-        case .chats:return store.local.chats.count
+        case .providers:return Agent.allCases.count
+        case .chats:return store.local.tasks?.count
         case .sessions:return store.sessions.count
         case .inbox:return store.local.queue.count+store.local.cards.count
         default:return nil
@@ -146,9 +176,13 @@ struct Panel:View {
         switch store.screen {
         case .composer:return "New chat"
         case .settings:return "Settings"
+        case .setup:return "Agent setup"
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
+        case .recap:return "Recap"
+        case .contest:return "Compare agents"
+        case .changes:return "Changes · "+(store.current?.project ?? "")
         case .home:return store.page.rawValue
         }
     }
@@ -156,22 +190,31 @@ struct Panel:View {
     // scroll position. Only start the simulator while it is actually visible.
     private func workspace(showing: Bool) -> some View {
         ZStack(alignment:.topLeading) {
+            // Next reads every session, so it is mounted only while selected.
+            if store.page == .next {
+                NextView(store:store).environment(\.activityClock,showing ? playback:nil).fitted("Next")
+            }
             ProviderGrid(store:store).onPage(.providers,store.page)
-            VStack(spacing:12) {SessionList(store:store)}
+            VStack(spacing:12) {if store.cleaning {CleanupView(store:store)} else {
+                SpaceBar(store:store)
+                if store.sessionsTab == .projects {ProjectList(store:store)} else {SessionList(store:store)}
+            }}
                 .environment(\.activityClock,showing && store.page == .sessions ? playback:nil)
                 .onPage(.sessions,store.page)
-            UsageView(store:store).onPage(.usage,store.page)
+            UsageView(store:store)
+                .environment(\.activityClock,showing && store.page == .usage ? playback:nil)
+                .onPage(.usage,store.page)
             ActivityView(store:store)
                 .environment(\.activityClock,showing && store.page == .inbox ? playback:nil)
                 .onPage(.inbox,store.page)
-            ChatList(store:store)
+            TasksView(store:store)
                 .environment(\.activityClock,showing && store.page == .chats ? playback:nil)
                 .onPage(.chats,store.page)
             compare.onPage(.compare,store.page)
             if store.screen == .home {
                 switch store.page {
-                case .simulator: SimulatorView(sim:store.sim)
-                case .ports: ports
+                case .simulator where showing: SimulatorView(sim:store.sim).fitted("Simulator")
+                case .ports: ports.fitted("Servers")
                 default: EmptyView()
                 }
             }
@@ -184,31 +227,38 @@ struct Panel:View {
         let session = store.screen == .detail ? store.current:nil
         let canReply = session.map { $0.agent.canReply && $0.resumable } ?? false
         let editing = newChat || canReply
-        let available = newChat ? !store.folder.isEmpty && store.installed.contains(store.agent) :
-            (session.map {store.installed.contains($0.agent)} ?? false)
+        let available = newChat ? store.machine != nil && Remote.agents.contains(store.agent) || store.machine == nil && !store.folder.isEmpty && store.installed.contains(store.agent) :
+            (session.map {store.reachable($0.agent,$0.host)} ?? false)
         return VStack(alignment:.leading,spacing:12) {
             if store.screen == .detail {detail}
             else if newChat {composer}
             else {Spacer(minLength:0)}
+            let editing = editing && !(newChat && store.pickingIssue)
             input(disabled:!editing || !available)
                 .disabled(!editing)
                 .opacity(editing ? 1:0)
-                .frame(height:!editing && store.screen == .detail ? 0:nil)
+                .frame(height:!editing && (store.screen == .detail || newChat) ? 0:nil)
                 .accessibilityHidden(!editing)
         }
     }
 }
 
+private struct ReadMark:Equatable {
+    let id:String
+    let time:Date
+}
+
 private extension View {
     func onPage(_ page:Page,_ selected:Page)->some View {
-        self.modifier(PageVisibility(visible:page == selected))
+        self.modifier(PageVisibility(visible:page == selected,name:page.rawValue))
     }
 }
 private struct PageVisibility:ViewModifier {
     @Environment(\.accessibilityReduceMotion) var reduced
     let visible:Bool
+    let name:String
     func body(content:Content)->some View {
-        content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        content.fitted(name)
             .transaction { $0.animation = nil }
             .opacity(visible ? 1:0)
             .allowsHitTesting(visible)

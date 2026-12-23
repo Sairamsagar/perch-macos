@@ -60,37 +60,123 @@ extension Panel {
             HStack {
                 AgentIcon(agent:s.agent)
                 VStack(alignment:.leading) {
-                    Text(s.project).font(.headline).lineLimit(1)
+                    HStack(spacing:5) {
+                        if store.isPinned(s) {Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(mint)}
+                        Text(verbatim:store.name(s) ?? s.project).font(.headline).lineLimit(1)
+                    }
                     Text(s.folder).font(.caption).foregroundStyle(muted).lineLimit(1).truncationMode(.middle).help(s.folder)
                 }
                 Spacer()
                 Text(s.status.rawValue).foregroundStyle(mint).font(.caption)
-                Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
-                Glyph("doc.on.doc","Copy latest reply") { store.copy(s.last) }
+                if s.host == nil {
+                    Button("Changes") {store.openChanges(s)}.buttonStyle(Press()).help("Review what changed in this folder")
+                    Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
+                    Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
+                }
+                CopyMenu(store:store,session:s)
+                SessionMenu(store:store,session:s,naming:$naming)
             }
-            SessionBody(store:store,s:s)
+            if naming {RenameField(store:store,session:s,naming:$naming).id(s.id)}
+            HStack(spacing:5) {
+                ForEach(DetailTab.allCases,id:\.self) { tab in
+                    if tab != .steps || store.hasTimeline(s) {Button(tab.rawValue) {store.detailTab = tab}.buttonStyle(Press(primary:store.detailTab == tab)).help(tab.hint)}
+                }
+                Spacer(minLength:4)
+                if let contest = store.contest(of:s) {
+                    Button("Compare \(contest.entries.count) agents") {store.contestID = contest.id;store.screen = .contest}.buttonStyle(Press())
+                }
+            }
+            if let copy = store.workspace(for:s.folder) {
+                HStack(spacing:8) {
+                    Image(systemName:"arrow.triangle.branch").foregroundStyle(muted)
+                    Text(verbatim:"Separate copy of "+URL(fileURLWithPath:copy.project).lastPathComponent+", on "+copy.branch).font(.caption).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:4)
+                    Button("Merge or remove…") {store.openChanges(s);store.changesTab = .copy}.buttonStyle(Press())
+                }
+            }
+            if let run = store.checkRuns[s.id] {CheckBanner(store:store,session:s,run:run)}
+            if store.stoppedAtLimit(s) {
+                HStack(spacing:8) {
+                    Text(store.opens(s).map { "Stopped at a plan limit. It resets "+PlanReader.moment($0)+"." } ?? "Stopped at a plan limit that has reset.")
+                        .foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    handOffMenu(s)
+                    Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
+                }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            }
+            if store.planned(s) {
+                HStack(spacing:8) {
+                    Text("This was only a plan. The agent changed nothing.").foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button("Carry out the plan") {store.carryOut(s)}.buttonStyle(Press(primary:true)).disabled(!store.reachable(s.agent,s.host))
+                }.padding(10).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            }
+            if s.contextFull && !store.planned(s) && s.phase != .working && s.agent.canReply && !store.stoppedAtLimit(s) {
+                HStack(spacing:8) {
+                    Text("This chat is long: \(s.contextText ?? "its context is nearly full"). A fresh one with a summary costs less and forgets less.").font(.system(size:12)).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button("Start fresh") {store.handOff(s,to:s.agent)}.buttonStyle(Press())
+                }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            }
+            switch store.detailTab {
+            case .steps where store.hasTimeline(s): StepsView(store:store,session:s)
+            case .conversation: ConversationView(store:store,session:s)
+            default: SessionBody(store:store,s:s)
+            }
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
-            if s.agent.canReply && s.resumable {
-                Text(s.phase == .working ? "Queue a reply for the next available turn." : "Follow-ups resume this session through its CLI.").font(.caption).foregroundStyle(muted)
+            if s.agent.canReply && s.resumable && s.phase == .working {
+                Text(store.canSteer(s) ? "Send now reaches the agent during this turn. Queue waits for the next one.":"Queue a reply for the next available turn.").font(.caption).foregroundStyle(muted)
             }
         } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
     }
+    @ViewBuilder func handOffMenu(_ s:Session)->some View {
+        let others = store.successors(s)
+        if !others.isEmpty || store.canFork(s) {
+            Menu {
+                if store.canFork(s) {Button("Fork this chat") {store.fork(s)};Divider()}
+                ForEach(others) { agent in Button("Hand off to "+agent.rawValue) {store.handOff(s,to:agent)} }
+            } label:{
+                Text("Go on elsewhere…").font(.system(size:12,weight:.semibold)).padding(.horizontal,11).frame(height:30)
+                    .background(Color.white.opacity(0.08),in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Fork it into a second chat, or start another agent with a summary you can edit")
+        }
+    }
     func input(disabled:Bool)->some View {
-        let locked = disabled || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let job = store.screen == .composer ? store.jobDraft:nil
+        let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
-            TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
-            HStack {
-                if (store.current?.agent ?? store.agent).images {
-                    Glyph("paperclip","Attach a screenshot") { if let u = store.pick() { store.attachment = u } }
-                    Glyph("doc.on.clipboard","Paste screenshot"){if !store.pasteImage(){store.notice = "No image on clipboard"}}
+            if !disabled {Suggestions(store:store)}
+            TextField("Message your agent… Type @ for a file or / for a skill",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain).focused($writing)
+                .onKeyPress(.tab) {
+                    guard let first = store.suggested.first else {return .ignored}
+                    store.complete(first)
+                    return .handled
                 }
+            HStack {
+                if (store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).images && (store.screen == .detail ? store.current?.host:store.machine) == nil {
+                    PromptMenu(store:store,images:true)
+                } else {PromptMenu(store:store,images:false)}
+                if Dictation.available {Glyph("mic","Dictate with the Mac’s own dictation") {writing = true;Dictation.start()}}
                 if let file = store.attachment {
                     Text(file.lastPathComponent).lineLimit(1).font(.caption)
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
+                ModelMenu(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)
+                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)}
                 Spacer()
-                Button(store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { store.send() }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked)
+                if store.screen == .detail,store.canSteer(store.current) {
+                    Button {store.steer()} label:{ViewThatFits(in:.horizontal) {Text("Send now  ⇧⌘↵").fixedSize();Text("Send now").fixedSize()}}.keyboardShortcut(.return,modifiers:[.command,.shift]).buttonStyle(Press()).disabled(locked).help("The agent reads it before its next step")
+                }
+                if store.screen == .composer && job == nil && store.machine == nil && store.fork == nil && store.rivals.isEmpty {
+                    Button {store.addTask()} label:{ViewThatFits(in:.horizontal) {Text(store.editingTask == nil ? "Add to tasks":"Save task").fixedSize();Image(systemName:"text.badge.checkmark")}}.buttonStyle(Press()).accessibilityLabel(store.editingTask == nil ? "Add to tasks":"Save task").help("Save this for later on the Tasks page")
+                        .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .help("Quindeo starts it when there is room on the board")
+                }
+                let word = job != nil ? "Save job":store.screen == .detail && store.current?.phase == .working ? "Queue":"Send"
+                Button {if job != nil {store.saveJob()} else {store.send()}} label:{ViewThatFits(in:.horizontal) {Text(word+"  ⌘↵").fixedSize();Text(word).fixedSize()}}.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
+            .dropDestination(for:URL.self) { files, _ in store.drop(files) }
     }
 }

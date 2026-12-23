@@ -12,8 +12,7 @@ struct QueueView:View {
                     Spacer()
                     if t.held {
                         Button("Review"){
-                            store.selected = t.session.id;store.screen = .detail;store.draft = t.text;store.attachment = t.image
-                            store.local.queue.removeAll{$0.id == t.id};store.local.save()
+                            store.review(t)
                         }.buttonStyle(Press())
                     }
                     Glyph("xmark","Cancel"){store.local.queue.removeAll{$0.id == t.id};store.local.save();store.scheduleQueueCheck()}
@@ -107,14 +106,14 @@ struct Plans:View {
         let enabled = conn.hasLimits()
         Button(enabled ? "Disconnect Claude limits":"Connect Claude limits"){confirm.toggle()}.buttonStyle(Press())
         if confirm {
-            Text("Updates Claude Code’s status line in ~/.claude/settings.json. Perch saves a backup and leaves custom status lines untouched. Restart Claude after changing this.").foregroundStyle(muted)
+            Text("Updates Claude Code’s status line in ~/.claude/settings.json. Quindeo saves a backup and leaves custom status lines untouched. Restart Claude after changing this.").foregroundStyle(muted)
             Button("Confirm"){do {try conn.enableLimits(!enabled);status = enabled ? "Disconnected":"Connected"; if enabled {store.local.claudeUsage = nil;store.local.save()}} catch {status = "Unable to update settings. Check for an existing custom status line."};confirm = false}.buttonStyle(Press(primary:true))
         }
         if !status.isEmpty {Text(status).foregroundStyle(muted)}
         }
         if agent == .codex || agent == .claude {
         Text("Autopilot").font(.headline)
-        Text("Choose a session to schedule a single follow-up one minute after a reported reset. Your Mac can sleep normally. Perch checks the schedule when it wakes.").font(.caption).foregroundStyle(muted)
+        Text("Choose a session to schedule a single follow-up one minute after a reported reset. Your Mac can sleep normally. Quindeo checks the schedule when it wakes.").font(.caption).foregroundStyle(muted)
         QueueView(store:store)
         }
     }
@@ -124,30 +123,38 @@ struct SessionBody:View {
     var s:Session
     @LocalState private var showSchedule = false
     @LocalState private var expanded = false
+    private var facts:[String] {
+        var facts = [s.duration,s.tokenText]
+        if let account = store.account(s.account) {facts.insert(account.name,at:0)}
+        if let context = s.contextText {facts.append(context)}
+        if let cost = s.costText {facts.append(cost)}
+        return facts
+    }
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
                 HStack {
-                    Text(s.duration+"  ·  "+s.tokenText+(s.cost.map{"  ·  "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption).foregroundStyle(muted)
+                    Text(facts.joined(separator:"  ·  ")).font(.caption).foregroundStyle(muted)
                     Spacer()
                     if s.resumable && s.agent.canReply {
-                        Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
+                        if !s.handoff.isEmpty {Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}}
                         if [.codex,.claude].contains(s.agent) && s.phase != .working {
                             Button("Autopilot"){showSchedule.toggle()}.buttonStyle(Press())
                         }
                     }
                 }
                 if showSchedule {
-                    let report = s.agent == .codex ? store.limits:store.claudeLimits
+                    let report = store.liveLimits(s.agent,store.account(s.account))
                     let future = (report?.limits ?? []).filter{$0.reset>Date()}
                     Text(future.isEmpty ? "No upcoming reset reported." : "Send “Continue where you left off.” once, one minute after reset. Choose a time only if the CLI won’t resume automatically. This uses your plan.").foregroundStyle(amber)
                     ForEach(future,id:\.minutes) { l in
                         Button("Schedule · "+l.reset.addingTimeInterval(60).formatted()) {store.schedule(s,limit:l);showSchedule = false}.buttonStyle(Press())
                     }
                 }
-                if let usage = s.promptUsage { PromptUsageView(usage:usage) }
-                QueueView(store:store,id:s.id)
                 let children = store.sessions.filter{$0.parent == s.id}
+                if let cost = s.costs { CostView(session:s,cost:cost,children:children) }
+                else if let usage = s.promptUsage { PromptUsageView(usage:usage) }
+                QueueView(store:store,id:s.id)
                 if !children.isEmpty || !s.subagents.isEmpty {
                     DisclosureGroup("Subagents") {
                         ForEach(children) { child in

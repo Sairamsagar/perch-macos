@@ -35,32 +35,7 @@ struct PromptUsageView: View {
     }
 }
 
-struct UsageView:View {
-    let store:Store
-    var body:some View {
-        VStack(alignment:.leading,spacing:7) {
-            HStack(spacing:8) {
-                Caption("Provider")
-                Spacer()
-                Caption("Sessions").frame(width:62,alignment:.trailing)
-                Caption("Tokens").frame(width:96,alignment:.trailing)
-            }.padding(.leading,9).padding(.trailing,27)
-            GeometryReader {geo in
-                let height = geo.size.height/CGFloat(Agent.allCases.count)
-                VStack(spacing:0) {
-                    ForEach(Agent.allCases) { a in
-                        UsageRow(agent:a,summary:UsageSummary(agent:a,sessions:store.sessions),height:height) {
-                            store.choose(a)
-                        }
-                    }
-                }.surface(11)
-            }
-            Text("A dash means no token count was reported. Select a row for details.").font(.caption).foregroundStyle(muted)
-        }
-    }
-}
-
-private struct UsageRow:View {
+struct AgentTokensRow:View {
     let agent:Agent
     let summary:UsageSummary
     let height:CGFloat
@@ -71,10 +46,6 @@ private struct UsageRow:View {
             HStack(spacing:8) {
                 AgentIcon(agent:agent,size:min(18,height-6),tile:false)
                 Text(agent.rawValue).fontWeight(.medium).lineLimit(1)
-                if agent == .codex || agent == .claude {
-                    Text("Limits").font(.system(size:10.5,weight:.medium)).foregroundStyle(mint)
-                        .padding(.horizontal,5).padding(.vertical,1).background(mint.opacity(0.11),in:RoundedRectangle(cornerRadius:5))
-                }
                 Spacer(minLength:0)
                 Text(String(summary.sessions.count)).foregroundStyle(muted).frame(width:62,alignment:.trailing)
                 Text(summary.tokenText).foregroundStyle(summary.tokens == nil ? secondaryInk:.white).lineLimit(1).minimumScaleFactor(0.78).frame(width:96,alignment:.trailing)

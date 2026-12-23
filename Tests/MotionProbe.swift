@@ -35,7 +35,12 @@ final class MotionProbe:NSObject {
         app.store.sessions = (0..<150).map { i in
             Session(agent:Agent.allCases[i%Agent.allCases.count],folder:"/Projects/Orchard",title:"Gallery keyboard navigation",tokens:351+i,phase:i == 0 ? .working:.idle)
         }
+        // Where a refresh reads them, so opening a page keeps the samples.
+        app.store.disk = app.store.sessions
         app.store.reading = false
+        app.store.hoverDelay = 0.5
+        if CommandLine.arguments.contains("--displays") { testDisplays();return }
+        if CommandLine.arguments.contains("--settings") { testSettings();return }
         app.motion.show(false,animated:false)
         if CommandLine.arguments.contains("--idle-providers") {
             let now = Date()
@@ -82,7 +87,7 @@ final class MotionProbe:NSObject {
             // nearby checks. Keep each stimulus on its own common-mode timer.
             RunLoop.main.add(Timer(timeInterval:time,repeats:false){_ in block()},forMode:.common)
         }
-        let compact = NotchLayout(on:app.screen,expanded:false)
+        let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide,row:app.store.stripRow)
         let peek = PeekLayout(compact)
         let driver = app.motion.hover
         let enter = CGPoint(x:compact.frame.minX+23,y:compact.frame.midY)
@@ -104,11 +109,11 @@ final class MotionProbe:NSObject {
         after(t){self.at = CACurrentMediaTime();self.section = "peek";move(enter)}
         after(t+0.055){move(away)}
         after(t+0.24){self.verify(false);move(enter)}
-        after(t+2.50){
+        after(t+0.30){
             self.verify(false)
             guard self.app.motion.destination == .compact else {print("FAIL early peek");exit(1)}
         }
-        after(t+3.20){expectPeek();move(lower)}
+        after(t+1.30){expectPeek();move(lower)}
         after(t+3.25){move(away)}
         after(t+3.36){move(lower)}
         after(t+3.70){expectPeek();move(away)}
@@ -163,7 +168,7 @@ final class MotionProbe:NSObject {
         for idx in [5,10,15,10,5,0] {
             after(t){
                 self.section = "scroll"
-                NotificationCenter.default.post(name:Notification.Name("PerchScrollProbe"),object:idx)
+                NotificationCenter.default.post(name:Notification.Name("QuindeoScrollProbe"),object:idx)
             }
             t += 0.51
         }
@@ -207,6 +212,177 @@ final class MotionProbe:NSObject {
 
     /// Put the real tracking area beneath the stationary system pointer. No
     /// pointer override, posted events, screen recording or global monitors.
+    func testDisplays() {
+        let widgets = app.widgets
+        let placements = widgets.map(\.placement)
+        guard !widgets.isEmpty else {exit(1)}
+        app.installPanelInput()
+        app.store.draft = "Draft survives display changes"
+
+        func verify(_ expected: DisplayWidget? = nil) {
+            guard app.activeWidget === expected else {print("FAIL wrong active display");exit(1)}
+            for widget in app.widgets {
+                let placement = widget.placement
+                let isActive = widget === expected
+                let frame = isActive ? placement.expanded.frame:placement.compact.frame
+                guard widget.window.isVisible,widget.window.frame == frame,!widget.motion.moving,
+                      widget.window.acceptsFocus == isActive,widget.motion.settled == isActive else {
+                    print("FAIL display window state",placement.id,widget.window.frame,frame);exit(1)
+                }
+            }
+            guard app.store.draft == "Draft survives display changes" else {print("FAIL draft changed");exit(1)}
+        }
+
+        verify()
+        for widget in widgets {
+            print("Display",widget.placement.id,"screen",widget.placement.compact.screen,"strip",widget.window.frame)
+        }
+
+        func mouse(_ kind: NSEvent.EventType, _ widget: DisplayWidget) {
+            guard let event = NSEvent.mouseEvent(with:kind,location:CGPoint(x:12,y:12),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:widget.window.windowNumber,
+                context:nil,eventNumber:1,clickCount:1,pressure:1) else {exit(1)}
+            NSApp.sendEvent(event)
+        }
+        func click(_ widget: DisplayWidget) {
+            let frame = widget.window.frame
+            app.pointer = {CGPoint(x:frame.minX+12,y:frame.minY+12)}
+            mouse(.leftMouseDown,widget)
+            mouse(.leftMouseUp,widget)
+        }
+
+        // Press, move and release each strip through the app's event path, then
+        // open the tray from the new spot. Settings stay in the test app's domain.
+        func dragStrips() {
+            app.store.displaysChanged = {[weak app] in app?.display()}
+            app.store.displayPreferences = DisplayPreferences()
+            app.display()
+            for id in app.widgets.map(\.placement.id) {
+                func current() -> DisplayWidget {app.widgets.first { $0.placement.id == id }!}
+                let widget = current(), start = widget.window.frame, layout = widget.placement.compact
+                if layout.attached {
+                    print("PASS strip beside the camera stays fixed on display",id)
+                    continue
+                }
+                var hand = CGPoint(x:start.midX,y:start.midY)
+                app.pointer = {hand}
+                mouse(.leftMouseDown,widget)
+                hand.x += 2
+                mouse(.leftMouseDragged,widget)
+                guard widget.window.frame == start else {print("FAIL strip moved on a tiny jitter");exit(1)}
+                hand = CGPoint(x:layout.screen.minX+layout.screen.width*0.3,y:layout.screen.minY+layout.screen.height*0.25)
+                mouse(.leftMouseDragged,widget)
+                mouse(.leftMouseUp,widget)
+                let dropped = current().window.frame
+                guard app.activeWidget == nil,abs(dropped.midX-hand.x) <= 3,abs(dropped.midY-hand.y) <= 1,
+                      app.store.displayPreferences[current().placement.key].anchor != nil else {
+                    print("FAIL drag",dropped,"pointer",hand);exit(1)
+                }
+                app.toggle(at:hand)
+                let tray = current().window.frame
+                guard tray == current().placement.expanded.frame,layout.screen.contains(tray),tray.contains(dropped) else {
+                    print("FAIL tray at dropped strip",tray,dropped);exit(1)
+                }
+                app.collapse()
+                app.motionSettle()
+                // Far outside the display, then back beside the original spot.
+                hand = CGPoint(x:dropped.midX,y:dropped.midY)
+                mouse(.leftMouseDown,current())
+                hand = CGPoint(x:layout.screen.maxX+4000,y:layout.screen.minY-4000)
+                mouse(.leftMouseDragged,current())
+                guard layout.screen.contains(current().window.frame) else {print("FAIL strip left its display");exit(1)}
+                hand = CGPoint(x:start.midX+6,y:start.midY-5)
+                mouse(.leftMouseDragged,current())
+                mouse(.leftMouseUp,current())
+                guard current().window.frame == start,app.store.displayPreferences[current().placement.key].anchor == nil else {
+                    print("FAIL strip did not catch on its original spot",current().window.frame,start);exit(1)
+                }
+                print("PASS drag, drop, open in place, edge clamp and reset on display",id)
+            }
+            app.store.sessions = []
+            var quiet = app.store.displayPreferences
+            for display in app.store.displays {quiet[display.key].visibility = .active}
+            app.store.displayPreferences = quiet
+            app.updatePresence()
+            guard app.widgets.allSatisfy({ !$0.window.isVisible }) else {print("FAIL idle strips still visible");exit(1)}
+            app.store.sessions = [Session(agent:.codex,phase:.working)]
+            app.updatePresence()
+            guard app.widgets.allSatisfy(\.window.isVisible) else {print("FAIL busy strips hidden");exit(1)}
+            for display in app.store.displays {quiet[display.key].visibility = .hidden}
+            app.store.displayPreferences = quiet
+            guard app.widgets.count == 1 else {print("FAIL hiding every display must leave one strip");exit(1)}
+            app.store.displayPreferences = DisplayPreferences()
+            print("PASS idle strips hide, return with activity, and one always remains reachable")
+        }
+
+        func advance(_ index: Int) {
+            if index == widgets.count {
+                guard let current = app.activeWidget else {exit(1)}
+                if widgets.count > 1 {
+                    let remaining = placements.filter { $0.id != current.placement.id }
+                    app.reconcile(remaining)
+                    guard let replacement = app.activeWidget,
+                          app.widgets.count == remaining.count, !current.window.isVisible,
+                          replacement.placement.id != current.placement.id else {print("FAIL display removal");exit(1)}
+                    verify(replacement)
+                    app.reconcile(placements)
+                    guard app.widgets.count == placements.count else {print("FAIL display addition");exit(1)}
+                    verify(replacement)
+                    print("PASS simulated unplug/reconnect retained the full tray and draft")
+                }
+                app.collapse()
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
+                    verify()
+                    dragStrips()
+                    print("PASS",widgets.count,"real display windows, per-window clicks, pointer routing and one shared tray")
+                    exit(0)
+                }
+                return
+            }
+            let widget = widgets[index]
+            if index.isMultiple(of:2) {
+                click(widget)
+            } else {
+                let bounds = widget.placement.compact.screen
+                app.toggle(at:CGPoint(x:bounds.midX,y:bounds.midY))
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.6) {
+                verify(widget)
+                print("PASS opened on display",widget.placement.id,widget.window.frame)
+                advance(index+1)
+            }
+        }
+        advance(0)
+    }
+
+    /// Clicks each display choice through the real panel, scanning up its column to find it.
+    func testSettings() {
+        let store = app.store
+        store.displays = [ConnectedDisplay(key:"test-a",name:"One",movable:true)]
+        app.motion.show(true,animated:false)
+        store.screen = .settings
+        let layout = NotchLayout(on:app.screen,expanded:true,wide:app.store.stripIsWide,row:app.store.stripRow)
+        let left = layout.shoulder+layout.railWidth+16
+        let width = layout.frame.width-layout.shoulder-16-left
+        let steps:[(StripVisibility,CGFloat)] = [(.hidden,0.78),(.active,0.5),(.always,0.2)]
+        for (index,(choice,column)) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1+Double(index)*0.8) {
+                let window = self.app.panel!
+                for y in stride(from:CGFloat(290),through:170,by:-8) where store.displayPreferences["test-a"].visibility != choice {
+                    let point = CGPoint(x:left+width*column,y:window.frame.height-y)
+                    for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                        window.sendEvent(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                            windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!)
+                    }
+                }
+                guard store.displayPreferences["test-a"].visibility == choice else {print("FAIL click did not choose",choice);exit(1)}
+                print("PASS click chooses",choice.label)
+                if index == steps.count-1 {exit(0)}
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+8) {print("FAIL settings timed out");exit(1)}
+    }
+
     func liveHover() {
         let motion = app.motion!
         var entered:Double?
@@ -222,7 +398,7 @@ final class MotionProbe:NSObject {
             if value,let start = entered {
                 opened = now
                 print(String(format:"Live dwell %.3f s",now-start))
-                guard (2.49...3.0).contains(now-start) else {exit(1)}
+                guard (0.49...0.9).contains(now-start) else {exit(1)}
             }
             if !value,let start = exited {print(String(format:"Live exit %.3f s",now-start))}
             onChange(value)
@@ -234,11 +410,11 @@ final class MotionProbe:NSObject {
                 exit(2)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+2.52){
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.75){
             guard entered != nil, opened == nil, motion.current == .compact else {print("FAIL initial hover");exit(1)}
             print("PASS compact during dwell")
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+3.85){
+        DispatchQueue.main.asyncAfter(deadline:.now()+2.2){
             guard opened != nil,motion.current == .peek,!motion.moving,!self.app.panel.isKeyWindow,
                   self.app.panel.frame.contains(NSEvent.mouseLocation) else {print("FAIL live peek");exit(1)}
             print("PASS retained peek without focus")
@@ -249,7 +425,7 @@ final class MotionProbe:NSObject {
             DispatchQueue.main.asyncAfter(deadline:.now()+40){print("FAIL no click");exit(1)}
             return
         }
-        DispatchQueue.main.asyncAfter(deadline:.now()+4.65){
+        DispatchQueue.main.asyncAfter(deadline:.now()+3.0){
             guard exited != nil,motion.current == .compact,!motion.moving else {print("FAIL live exit");exit(1)}
             print("PASS native tracking and dismissal")
             exit(0)
@@ -261,7 +437,7 @@ final class MotionProbe:NSObject {
         defer {last = now}
         guard last > 0,!section.isEmpty else {return}
         if section != "live" {
-            let compact = NotchLayout(on:app.screen,expanded:false)
+            let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide,row:app.store.stripRow)
             let bounds = app.panel.frame
             guard abs(bounds.maxY-compact.frame.maxY) < 0.5,
                   abs(bounds.midX-compact.frame.midX) < 0.5 else {
@@ -297,7 +473,7 @@ final class MotionProbe:NSObject {
         }
     }
     func verify(_ expanded:Bool) {
-        let desired = NotchLayout(on:app.screen,expanded:expanded)
+        let desired = NotchLayout(on:app.screen,expanded:expanded,wide:app.store.stripIsWide,row:app.store.stripRow)
         guard !app.motion.moving, app.motion.settled == expanded, app.panel.frame == desired.frame else {
             print("FAIL wrong end frame",app.panel.frame,"expected",desired.frame,app.motion.moving,app.motion.settled)
             exit(1)

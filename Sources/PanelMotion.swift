@@ -27,6 +27,58 @@ private final class HoverViewport:NSView {
     }
 }
 
+/// The expanded dashboard moves between displays as one hosting view. Its
+/// navigation, editor and scroll state belong to the app, not to a monitor.
+final class ExpandedTray {
+    @Observable fileprivate final class Geometry {
+        var layout: NotchLayout
+        init(_ layout: NotchLayout) { self.layout = layout }
+    }
+    private struct Content: View {
+        let store: Store
+        let geometry: Geometry
+        let playback: TrayPlayback
+        var body: some View { Panel(store:store,layout:geometry.layout,playback:playback) }
+    }
+
+    private let store: Store
+    private let playback = TrayPlayback()
+    private var host: NSHostingView<Content>?
+    private var geometry: Geometry?
+
+    init(store: Store) { self.store = store }
+
+    func mount(in container: NSView, layout: NotchLayout) {
+        if host?.superview === container { return }
+        if let geometry {
+            if geometry.layout != layout {geometry.layout = layout}
+        } else {
+            let geometry = Geometry(layout)
+            self.geometry = geometry
+            let view = NSHostingView(rootView:Content(store:store,geometry:geometry,playback:playback))
+            view.sizingOptions = []
+            host = view
+        }
+        guard let host else {return}
+        host.removeFromSuperview()
+        host.frame = container.bounds
+        container.addSubview(host)
+    }
+
+    func setVisible(_ visible: Bool, in container: NSView) {
+        guard host?.superview === container else {return}
+        if !visible {playback.setAgeUpdates(false)}
+        if visible != playback.visible {playback.visible = visible}
+    }
+
+    func releaseIfHidden(in container: NSView) {
+        guard host?.superview === container, !playback.visible else {return}
+        host?.removeFromSuperview()
+        host = nil
+        geometry = nil
+    }
+}
+
 final class PanelMotion {
     enum Mode:Int {case compact, peek, open}
     private let viewport = HoverViewport(frame:.zero)
@@ -38,6 +90,8 @@ final class PanelMotion {
     private(set) var destination = Mode.compact
     let hover = HoverIntent()
     var settled:Bool {current == .open}
+    /// Called when the panel has finished shrinking back to the strip.
+    var collapsed:()->Void = {}
 
     private let window:NSPanel
     private let reduceMotion:()->Bool
@@ -53,16 +107,24 @@ final class PanelMotion {
     private let smallPath:CGPath
     private let smallInStage:CGRect
     private let store:Store
-    private let trayPlayback = TrayPlayback()
+    private let expandedTray: ExpandedTray
     private var memoryPressure: DispatchSourceMemoryPressure?
 
-    init(window:NSPanel,store:Store,screen:NSScreen,reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
+    convenience init(window:NSPanel,store:Store,screen:NSScreen,
+                     reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
+        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true,wide:store.stripIsWide,row:store.stripRow),
+                  small:NotchLayout(on:screen,expanded:false,wide:store.stripIsWide,row:store.stripRow),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
+        prewarm()
+    }
+
+    init(window:NSPanel,store:Store,large a:NotchLayout,small b:NotchLayout,tray:ExpandedTray,
+         reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
         self.reduceMotion = reduceMotion
-        let a = NotchLayout(on:screen,expanded:true), b = NotchLayout(on:screen,expanded:false)
+        expandedTray = tray
         let rect = CGRect(x:b.frame.minX-a.frame.minX,y:a.frame.maxY-b.frame.maxY,width:b.frame.width,height:b.frame.height)
         let layout = PeekLayout(b)
         peek = layout
-        let rectPeek = CGRect(x:layout.frame.minX-a.frame.minX,y:0,width:layout.frame.width,height:layout.frame.height)
+        let rectPeek = CGRect(x:layout.frame.minX-a.frame.minX,y:a.frame.maxY-layout.frame.maxY,width:layout.frame.width,height:layout.frame.height)
         peekPath = IslandShape(shoulder:layout.shoulder,radius:layout.radius).path(in:rectPeek).cgPath
         self.store = store;self.window = window;large = a;small = b
         smallInStage = rect
@@ -77,19 +139,19 @@ final class PanelMotion {
         glance.addSubview(mini)
         strip.setFrameOrigin(rect.origin)
         stage.frame = CGRect(origin:.zero,size:a.frame.size)
-        prepareTray()
         stage.addSubview(full);stage.addSubview(glance);stage.addSubview(strip)
         viewport.installTracking()
         viewport.addSubview(stage)
         hover.frame = b.frame
         hover.peekFrame = layout.frame
+        hover.enterDelay = { [weak store] in store?.hoverDelay ?? 0.5 }
         hover.changed = { [weak self] show in
             guard let self,self.destination != .open else {return}
             self.transition(show ? .peek:.compact,animated:true)
         }
         viewport.track = { [weak self] in
             guard let self,self.destination != .open,self.store.peekEnabled else {return}
-            #if PERCH_MOTION
+            #if QUINDEO_MOTION
             self.observeTracking?(self.window.frame.contains(NSEvent.mouseLocation))
             #endif
             self.hover.track()
@@ -112,15 +174,17 @@ final class PanelMotion {
 
     private func releaseHiddenTray() {
         guard destination != .open, current != .open, !moving, store.screen == .home else { return }
-        full.subviews.first?.removeFromSuperview()
+        expandedTray.releaseIfHidden(in:full)
     }
 
-    private func prepareTray() {
-        guard full.subviews.isEmpty else { return }
-        let host = NSHostingView(rootView:Panel(store:store,layout:large,playback:trayPlayback))
-        host.sizingOptions = []
-        host.frame = full.bounds
-        full.addSubview(host)
+    func prewarm() { expandedTray.mount(in:full,layout:large) }
+
+    func retire() {
+        hover.cancel()
+        playback.setVisible(false)
+        expandedTray.setVisible(false,in:full)
+        generation += 1
+        window.orderOut(nil)
     }
 
     private static func install(store:Store,layout:NotchLayout,in container:NSView) {
@@ -137,13 +201,17 @@ final class PanelMotion {
     private func position(_ mode:Mode) {
         var rect:CGRect
         switch mode {case .open:rect = large.frame;case .peek:rect = peek.frame;case .compact:rect = small.frame}
-        #if PERCH_MOTION
+        #if QUINDEO_MOTION
         rect = rect.offsetBy(dx:testOffset.x,dy:testOffset.y)
         #endif
         if window.frame != rect {window.setFrame(rect,display:false)}
-        // Keep every path in one camera-centered coordinate system even
+        // Keep every path in one coordinate system fixed to the open tray, even
         // when a rapid click promotes a half-open peek into the main panel.
-        stage.setFrameOrigin(CGPoint(x:(rect.width-large.frame.width)/2,y:0))
+        var tray = large.frame
+        #if QUINDEO_MOTION
+        tray = tray.offsetBy(dx:testOffset.x,dy:testOffset.y)
+        #endif
+        stage.setFrameOrigin(CGPoint(x:tray.minX-rect.minX,y:rect.maxY-tray.maxY))
     }
     private func settle(_ mode:Mode) {
         moving = false;current = mode
@@ -162,11 +230,20 @@ final class PanelMotion {
         window.invalidateShadow()
         CATransaction.commit()
         if mode == .peek && hover.peeking {hover.track()}
+        if mode == .compact {collapsed()}
     }
     func show(_ expanded:Bool,animated:Bool = true) {
         hover.cancel(suppressUntilExit:!expanded)
-        if expanded && store.page == .simulator && store.screen == .home {store.sim.resume()}
         transition(expanded ? .open:.compact,animated:animated)
+    }
+    /// Open the preview without a hover. It closes by itself unless the pointer is on it.
+    func announce(for seconds:Double) {
+        guard destination == .compact else {return}
+        transition(.peek,animated:true)
+        DispatchQueue.main.asyncAfter(deadline:.now()+seconds) { [weak self] in
+            guard let self,self.destination == .peek,!self.hover.peeking else {return}
+            self.transition(.compact,animated:true)
+        }
     }
     /// Read the presentation path before changing the target. Old completions
     /// cannot shrink a panel that the user has reopened.
@@ -175,10 +252,8 @@ final class PanelMotion {
         destination = mode
         generation += 1
         let serial = generation
-        if mode == .open { prepareTray() }
-        if mode != .open { store.sim.stop() }
-        if mode != .open { trayPlayback.setAgeUpdates(false) }
-        trayPlayback.visible = mode == .open
+        if mode == .open { prewarm() }
+        expandedTray.setVisible(mode == .open,in:full)
         playback.setVisible(mode == .peek)
         guard animated,!reduceMotion(),window.isVisible,moving || current != mode else {
             settle(mode)
@@ -226,7 +301,7 @@ final class PanelMotion {
         animation.timingFunction = CAMediaTimingFunction(name:visible ? .easeInEaseOut:.easeOut)
         layer.add(animation,forKey:"reveal")
     }
-    #if PERCH_MOTION
+    #if QUINDEO_MOTION
     private var testOffset = CGPoint.zero
     var observeTracking:((Bool)->Void)?
     @discardableResult

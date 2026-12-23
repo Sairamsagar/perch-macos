@@ -22,4 +22,6 @@ Providers/bin/
 *.pem
 *.key
 *.mobileprovision
-.perch-events-*/
+.quindeo-events-*/
+*.swiftdeps
+*.swiftmodule

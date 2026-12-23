@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a reproducible problem with Perch
+description: Report a reproducible problem with Quindeo
 title: "[Bug] "
 body:
   - type: input
     id: environment
     attributes:
-      label: Perch version, macOS version, Mac model and provider
+      label: Quindeo version, macOS version, Mac model and provider
       description: Include the CLI version if it is relevant.
     validations:
       required: true
