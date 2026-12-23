@@ -17,6 +17,7 @@ struct PlanReport: Codable, Equatable {
     var updated = Date()
     /// Free resets the user can spend. Optional, so earlier saved reports decode.
     var resets: Int?
+    var resetExpires: Date?
 
     /// Windows covering the whole account, in the form session logs report them.
     var limits: [Limit] {
@@ -101,6 +102,7 @@ enum PlanReader {
             if count > 0 {
                 report.resets = count
                 let next = resets.rows("credits").filter { $0.str("status") == "available" }.compactMap { date($0["expiresAt"]) }.min()
+                report.resetExpires = next
                 report.notes.append("\(count) free reset"+(count == 1 ? "":"s")+(next.map { " · next expires "+day($0) } ?? ""))
             }
             let credits = main.obj("credits")
@@ -286,7 +288,9 @@ extension Store {
                         self.planErrors[agent] = nil
                         self.local.plans = (self.local.plans ?? [:]).merging([agent.cli:report]) { _, new in new }
                         self.local.save()
+                        self.record(report)
                         self.checkLimits()
+                        self.checkBudgets()
                         self.continueStopped()
                     case .failure(let failure):
                         self.planErrors[agent] = failure.message

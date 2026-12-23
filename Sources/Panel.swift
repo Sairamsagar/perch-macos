@@ -71,6 +71,7 @@ struct Panel:View {
                                 if let session = store.current {ChangesView(store:store,session:session).id(session.id)}
                                 else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
                             }
+                            if store.screen == .setup {SetupView(store:store)}
                             if store.screen == .provider,let a = store.focusedAgent {
                                 ProviderDetails(store:store,agent:a).id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
@@ -118,6 +119,7 @@ struct Panel:View {
                 Heading(title:store.page.rawValue,count:count)
                 switch store.page {
                 case .providers:
+                    Button("Agent setup") {store.screen = .setup}.buttonStyle(Press()).help("Share instructions, skills and connectors between agents")
                     Dot(color:store.installed.isEmpty ? amber:mint)
                     Text("\(store.installed.count) installed").font(.system(size:12,weight:.medium)).foregroundStyle(muted)
                     Glyph("arrow.clockwise","Check installed providers"){store.refreshProviders()}
@@ -126,7 +128,8 @@ struct Panel:View {
                         HStack(spacing:5) { Image(systemName:"plus");Text("New chat") }
                     }.buttonStyle(Press(primary:store.page != .next))
                 case .usage:
-                    Glyph("arrow.clockwise","Check plan usage now"){store.refreshPlans()}
+                    if !store.usageDetails {DesignMenu(store:store)}
+                    Glyph("arrow.clockwise","Check plan usage now"){store.refreshPlans();store.loadUsage(olderThan:2)}
                 default: EmptyView()
                 }
             } else {
@@ -148,7 +151,7 @@ struct Panel:View {
     private var count:Int? {
         switch store.page {
         case .providers:return Agent.allCases.count
-        case .chats:return store.local.chats.count
+        case .chats:return store.local.tasks?.count
         case .sessions:return store.sessions.count
         case .inbox:return store.local.queue.count+store.local.cards.count
         default:return nil
@@ -158,6 +161,7 @@ struct Panel:View {
         switch store.screen {
         case .composer:return "New chat"
         case .settings:return "Settings"
+        case .setup:return "Agent setup"
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
@@ -183,7 +187,7 @@ struct Panel:View {
             ActivityView(store:store)
                 .environment(\.activityClock,showing && store.page == .inbox ? playback:nil)
                 .onPage(.inbox,store.page)
-            ChatList(store:store)
+            TasksView(store:store)
                 .environment(\.activityClock,showing && store.page == .chats ? playback:nil)
                 .onPage(.chats,store.page)
             compare.onPage(.compare,store.page)

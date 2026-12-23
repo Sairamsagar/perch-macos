@@ -304,7 +304,7 @@ final class Run {
             if item.str("type") == "fileChange" { diffs[item.str("id")] = item.rows("changes") }
         case "item/agentMessage/delta": session.last += params.str("delta")
         case "account/rateLimits/updated": session.setLimits(params.obj("rateLimits"))
-        case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"))
+        case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"));session.recordContext(params.obj("tokenUsage").obj("last"),params.obj("tokenUsage").num("modelContextWindow"))
         case "turn/completed":
             let turn = params.obj("turn")
             switch turn.str("status") {
@@ -350,6 +350,8 @@ final class Run {
                 session.tokens = usage.input+usage.output
             }
             session.cost = msg["total_cost_usd"] as? Double
+            let sizes = msg.obj("modelUsage").values.compactMap { ($0 as? JSON)?.num("contextWindow") }
+            if let size = sizes.max(),size > 0 {session.contextWindow = size}
             let error = msg["is_error"] as? Bool == true
             finish(error ? .failed : .finished,msg.str("result").isEmpty ? (msg["errors"] as? [String] ?? []).joined(separator:"\n") : msg.str("result"))
         default: break

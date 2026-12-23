@@ -29,8 +29,26 @@ extension AppController {
         let screens:[(String,Page,Screen)] = [
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
-            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home)
-        ]
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
+            ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
+        ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
+        // A third argument draws only the screens whose names contain it.
+        let only = CommandLine.arguments.dropFirst(4).first ?? ""
+        let plans = store.local.plans
+        // Used up, past its reset, extra limits, long names, errors and no answer yet.
+        let hard = [
+            "claude":PlanReport(agent:.claude,plan:"Max 20x",windows:[PlanWindow(label:"5-hour",minutes:300,used:100,reset:Date(timeIntervalSinceNow:2.2*hour)),PlanWindow(label:"Week",minutes:10080,used:97,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Opus",minutes:0,used:71,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Sonnet",minutes:0,used:3,reset:Date(timeIntervalSinceNow:61*hour))],notes:["Extra usage 40% of its monthly limit"]),
+            "codex":PlanReport(agent:.codex,plan:"ChatGPT Business Premium",windows:[PlanWindow(label:"5-hour",minutes:300,used:64,reset:Date(timeIntervalSinceNow:-hour)),PlanWindow(label:"Week",minutes:10080,used:0,reset:Date(timeIntervalSinceNow:160*hour)),PlanWindow(label:"5-hour · codex-mini-research-preview",minutes:0,used:12,reset:Date(timeIntervalSinceNow:hour))]),
+            "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · five hour",minutes:0,used:80,reset:nil),PlanWindow(label:"Claude and GPT Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))])]
+        let day = Calendar.current.startOfDay(for:.now)
+        store.usageRows = (0..<30).flatMap { back -> [UsageRow] in
+            let date = Calendar.current.date(byAdding:.day,value:-back,to:day)!, size = [0,40,75,20,90,60,8][back%7]*10_000
+            return size == 0 ? []:[UsageRow(day:date,agent:.claude,folder:"/Projects/Fieldnotes",session:"a\(back)",model:"sample-model-b",usage:PromptUsage(input:size*9,cached:size*8,output:size/3)),
+                                  UsageRow(day:date,agent:.codex,folder:back%3 == 0 ? "/Projects/Orchard":"/Projects/Tide",session:"b\(back)",model:"sample-model-a",usage:PromptUsage(input:size*5,cached:size*4,output:size/4))]
+        }
+        store.usageLoaded = .now
+        store.local.budgets = [Budget(agent:.claude,limit:20,holds:true),Budget(folder:"/Projects/Fieldnotes",limit:2_000_000)]
+        store.planSamples = [PlanSample(time:day.addingTimeInterval(-3600),agent:"claude",label:"Week",used:24,reset:Date(timeIntervalSinceNow:61*hour))]
         // Work on a copy, so the sample repository stays as it is.
         let sample = CommandLine.arguments.dropFirst(3).first ?? "/"
         var copy: Workspace?
@@ -44,8 +62,8 @@ extension AppController {
             }
         }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
-            for (name,page,scr) in screens {
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!["Compact","Resting"].contains(name),wide:true)
+            for (name,page,scr) in screens where only.isEmpty || name.contains(only) {
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true)
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)
@@ -67,6 +85,27 @@ extension AppController {
                     store.setCheck(store.settingsFolder(store.sessions[0].folder),ProjectCheck(command:"npm test",enabled:true))
                     store.checkRuns[store.selected] = CheckRun(state:.failed,command:"npm test",sent:3,output:"1 failing\n  Gallery wraps at the last photo")
                 }
+                store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
+                store.usageDetails = name == "Tokens"
+                store.local.plans = name.hasPrefix("Hard") ? hard:plans
+                store.planErrors = name.hasPrefix("Hard") ? [.codex:"Codex did not answer in time."]:[:]
+                if name.hasPrefix("Hard") {store.sessions[0].model = "sample-model-a-2026-12-01-long-context";store.sessions[1].model = "sample-model-b"}
+                if name == "Board" {
+                    store.tasksTab = .board
+                    store.local.tasks = [BoardTask(agent:.codex,folder:"/Projects/Orchard",text:"Add a dark theme to the settings page",separate:true),
+                                         BoardTask(agent:.claude,folder:"/Projects/Fieldnotes",text:"Write tests for the sync queue"),
+                                         BoardTask(agent:.claude,folder:"/Projects/Harbor",text:"Find out why the import is slow and suggest a fix")]
+                }
+                if name == "Setup" {
+                    let files = FileManager.default, claude = store.setupHome+"/.claude", shared = store.setupHome+"/.agents/skills"
+                    for folder in [claude+"/skills/release-notes",claude+"/skills/review-checklist",shared+"/database-migrations"] {
+                        try? files.createDirectory(atPath:folder,withIntermediateDirectories:true)
+                        files.createFile(atPath:folder+"/SKILL.md",contents:Data())
+                    }
+                    try? files.createSymbolicLink(atPath:shared+"/release-notes",withDestinationPath:claude+"/skills/release-notes")
+                    files.createFile(atPath:claude+"/CLAUDE.md",contents:Data("Use small commits.\n".utf8))
+                    files.createFile(atPath:store.setupHome+"/.claude.json",contents:Data(#"{"mcpServers":{"docs":{"type":"http","url":"https://docs.example.com/mcp"},"tickets":{"command":"tickets-mcp","env":{"TICKETS_KEY":"x"}},"files":{"type":"sse","url":"https://files.example.com/sse"}}}"#.utf8))
+                }
                 store.separate = name == "Separate"
                 store.workspaceName = "";store.chosenIssue = nil;store.jobDraft = nil;store.continuing = nil;store.pickingIssue = name == "Linear";store.draft = "";store.reviews = [:]
                 if name == "Linear" {UserDefaults.standard.set("Linear",forKey:"issueSource")}
@@ -76,6 +115,7 @@ extension AppController {
                     store.local.jobs = [job,Job(agent:.claude,folder:"/Projects/Fieldnotes",text:"Summarize open pull requests",hour:16,minute:30,days:[6],note:"Skipped because the last run is still working.")]
                     if name == "Job" {store.folder = job.folder;store.draft = job.text;store.jobDraft = job;store.separate = true}
                 }
+                if name == "Jobs" {store.tasksTab = .recurring}
                 if name == "Handoff" {store.folder = "/Projects/Harbor";store.continuing = .claude;store.agent = .codex;store.draft = Handoff.brief(store.sessions[2],earlier:[],files:[ChangedFile(path:"src/import.ts")])}
                 if name == "Limit" {store.selected = "cap"}
                 if name == "Notes" {
@@ -93,12 +133,12 @@ extension AppController {
                 h.appearance = NSAppearance(named:.darkAqua)
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
-                if ["Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
+                if ["Setup","Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
                 }
-                store.sessions = original
+                store.sessions = original;store.tasksTab = .board
             }
         }
         if let copy {_ = Git.act(copy.project,["worktree","remove","--force",copy.path]);_ = Git.act(copy.project,["branch","-D",copy.branch])}

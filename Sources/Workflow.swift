@@ -68,6 +68,8 @@ struct LocalStateFile:Codable {
     /// The issue each session works on.
     var issues: [String:Issue]?
     var jobs: [Job]?
+    var tasks: [BoardTask]?
+    var budgets: [Budget]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -198,6 +200,7 @@ extension Store {
     }
     func drain() {
         guard !quitting else {return}
+        startTasks()
         defer { scheduleQueueCheck() }
         for t in local.queue where !t.held {
             guard let i = local.queue.firstIndex(where:{$0.id == t.id}),let s = sessions.first(where:{$0.id == t.session.id && $0.agent == t.session.agent && $0.folder == t.session.folder}) else { continue }

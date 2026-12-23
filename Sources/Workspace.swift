@@ -179,9 +179,9 @@ extension Store {
     /// Settings made for a project also apply to its copies.
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
-    /// `job` is a recurring job, which starts without taking over the screen.
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,job: UUID? = nil) {
-        if job == nil {
+    /// With `started`, the chat begins without taking over the screen and reports back.
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+        if started == nil {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"
         }
@@ -189,15 +189,15 @@ extension Store {
             let result = Workspaces.create(project,name:name)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
-                if job == nil {self.preparing = false}
+                if started == nil {self.preparing = false}
                 switch result {
                 case .failure(let failure):
-                    if job == nil {self.notice = failure.message} else {self.card("Recurring job skipped",name+"\n"+failure.message,expand:false)}
+                    if let started {started(.failure(failure))} else {self.notice = failure.message}
                 case .success(let made):
                     self.local.workspaces = [made.workspace]+(self.local.workspaces ?? [])
                     self.local.save()
-                    if let job {
-                        self.jobRuns[job] = self.launch(kind,made.workspace.folder,text,image,nil,foreground:false)?.key
+                    if let started {
+                        started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false)))
                         return
                     }
                     self.workspaceName = ""

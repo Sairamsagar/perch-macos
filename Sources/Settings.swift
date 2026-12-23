@@ -54,6 +54,7 @@ struct SettingsView:View {
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
+                HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
                 Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
@@ -64,6 +65,15 @@ struct SettingsView:View {
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
+                Divider()
+                HStack {
+                    VStack(alignment:.leading,spacing:2) {
+                        Text("Agent setup").font(.headline)
+                        Text("Share instructions, skills and connectors between Claude Code and Codex.").font(.caption).foregroundStyle(muted)
+                    }
+                    Spacer()
+                    Button("Open") {store.screen = .setup}.buttonStyle(Press())
+                }
                 Divider()
                 Text("Terminal connections").font(.headline)
                 Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)

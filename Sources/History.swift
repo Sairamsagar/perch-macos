@@ -93,6 +93,22 @@ struct Session: Identifiable, Codable,Equatable {
     /// The plan ran out during the last turn. Optional, so saved chats still decode.
     var limited: Bool?
     var limitReset: Date?
+    /// Tokens the last request sent, and how many the model accepts when known.
+    var context: Int?
+    var contextWindow: Int?
+    var contextText: String? {
+        guard let context,context > 0 else {return nil}
+        let size = context.formatted(.number.notation(.compactName))
+        guard let contextWindow,contextWindow > 0 else {return size+" in context"}
+        return "\(min(100,context*100/contextWindow))% of context used"
+    }
+    var contextFull: Bool { zip2(context,contextWindow).map { $0*100 >= $1*80 } ?? false }
+    private func zip2(_ a: Int?,_ b: Int?) -> (Int,Int)? { a.flatMap { a in b.map { (a,$0) } } }
+    mutating func recordContext(_ last: JSON,_ window: Int) {
+        let used = last.num("input_tokens")+last.num("inputTokens")
+        if used > 0 {context = used}
+        if window > 0 {contextWindow = window}
+    }
     mutating func stopAtLimit(_ text: String) {
         limited = true
         limitReset = LimitStop.reset(in:text,at:time)
@@ -129,7 +145,11 @@ struct Transcript {
     var offset: UInt64 = 0
     var fileIdentifier: UInt64?
     var tail = Data()
-    var usage = [String:PromptUsage]()
+    /// Claude's messages by id. A resumed or forked chat repeats older ones.
+    struct Message { var usage: PromptUsage;var hour: String;var model: String }
+    var usage = [String:Message]()
+    /// Codex tokens by hour (UTC) and model.
+    var hours = [String:[String:PromptUsage]]()
     var sawStart = false
     var firstDate = false
 
@@ -203,7 +223,14 @@ struct Transcript {
                 case "user_message": session.title = String(p.str("message").prefix(300))
                 case "agent_message": session.last = String(p.str("message").suffix(32000))
                 case "token_count":
-                    session.recordCodexUsage(p.obj("info").obj("total_token_usage"))
+                    let info = p.obj("info"), before = session.promptUsage
+                    session.recordCodexUsage(info.obj("total_token_usage"))
+                    session.recordContext(info.obj("last_token_usage"),info.num("model_context_window"))
+                    // The first total of a forked chat includes its parent's, so start from the last request.
+                    if let total = PromptUsage.codex(info.obj("total_token_usage")),total != before {
+                        let step = before.map { total-$0 }.flatMap { $0.input >= 0 && $0.output >= 0 && $0.cached >= 0 ? $0:nil } ?? PromptUsage.codex(info.obj("last_token_usage")) ?? total
+                        hours[String(e.str("timestamp").prefix(13)),default:[:]][session.model,default:.zero] = (hours[String(e.str("timestamp").prefix(13))]?[session.model] ?? .zero)+step
+                    }
                     session.setLimits(p.obj("rate_limits"))
                 default: break
                 }
@@ -223,11 +250,12 @@ struct Transcript {
                 let u = message.obj("usage")
                 let key = message.str("id")
                 if let reported = PromptUsage.claude(u) {
-                    let delta = reported - (key.isEmpty ? .zero:(usage[key] ?? .zero))
+                    let delta = reported - (key.isEmpty ? .zero:(usage[key]?.usage ?? .zero))
                     let total = (session.promptUsage ?? .zero) + delta
                     session.promptUsage = total
                     session.tokens = total.input+total.output
-                    if !key.isEmpty {usage[key] = reported}
+                    if !key.isEmpty {usage[key] = Message(usage:reported,hour:String(e.str("timestamp").prefix(13)),model:message.str("model"))}
+                    if e["isSidechain"] as? Bool != true {session.context = reported.input}
                 }
                 session.model = message.str("model")
                 for block in message.rows("content") {
@@ -258,6 +286,8 @@ struct Transcript {
 
 final class History {
     private var cache = [URL:Transcript]()
+    /// Subagent logs, read only for usage totals.
+    private var helpers = [URL:Transcript]()
     private let databases = Databases()
     private let base:String
     private let roots: [(URL, Agent)]
@@ -284,6 +314,7 @@ final class History {
 
     func clear() {
         cache.removeAll()
+        helpers.removeAll()
         databases.clear()
     }
 
@@ -320,19 +351,57 @@ final class History {
         }).sorted { $0.time > $1.time }
     }
 
+    /// Tokens by day since a date. Call after `poll`, on the same queue.
+    func usage(since: Date,calendar: Calendar = .current) -> [UsageRow] {
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]
+        var found = Set<URL>()
+        if let walker = FileManager.default.enumerator(at:roots[1].0,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles) {
+            for case let url as URL in walker where url.pathExtension == "jsonl" && url.path.contains("/subagents/") {
+                guard let date = (try? url.resourceValues(forKeys:keys))?.contentModificationDate,date >= since else {continue}
+                let file = URL(fileURLWithPath:url.path)
+                found.insert(file)
+                autoreleasepool {helpers[file] = refreshed(file,.claude,keys,helpers.removeValue(forKey:file))}
+            }
+        }
+        helpers = helpers.filter { found.contains($0.key) }
+        var utc = Calendar(identifier:.gregorian);utc.timeZone = TimeZone(identifier:"UTC")!
+        var known = [String:Date?](), seen = Set<String>(), rows = [String:UsageRow]()
+        func day(_ hour: String) -> Date? {
+            if let day = known[hour] {return day}
+            let parts = hour.split(whereSeparator:{ "-T".contains($0) }).compactMap { Int($0) }
+            let time = parts.count == 4 ? utc.date(from:DateComponents(year:parts[0],month:parts[1],day:parts[2],hour:parts[3])):nil
+            let day = time.map { calendar.startOfDay(for:$0) }
+            known[hour] = day
+            return day
+        }
+        func add(_ hour: String,_ model: String,_ usage: PromptUsage,_ session: Session) {
+            guard let day = day(hour),day >= since else {return}
+            let key = "\(day.timeIntervalSince1970)|\(session.id)|\(session.folder)|\(model)"
+            rows[key,default:UsageRow(day:day,agent:session.agent,folder:session.folder,session:session.id,model:model,usage:.zero)].usage = (rows[key]?.usage ?? .zero)+usage
+        }
+        // Oldest first, so a repeated message counts for the chat that made it.
+        for transcript in (Array(cache.values)+Array(helpers.values)).sorted(by:{ $0.session.started < $1.session.started }) {
+            for (hour,models) in transcript.hours { for (model,usage) in models {add(hour,model,usage,transcript.session)} }
+            for (id,message) in transcript.usage where seen.insert(id).inserted {add(message.hour,message.model,message.usage,transcript.session)}
+        }
+        return rows.values.sorted { ($0.day,$0.session,$0.model) < ($1.day,$1.session,$1.model) }
+    }
+
     private func update(_ url: URL, _ agent: Agent, _ keys: Set<URLResourceKey>) {
+        cache[url] = refreshed(url,agent,keys,cache.removeValue(forKey:url))
+    }
+    private func refreshed(_ url: URL,_ agent: Agent,_ keys: Set<URLResourceKey>,_ cached: Transcript?) -> Transcript? {
         guard let values = try? url.resourceValues(forKeys:keys),
               values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size >= 0, let date = values.contentModificationDate else {
-            cache[url] = nil
-            return
+            return nil
         }
-        if let cached = cache[url], cached.offset == UInt64(size), cached.session.time == date { return }
-        var transcript = cache.removeValue(forKey:url) ?? Transcript(session:Session(agent:agent))
+        if let cached, cached.offset == UInt64(size), cached.session.time == date { return cached }
+        var transcript = cached ?? Transcript(session:Session(agent:agent))
         let attributes = try? FileManager.default.attributesOfItem(atPath:url.path)
         let identifier = (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
         transcript.read(url,date:date,size:UInt64(size),identifier:identifier)
-        cache[url] = transcript
+        return transcript
     }
 }
 

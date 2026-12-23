@@ -123,6 +123,11 @@ extension Panel {
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
                 Spacer()
+                if store.screen == .composer && job == nil {
+                    Button(store.editingTask == nil ? "Add to tasks":"Save task") {store.addTask()}.buttonStyle(Press())
+                        .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .help("Perch starts it when there is room on the board")
+                }
                 Button(job != nil ? "Save job  ⌘↵":store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { if job != nil {store.saveJob()} else {store.send()} }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))

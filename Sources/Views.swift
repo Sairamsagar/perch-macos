@@ -123,11 +123,17 @@ struct SessionBody:View {
     var s:Session
     @LocalState private var showSchedule = false
     @LocalState private var expanded = false
+    private var facts:[String] {
+        var facts = [s.duration,s.tokenText]
+        if let context = s.contextText {facts.append(context)}
+        if let cost = s.cost {facts.append(cost.formatted(.currency(code:"USD")))}
+        return facts
+    }
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
                 HStack {
-                    Text(s.duration+"  ·  "+s.tokenText+(s.cost.map{"  ·  "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption).foregroundStyle(muted)
+                    Text(facts.joined(separator:"  ·  ")).font(.caption).foregroundStyle(muted)
                     Spacer()
                     if s.resumable && s.agent.canReply {
                         Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
@@ -174,7 +180,6 @@ struct ChatList:View {
     var body:some View {
         ScrollView {
             LazyVStack {
-                JobList(store:store)
                 ForEach(store.local.chats){s in
                     HStack {
                         Button{store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)

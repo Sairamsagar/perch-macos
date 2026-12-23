@@ -16,6 +16,12 @@
 - **Start from an issue** lists open GitHub issues for a project, or Linear issues assigned to you, and writes the first message for you to edit. A pull request made from that chat closes the issue when it merges.
 - **Second opinion** asks Codex or Claude Code to review a session's changes. The reviewer can only read. Its notes appear beside the code, and you tick the ones to send.
 - **Hand off** opens a new chat with another agent in the same folder, with the requests, the files changed so far and what to do next written out for you to edit.
+- **Tasks** replaces Chat. Line up work on a board, put it in order and choose how many tasks run at once. A task waits while its folder is busy, its plan limit is reached or a budget is used up.
+- **Search inside conversations** finds words in past Codex and Claude Code sessions.
+- **Usage** has eight layouts: Headline, Rings, Pace, Agenda, Columns, Batteries, Focus and Grid. The strip follows the one you choose. Pace estimates when a limit will run out.
+- **Tokens and budgets** shows tokens by day, project and model. Set a daily share of a weekly limit or weekly tokens for a project, and Perch warns you once and can hold tasks and jobs.
+- **Agent setup** shares one set of instructions, skills and connectors between Claude Code and Codex, and can undo its last change.
+- A session shows how full its context is when the provider reports it.
 - **Recurring jobs** send a message to a new chat on the days and time you choose, in the project folder or in a separate copy.
 - Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.
 - Use a free Codex reset from the Usage page, after a confirmation.

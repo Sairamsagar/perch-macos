@@ -29,9 +29,10 @@ If you run coding agents such as Codex, Claude Code or Gemini CLI, you probably 
 - **Sessions.** See which agents are working, finished or waiting for you.
 - **Approvals.** Read a tool request and allow or deny it without hunting for the right terminal.
 - **Inbox.** Collect finished work, images and queued follow-ups in one place.
-- **Chat.** Start a new chat with any installed agent, from a GitHub or Linear issue, or on a schedule. Hand work over to another agent.
+- **Tasks.** Line up work for any installed agent, start from a GitHub or Linear issue, repeat it on a schedule, or hand it over to another agent.
 - **Changes.** Read what an agent changed in a Git folder and send comments back to it. Undo any turn, run your tests after each one, or open a pull request.
-- **Usage.** See plan limits and reset times for Claude Code, Codex, Antigravity and Grok Build, plus reported tokens for every agent.
+- **Usage.** See plan limits and reset times for Claude Code, Codex, Antigravity and Grok Build, in the layout you like, plus tokens by project and budgets.
+- **Agent setup.** Share instructions, skills and connectors between Claude Code and Codex.
 - **Every display.** Show the strip on each screen and drag it where you like on displays without a notch.
 - **Extras.** Start local dev servers, view the iOS Simulator and compare two screenshots.
 
