@@ -7,7 +7,7 @@ struct Space: Identifiable, Codable, Equatable {
     var folders = [String]()
 }
 
-/// Everything Perch knows about one folder, put together from its sessions.
+/// Everything Quindeo knows about one folder, put together from its sessions.
 struct Project: Identifiable, Equatable {
     let folder: String
     var sessions = [Session]()

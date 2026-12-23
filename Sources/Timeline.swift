@@ -365,7 +365,7 @@ struct StepsView: View {
             }
         }.font(.system(size:12)).frame(maxHeight:.infinity,alignment:.top)
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
-            #if PERCH_PREVIEW
+            #if QUINDEO_PREVIEW
             if let sample = store.sampleSteps {var made = Timeline();made.steps = sample;timeline = made;return}
             #endif
             let read = await store.timeline(session)

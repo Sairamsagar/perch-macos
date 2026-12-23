@@ -10,7 +10,7 @@ struct ChatOptions: Codable, Equatable {
     /// Only for one message. It never stays with a session.
     var plan: Bool?
 
-    /// The agents whose CLI takes these when Perch starts it.
+    /// The agents whose CLI takes these when Quindeo starts it.
     static let agents: [Agent] = [.claude,.codex]
     /// These end up in a command, on this Mac or another one.
     static func valid(_ value: String?) -> String? {
@@ -34,7 +34,7 @@ enum ModelList {
     }
     static func messages(_ agent: Agent) -> [JSON] {
         agent == .claude ? [["type":"control_request","request_id":"2","request":["subtype":"initialize"] as JSON]]:
-            [["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion]] as JSON],["method":"initialized"],["id":2,"method":"model/list","params":JSON()]]
+            [["id":1,"method":"initialize","params":["clientInfo":["name":"quindeo","title":"Quindeo","version":appVersion]] as JSON],["method":"initialized"],["id":2,"method":"model/list","params":JSON()]]
     }
     static func parse(_ agent: Agent,_ answer: JSON) -> [ModelChoice] {
         if agent == .claude {

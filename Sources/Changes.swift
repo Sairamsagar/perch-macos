@@ -177,7 +177,7 @@ enum GitReader {
     static func read(_ folder: String,since: Date? = nil) -> Result<ChangeSet,ChangeFailure> {
         guard let binary else {return .failure(ChangeFailure(message:"Install Git to see changes."))}
         guard let root = text(git(binary,folder,["rev-parse","--show-toplevel"])),!root.isEmpty else {
-            return .failure(ChangeFailure(message:"This folder is not a Git repository, so Perch can’t list its changes."))
+            return .failure(ChangeFailure(message:"This folder is not a Git repository, so Quindeo can’t list its changes."))
         }
         guard let base = base(root,since) else {return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))}
         guard let diff = git(binary,root,["diff"]+options+[base,"--"]),diff.status == 0 || diff.truncated else {

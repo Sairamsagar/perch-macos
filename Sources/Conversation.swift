@@ -41,7 +41,7 @@ enum SavedChat {
 }
 
 extension Store {
-    /// The messages Perch itself kept, for an agent whose log it can't read.
+    /// The messages Quindeo itself kept, for an agent whose log it can't read.
     func keptMessages(_ session: Session) -> [TimelineStep] {
         var all = local.messages[session.id] ?? []
         if session.phase == .working || all.isEmpty {all += [session.title,session.last]}
@@ -95,7 +95,7 @@ struct ConversationView: View {
             }
         }.frame(maxHeight:.infinity,alignment:.top)
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
-            #if PERCH_PREVIEW
+            #if QUINDEO_PREVIEW
             if let sample = store.sampleSteps {steps = sample;return}
             #endif
             let read = await store.conversation(session)

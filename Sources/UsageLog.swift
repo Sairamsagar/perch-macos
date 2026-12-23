@@ -28,8 +28,8 @@ struct PlanSample: Codable, Equatable {
 
 enum PlanLog {
     static let days = 60.0
-    #if PERCH_TEST
-    static var file = FileManager.default.temporaryDirectory.appendingPathComponent("perch-plan-"+UUID().uuidString)
+    #if QUINDEO_TEST
+    static var file = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-plan-"+UUID().uuidString)
     #else
     static var file: URL { URL(fileURLWithPath:Bridge.directory+"/plan-history.json") }
     #endif
@@ -69,7 +69,7 @@ enum PlanLog {
     }
 }
 
-/// A line the user draws. Perch warns when it is crossed and can hold back work it would start itself.
+/// A line the user draws. Quindeo warns when it is crossed and can hold back work it would start itself.
 struct Budget: Identifiable, Codable, Equatable {
     var id = UUID()
     /// Set for a share of a weekly plan limit in one day.
@@ -104,7 +104,7 @@ extension Store {
     var countingBudgets: Bool {
         watch && usageLoaded == nil && (local.budgets ?? []).contains { $0.holds && $0.agent == nil }
     }
-    /// Why work that Perch would start by itself has to wait.
+    /// Why work that Quindeo would start by itself has to wait.
     func overBudget(_ agent: Agent,_ folder: String,now: Date = .now) -> String? {
         let place = settingsFolder(folder)
         for budget in local.budgets ?? [] where budget.holds && ((budget.agent == agent && account(agent,in:folder) == nil) || (budget.agent == nil && budget.folder == place)) {

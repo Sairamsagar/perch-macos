@@ -3,11 +3,11 @@ import Darwin
 
 // Optional PermissionRequest command. No HTTP service, shell evaluation or on-disk queue.
 enum Bridge {
-    #if PERCH_TEST
-    static let directory = ProcessInfo.processInfo.environment["PERCH_TEST_SOCKET_ROOT"] ??
-        "/tmp/perch-tests-\(UUID().uuidString)"
+    #if QUINDEO_TEST
+    static let directory = ProcessInfo.processInfo.environment["QUINDEO_TEST_SOCKET_ROOT"] ??
+        "/tmp/quindeo-tests-\(UUID().uuidString)"
     #else
-    static let directory = home + "/Library/Application Support/Perch"
+    static let directory = home + "/Library/Application Support/Quindeo"
     #endif
     static let path = directory + "/events.sock"
     private static let maximumMessageSize = 2_000_000
@@ -100,7 +100,7 @@ enum Bridge {
             }
             return
         }
-        if ProcessInfo.processInfo.environment["PERCH_MANAGED_RUN"] == "1" && agent != .grok {return}
+        if ProcessInfo.processInfo.environment["QUINDEO_MANAGED_RUN"] == "1" && agent != .grok {return}
         if type == "PreToolUse" && agent == .grok && !["bash","Bash","write_file","edit_file"].contains(event.str("tool_name")) { return }
         if type == "PermissionRequest" || type == "PreToolUse" {
             guard let verdict = post(["kind":"ask","agent":name,"name":event.str("tool_name"),"input":input,"folder":folder,"session":session],wait:120),
@@ -110,7 +110,7 @@ enum Bridge {
             } else { print(pretty(["hookSpecificOutput":["hookEventName":type,"decision":verdict] as JSON])) }
             return
         }
-        if ProcessInfo.processInfo.environment["PERCH_MANAGED_RUN"] == "1" { return }
+        if ProcessInfo.processInfo.environment["QUINDEO_MANAGED_RUN"] == "1" { return }
         let completed = ["AfterAgent","Stop"].contains(type)
         let msg:JSON = ["kind":completed ? "finish":"start","agent":name,"session":session,"folder":folder,
                         "text":String((completed ? event.str("last_assistant_message")+event.str("prompt_response") : event.str("prompt")).prefix(64000))]
@@ -123,7 +123,7 @@ enum Bridge {
         let values = Array(args.dropFirst())
         let cwd = FileManager.default.currentDirectoryPath
         func publish(_ data:JSON)->Int32 {
-            guard post(data)?["ok"] as? Bool == true else { fputs("Open Perch and check the arguments.\n",stderr);return 1 }
+            guard post(data)?["ok"] as? Bool == true else { fputs("Open Quindeo and check the arguments.\n",stderr);return 1 }
             return 0
         }
         if cmd == "proof" && values.count == 2 || cmd == "photos" && !values.isEmpty {
@@ -140,10 +140,10 @@ enum Bridge {
             return task.terminationStatus
         }
         if cmd == "usage" {
-            guard let text = post(["kind":"report"],wait:30)?.str("text"),!text.isEmpty else {fputs("Open Perch first.\n",stderr);return 1}
+            guard let text = post(["kind":"report"],wait:30)?.str("text"),!text.isEmpty else {fputs("Open Quindeo first.\n",stderr);return 1}
             print(text);return 0
         }
-        print("perch usage | notify MESSAGE | proof BEFORE AFTER | photos IMAGE… | watch PROGRAM [ARGS…]")
+        print("quindeo usage | notify MESSAGE | proof BEFORE AFTER | photos IMAGE… | watch PROGRAM [ARGS…]")
         return cmd == "--help" ? 0:2
     }
     static func listenForRequests(ask:@escaping(Request)->Void, expired:@escaping(UUID)->Void, event:@escaping(JSON)->JSON = { _ in [:] },
@@ -184,7 +184,7 @@ enum Bridge {
                     let reply = Reply()
                     let r = Request(agent:agent,folder:msg.str("folder"),name:"Terminal · \(name)",details:pretty(input),questions:qs,sessionID:msg.str("session"),command:name == "Bash" ? input.str("command"):"",canNote:true,edits:agent == .claude ? Diff.edits(tool:name,input:input):[]) { yes,answers in
                         reply.value = ["behavior":yes ? "allow":"deny"]
-                        if !yes { reply.value["message"] = answers["__denial"] ?? "Denied in Perch" }
+                        if !yes { reply.value["message"] = answers["__denial"] ?? "Denied in Quindeo" }
                         if yes && !qs.isEmpty { var changed = input; changed["answers"] = answers; reply.value["updatedInput"] = changed }
                         gate.signal()
                     }

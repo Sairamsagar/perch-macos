@@ -148,7 +148,7 @@ struct Suggestions: View {
             }
         }
         .task(id:"\(String(describing:mention))\(place?.folder ?? "")\(place?.agent.cli ?? "")") {
-            #if PERCH_PREVIEW
+            #if QUINDEO_PREVIEW
             return
             #else
             guard let mention,let place else {if !store.suggested.isEmpty {store.suggested = []};return}
@@ -172,7 +172,7 @@ struct Suggestions: View {
     }
 }
 
-/// The Mac's own dictation. It asks for the microphone itself, so Perch needs no permission and hears nothing.
+/// The Mac's own dictation. It asks for the microphone itself, so Quindeo needs no permission and hears nothing.
 enum Dictation {
     static let action = Selector(("startDictation:"))
     static var available: Bool { NSApplication.shared.responds(to:action) }

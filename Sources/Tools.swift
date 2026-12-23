@@ -133,7 +133,7 @@ final class Simulator:ObservableObject {
     private var discovery = 0
     private var nextFrame: DispatchWorkItem?
     private var generation = 0
-    private let queue = DispatchQueue(label:"perch.simulator",qos:.utility)
+    private let queue = DispatchQueue(label:"quindeo.simulator",qos:.utility)
     static func execute(_ args:[String]) throws -> Data {
         let p = Process(),out = Pipe(),err = Pipe()
         p.executableURL = URL(fileURLWithPath:"/usr/bin/xcrun");p.arguments = ["simctl"]+args

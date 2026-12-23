@@ -5,7 +5,7 @@ for agent in ('codex','claude'):
         env=dict(PATH=os.environ['PATH'],HOME=root,CODEX_HOME=root,CLAUDE_CONFIG_DIR=root,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',DISABLE_AUTOUPDATER='1',TERM='dumb')
         if agent=='codex':
             args=['app-server','--listen','stdio://']
-            payload={'id':1,'method':'initialize','params':{'clientInfo':{'name':'perch','title':'Perch','version':'1.0'},'capabilities':{'experimentalApi':True}}}
+            payload={'id':1,'method':'initialize','params':{'clientInfo':{'name':'quindeo','title':'Quindeo','version':'1.0'},'capabilities':{'experimentalApi':True}}}
         else:
             args=['--print','--verbose','--input-format','stream-json','--output-format','stream-json','--permission-mode','default','--permission-prompt-tool','stdio']
             payload={'type':'control_request','request_id':'init','request':{'subtype':'initialize'}}

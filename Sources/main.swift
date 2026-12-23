@@ -20,7 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var drag: StripDrag?
     var pointer: ()->CGPoint = {NSEvent.mouseLocation}
 
-    #if PERCH_MOTION
+    #if QUINDEO_MOTION
     private var probeWidget: DisplayWidget {activeWidget ?? widgets[0]}
     var panel: NotchWindow! {probeWidget.window}
     var motion: PanelMotion! {
@@ -36,17 +36,17 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication,open urls: [URL]) {
         guard let url = urls.first(where:{ !$0.isFileURL }) else {return}
-        // The strip may not exist yet when the link starts Perch.
+        // The strip may not exist yet when the link starts Quindeo.
         DispatchQueue.main.async {self.store.open(url)}
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
-        #if PERCH_PREVIEW
+        #if QUINDEO_PREVIEW
         if CommandLine.arguments.contains("--preview") {preview(); return}
         #endif
         if let id = Bundle.main.bundleIdentifier, let existing = NSRunningApplication.runningApplications(withBundleIdentifier:id).first(where: { $0.processIdentifier != getpid() }) {
             existing.activate(options:[]); NSApp.terminate(nil); return
         }
-        #if PERCH_MOTION
+        #if QUINDEO_MOTION
         if CommandLine.arguments.contains("--motion") {
             store.rankAgents()
             let displays = currentDisplays()
@@ -61,7 +61,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             MotionProbe.start(self)
             return
         }
-        if Bundle.main.bundleIdentifier == "local.perch.motiontest" {exit(0)}
+        if Bundle.main.bundleIdentifier == "local.quindeo.motiontest" {exit(0)}
         #endif
 
         store.show = { [weak self] in self?.open($0) }
@@ -72,7 +72,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         store.displaysChanged = { [weak self] in self?.perform(#selector(AppController.display),with:nil,afterDelay:0,inModes:[.common]) }
         var hot = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in delegateApp.toggle(); return noErr },1,&hot,nil,nil)
-        store.shortcut = RegisterEventHotKey(UInt32(kVK_Space),UInt32(controlKey | optionKey),EventHotKeyID(signature:0x50524348,id:1),GetApplicationEventTarget(),0,&shortcut) == noErr
+        store.shortcut = RegisterEventHotKey(UInt32(kVK_Space),UInt32(controlKey | optionKey),EventHotKeyID(signature:0x5155494E,id:1),GetApplicationEventTarget(),0,&shortcut) == noErr
         click = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.activeWidget != nil, !self.store.pinned, !self.store.choosing else { return }
             self.collapse()
@@ -262,7 +262,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         if store.displays != listed {store.displays = listed}
         let shown = found.filter { $0.visibility != .hidden }
-        // Unplugging the only display with a strip must not leave Perch unreachable.
+        // Unplugging the only display with a strip must not leave Quindeo unreachable.
         return shown.isEmpty ? Array(found.prefix(1)):shown
     }
 
@@ -313,8 +313,15 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--hook" {
 }
 if CommandLine.arguments.dropFirst().first == "--usage" { Bridge.usage();exit(0) }
 if let action = CommandLine.arguments.dropFirst().first,["usage","notify","watch","proof","photos","--help"].contains(action) { exit(Bridge.cli(Array(CommandLine.arguments.dropFirst()))) }
+#if !QUINDEO_TEST
+Moved.settings()
+let leftBehind = Moved.files(to:Bridge.directory)
+#endif
 let app = NSApplication.shared
 let delegateApp = AppController()
+#if !QUINDEO_TEST
+if !leftBehind.isEmpty {delegateApp.store.notice = "Quindeo could not copy "+leftBehind.joined(separator:", ")+" from Perch. The originals are still in Perch’s folder."}
+#endif
 app.setActivationPolicy(.accessory)
 app.delegate = delegateApp
 app.run()

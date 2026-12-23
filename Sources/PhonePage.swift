@@ -16,15 +16,15 @@ enum PhonePage {
         NSGraphicsContext.restoreGraphicsState()
         return bitmap.representation(using:.png,properties:[:]) ?? Data()
     }()
-    static let manifest = ##"{"name":"Perch","short_name":"Perch","start_url":"/","scope":"/","display":"standalone","background_color":"#0b0c0e","theme_color":"#0b0c0e","icons":[{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##
+    static let manifest = ##"{"name":"Quindeo","short_name":"Quindeo","start_url":"/","scope":"/","display":"standalone","background_color":"#0b0c0e","theme_color":"#0b0c0e","icons":[{"src":"/icon.png","sizes":"512x512","type":"image/png"}]}"##
     static let html = ##"""
     <!doctype html>
     <html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="theme-color" content="#0b0c0e"><title>Perch</title>
+    <meta name="theme-color" content="#0b0c0e"><title>Quindeo</title>
     <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png"><link rel="icon" href="/icon.png">
     <link rel="stylesheet" href="/app.css"></head>
-    <body><header><h1>Perch</h1><span id="link" role="status"></span></header><main id="main" aria-live="polite"></main><script src="/app.js"></script></body></html>
+    <body><header><h1>Quindeo</h1><span id="link" role="status"></span></header><main id="main" aria-live="polite"></main><script src="/app.js"></script></body></html>
     """##
     static let css = ##"""
     :root{color-scheme:dark;--bg:#0b0c0e;--card:#17191d;--line:#2a2d33;--ink:#f3f4f6;--muted:#a3a8b1;--mint:#5ee0b0;--amber:#f5b14c;--red:#ff7b72}
@@ -81,8 +81,8 @@ enum PhonePage {
         try{await call('/api/pair',{code:code.value,name:name()});history.replaceState(null,'','/');load()}
         catch(e){note.textContent=e.message;button.disabled=false}}});
       main.replaceChildren(el('div',{class:'card'},el('div',{class:'name',textContent:'Pair this phone'}),
-        el('p',{class:'hint',textContent:'Type the code shown in Perch’s settings on your Mac.'}),
-        apple&&!standalone&&el('p',{class:'hint',textContent:'For alerts, first tap Share, then Add to Home Screen, and pair from the Perch icon.'}),code,note,el('div',{class:'row'},button)))}
+        el('p',{class:'hint',textContent:'Type the code shown in Quindeo’s settings on your Mac.'}),
+        apple&&!standalone&&el('p',{class:'hint',textContent:'For alerts, first tap Share, then Add to Home Screen, and pair from the Quindeo icon.'}),code,note,el('div',{class:'row'},button)))}
     function ago(t){const s=Math.max(0,Date.now()/1000-t);return s<60?'now':s<3600?Math.floor(s/60)+' min':s<86400?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'}
     async function act(button,path,body,after){
       if(busy)return;busy=true;button.disabled=true;
@@ -115,7 +115,7 @@ enum PhonePage {
         if(s.queued)kids.push(el('p',{class:'hint',textContent:s.queued+(s.queued===1?' message waits':' messages wait')+' for this turn to end.'}));
         if(s.reply){const box=el('textarea',{value:drafts[s.id]||'',placeholder:s.status==='Working'?'Send when this turn ends':'Reply',ariaLabel:'Reply'});box.addEventListener('input',()=>{drafts[s.id]=box.value});
           const send=el('button',{class:'go',textContent:s.status==='Working'?'Queue':'Send',on:()=>{if(box.value.trim())act(send,'/api/reply',{session:s.id,text:box.value},()=>{delete drafts[s.id]})}});kids.push(box,el('div',{class:'row'},send))}
-        else kids.push(el('p',{class:'hint',textContent:'This session can’t take replies from Perch.'}))}
+        else kids.push(el('p',{class:'hint',textContent:'This session can’t take replies from Quindeo.'}))}
       return el('section',{class:'card'},kids)}
     function draw(){
       const typing=document.activeElement;
@@ -131,7 +131,7 @@ enum PhonePage {
     function settings(){
       const kids=[],can='serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
       if(can){const b=el('button',{class:'quiet',textContent:state.alerts?'Turn alerts off':'Turn alerts on',on:()=>alerts(b)});kids.push(b)}
-      else if(apple&&!standalone)kids.push(el('p',{class:'hint',textContent:'For alerts, tap Share, then Add to Home Screen, open Perch from there and pair again.'}));
+      else if(apple&&!standalone)kids.push(el('p',{class:'hint',textContent:'For alerts, tap Share, then Add to Home Screen, open Quindeo from there and pair again.'}));
       const u=el('button',{class:'quiet',textContent:'Unpair this phone',on:()=>{if(confirm('Unpair this phone?'))act(u,'/api/unpair',{})}});kids.push(u);
       return el('div',{class:'row'},kids)}
     async function alerts(button){
@@ -139,7 +139,7 @@ enum PhonePage {
       try{const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
         const old=await reg.pushManager.getSubscription();
         if(state.alerts){if(old)await old.unsubscribe();await call('/api/alerts',{})}
-        else{if(await Notification.requestPermission()!=='granted')throw new Error('Allow notifications for Perch in your phone’s settings.');
+        else{if(await Notification.requestPermission()!=='granted')throw new Error('Allow notifications for Quindeo in your phone’s settings.');
           if(old)await old.unsubscribe();
           const raw=atob(state.key.replace(/-/g,'+').replace(/_/g,'/')),key=Uint8Array.from(raw,c=>c.charCodeAt(0));
           const sub=(await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})).toJSON();
@@ -152,7 +152,7 @@ enum PhonePage {
     static let worker = ##"""
     'use strict';
     self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(_){}
-      e.waitUntil(self.registration.showNotification(d.title||'Perch',{body:d.body||'An agent needs you.',tag:d.tag||'perch',icon:'/icon.png'}))});
+      e.waitUntil(self.registration.showNotification(d.title||'Quindeo',{body:d.body||'An agent needs you.',tag:d.tag||'quindeo',icon:'/icon.png'}))});
     self.addEventListener('notificationclick',e=>{e.notification.close();
       e.waitUntil(self.clients.matchAll({type:'window'}).then(w=>w.length?w[0].focus():self.clients.openWindow('/')))});
     """##

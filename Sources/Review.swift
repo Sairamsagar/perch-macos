@@ -71,7 +71,7 @@ extension Store {
             guard !self.quitting else {return}
             if run.session.phase == .stopped {self.reviews[id] = nil;return}
             guard run.session.phase == .finished,let found = Reviewer.comments(run.session.last,files:files,author:agent.short) else {
-                self.reviews[id] = ReviewStatus(agent:agent,running:false,message:run.session.phase == .failed ? String(run.session.last.prefix(300)):"\(agent.short) did not answer with notes Perch can read. Try again.")
+                self.reviews[id] = ReviewStatus(agent:agent,running:false,message:run.session.phase == .failed ? String(run.session.last.prefix(300)):"\(agent.short) did not answer with notes Quindeo can read. Try again.")
                 return
             }
             let extra = self.sessions.first { $0.id == id }.flatMap { $0.folder == session.folder ? nil:session.folder }

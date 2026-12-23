@@ -53,7 +53,7 @@ extension Store {
 
     func steering(_ session: Session?) -> Run? { runs.values.first { $0.session.id == session?.id && $0.steerable } }
     func canSteer(_ session: Session?) -> Bool {
-        #if PERCH_PREVIEW
+        #if QUINDEO_PREVIEW
         if session?.phase == .working {return true}
         #endif
         return steering(session) != nil

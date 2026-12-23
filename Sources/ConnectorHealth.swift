@@ -32,7 +32,7 @@ enum ConnectorHealth: Equatable {
         return found
     }
     static let messages: [JSON] = [
-        ["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion]] as JSON],["method":"initialized"],
+        ["id":1,"method":"initialize","params":["clientInfo":["name":"quindeo","title":"Quindeo","version":appVersion]] as JSON],["method":"initialized"],
         ["id":2,"method":"mcpServerStatus/list","params":["detail":"toolsAndAuthOnly"] as JSON]
     ]
     static func codex(_ answer: JSON) -> [String:ConnectorHealth] {
@@ -48,7 +48,7 @@ enum ConnectorHealth: Equatable {
     /// Runs in an empty folder, so only the connectors set up for every project start.
     static func check(_ agent: Agent,_ binary: String) -> [String:ConnectorHealth]? {
         if agent == .claude {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-usage")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-usage")
             try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             guard let read = Command.run(binary,["mcp","list"],environment:Tool.environment,folder:folder.path,seconds:60,limit:1_000_000),read.status == 0 else {return nil}
             return claude(String(decoding:read.output,as:UTF8.self))

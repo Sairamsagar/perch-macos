@@ -96,7 +96,7 @@ extension Store {
         }.sorted { ($0.window.used ?? 0) > ($1.window.used ?? 0) }
     }
     func findCauses(_ agent: Agent,_ account: Account?,since: Date,_ done: @escaping ([LimitCause])->Void) {
-        #if PERCH_PREVIEW
+        #if QUINDEO_PREVIEW
         return done([LimitCause(id:sessions[1].id,folder:sessions[1].folder,models:["claude-opus-5-6","claude-haiku-5-5"],tokens:2_100_000,share:0.62,helpers:0.4),
                      LimitCause(id:sessions[0].id,folder:sessions[0].folder,models:["gpt-6.2-sol"],tokens:800_000,share:0.3),LimitCause(id:"x",folder:"/Projects/Harbor",share:0.08)])
         #else
@@ -127,7 +127,7 @@ extension Store {
         }
     }
 
-    /// What `perch usage` prints in Terminal.
+    /// What `quindeo usage` prints in Terminal.
     func usageReport(_ done: @escaping (String)->Void) {
         var lines = [String]()
         for source in planSources {
@@ -136,7 +136,7 @@ extension Store {
                 lines.append("\(source.fullTitle), \(window.label.lowercased()): \(Int(used))% used"+(window.reset.map { ", resets "+PlanReader.moment($0) } ?? ""))
             }
         }
-        if lines.isEmpty {lines = ["No plan limits are known yet. Open Usage in Perch and check once."]}
+        if lines.isEmpty {lines = ["No plan limits are known yet. Open Usage in Quindeo and check once."]}
         guard let first = causeQuestions.first else {return done(lines.joined(separator:"\n"))}
         findCauses(first.source.agent,first.source.account,since:first.start) { [weak self] causes in
             guard let self,!causes.isEmpty else {return done(lines.joined(separator:"\n"))}

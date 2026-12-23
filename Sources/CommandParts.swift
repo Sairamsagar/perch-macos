@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One step of a shell command, with what it does in plain words. Perch knows common
+/// One step of a shell command, with what it does in plain words. Quindeo knows common
 /// commands only, so a part without a warning isn't proof that it is safe.
 struct CommandPart: Equatable {
     enum Risk: Int, Comparable {
@@ -50,7 +50,7 @@ enum CommandReader {
         var found = [CommandPart]()
         for (text,join) in split(command) {
             if join == Self.whole {found.append(CommandPart(text:text,says:"Too long to explain step by step. Read all of it",risk:.care));continue}
-            if join == "#" {found.append(CommandPart(text:text,join:join,says:"Perch reads this as a comment"));continue}
+            if join == "#" {found.append(CommandPart(text:text,join:join,says:"Quindeo reads this as a comment"));continue}
             let words = words(text)
             // Agents wrap most commands in a shell. What it runs is what matters.
             // The same for a group in brackets, which also goes back to its folder afterwards.
@@ -158,7 +158,7 @@ enum CommandReader {
             current.append(c);i += 1
         }
         end("")
-        // Something Perch can't show in full is shown as one piece.
+        // Something Quindeo can't show in full is shown as one piece.
         return out.count > most ? [(command,whole)]:out
     }
 
@@ -459,14 +459,14 @@ struct CommandPartsView: View {
                         Text(verbatim:ShownText.exact(part.text)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                             .frame(maxWidth:.infinity,alignment:.leading)
                     }
-                    Label(part.says.isEmpty ? "Perch doesn’t know this command. Read it before you allow it.":part.says,
+                    Label(part.says.isEmpty ? "Quindeo doesn’t know this command. Read it before you allow it.":part.says,
                           systemImage:part.risk == .danger ? "exclamationmark.octagon.fill":part.risk == .care ? "exclamationmark.triangle":part.risk == .fine ? "checkmark":"questionmark.circle")
                         .font(.system(size:11.5)).foregroundStyle(tint).fixedSize(horizontal:false,vertical:true)
                 }
                 .padding(.leading,part.risk >= .care ? 9:0)
                 .overlay(alignment:.leading) {if part.risk >= .care {Capsule().fill(tint).frame(width:2.5)}}
             }
-            Text("Perch explains commands it knows and can miss a risk.").font(.caption).foregroundStyle(muted)
+            Text("Quindeo explains commands it knows and can miss a risk.").font(.caption).foregroundStyle(muted)
         }
     }
 }

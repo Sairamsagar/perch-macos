@@ -90,14 +90,14 @@ struct SessionList:View {
                                 if searched == store.query,let text = hits[s.id] {Text(verbatim:text).font(.system(size:11.5)).foregroundStyle(mint).lineLimit(2).padding(.horizontal,11)}
                             }
                         }.buttonStyle(.plain).contextMenu {Button(store.isPinned(s) ? "Unpin":"Pin to the top") {store.pin(s)}}
-                        #if PERCH_MOTION
+                        #if QUINDEO_MOTION
                         .onAppear {MotionProbe.probe?.visibleRows.insert(s.id)}
                         #endif
                     }
                 }
             }
-            #if PERCH_MOTION
-            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("PerchScrollProbe"))) { message in
+            #if QUINDEO_MOTION
+            .onReceive(NotificationCenter.default.publisher(for:Notification.Name("QuindeoScrollProbe"))) { message in
                 if let idx = message.object as? Int, filtered.indices.contains(idx) {
                     withAnimation(.linear(duration:0.46)) {proxy.scrollTo(filtered[idx].id,anchor:.top)}
                 }

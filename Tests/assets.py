@@ -36,20 +36,20 @@ for ref in doc.references:
     else:assert (site/ref).is_file(),ref
 js=(site/'demo.js').read_text()
 for ident in re.findall(r"\$\('#([\w-]+)'\)",js):assert ident in doc.ids,ident
-css=(site/'perch.css').read_text()
+css=(site/'quindeo.css').read_text()
 assert css.count('{')==css.count('}')
 print('PASS markup structure and',len(doc.references),'offline references')
 files=list((assets/'Providers').glob('*.svg'))
 assert len(files)==13
-with zipfile.ZipFile(site/'Perch.zip') as archive:
+with zipfile.ZipFile(site/'Quindeo.zip') as archive:
     assert archive.testzip() is None
-    for f in files+[assets/'Perch.svg']:
+    for f in files+[assets/'Quindeo.svg']:
         assert ET.parse(f).getroot().get('viewBox')
         assert f.read_bytes()==(site/'marks'/f.name).read_bytes()
-        assert f.read_bytes()==archive.read('Perch.app/Contents/Resources/'+str(f.relative_to(base)))
+        assert f.read_bytes()==archive.read('Quindeo.app/Contents/Resources/'+str(f.relative_to(base)))
         assert size(base/'Design/Marks-4096'/(f.stem+'.png'))==(4096,4096)
-        if f.stem!='Perch':assert "'"+f.stem+"'" in js
-assert size(base/'Design/Perch-4096.png')==(4096,4096)
+        if f.stem!='Quindeo':assert "'"+f.stem+"'" in js
+assert size(base/'Design/Quindeo-4096.png')==(4096,4096)
 print('PASS 13 matching vector marks in app and site, plus 15 4096px exports')
 for screen,expected in [('14',(1208,992)),('16',(1324,1096))]:
     for preview in ('Peek','Review'):

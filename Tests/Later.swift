@@ -11,7 +11,7 @@ private func wait(_ done:()->Bool) -> Bool {
 
 func testBatchSix() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-six-"+UUID().uuidString)
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-six-"+UUID().uuidString)
     try files.createDirectory(at:top,withIntermediateDirectories:true)
     defer {try? files.removeItem(at:top)}
 
@@ -98,7 +98,7 @@ func testBatchSix() throws {
     }
     var child = session("child",shop,.claude,.finished,0);child.parent = "s1"
     store.sessions = [session("s1",shop,.claude,.finished,9),session("s2",shop,.codex,.finished,5),session("b1",blog,.codex,.working,1),child]
-    store.local.workspaces = [Workspace(project:shop,source:shop,path:top.path+"/copy",folder:top.path+"/copy",branch:"perch/x",base:"0")]
+    store.local.workspaces = [Workspace(project:shop,source:shop,path:top.path+"/copy",folder:top.path+"/copy",branch:"quindeo/x",base:"0")]
     store.sessions.append(session("s3",top.path+"/copy",.claude,.finished,7))
     var spent = Cost();spent.input = 2
     store.usageRows = [UsageRow(day:Date(),agent:.claude,folder:top.path+"/copy",session:"s3",model:"x",usage:PromptUsage(input:1,cached:0,output:1),cost:spent)]
@@ -128,7 +128,7 @@ func standIn(_ top:URL,_ name:String,_ body:String) throws -> String {
 
 func testChatOptions() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-options-"+UUID().uuidString).resolvingSymlinksInPath()
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-options-"+UUID().uuidString).resolvingSymlinksInPath()
     defer {try? files.removeItem(at:top);Agent.standIns = [:]}
     let shop = top.path+"/shop"
     try files.createDirectory(atPath:shop,withIntermediateDirectories:true)
@@ -166,7 +166,7 @@ func testChatOptions() throws {
 
 func testChatWays() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-ways-"+UUID().uuidString).resolvingSymlinksInPath()
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-ways-"+UUID().uuidString).resolvingSymlinksInPath()
     defer {try? files.removeItem(at:top);Agent.standIns = [:]}
     func read(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name,encoding:.utf8)) ?? "" }
     func last(_ name:String) -> String { read(name).split(separator:"\n").last.map(String.init) ?? "" }
@@ -225,7 +225,7 @@ func testChatWays() throws {
     let watching = Store();watching.local = LocalStateFile();watching.sessions = [busy];watching.setOptions(ChatOptions(also:[server]),for:"c1")
     check(watching.working(in:server)?.id == "c1" && watching.working(in:other) == nil,"an agent blocks undo in every folder it works in")
     let both = Workspaces.create([app,server],name:"Pair",in:top.path+"/copies")
-    check((try? both.get().map(\.workspace.branch)) == ["perch/pair","perch/pair"],"make a separate copy of each project")
+    check((try? both.get().map(\.workspace.branch)) == ["quindeo/pair","quindeo/pair"],"make a separate copy of each project")
     try files.createDirectory(atPath:top.path+"/plain",withIntermediateDirectories:true)
     if case .failure(let failure) = Workspaces.create([app,top.path+"/plain"],name:"Half",in:top.path+"/copies") {
         check(failure.message.hasPrefix("plain needs Git") && !files.fileExists(atPath:top.path+"/copies/app/half"),"make no copy when one of them can't have one")
@@ -289,7 +289,7 @@ func testChatWays() throws {
 
 func testChatTools() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-tools-"+UUID().uuidString).resolvingSymlinksInPath()
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-tools-"+UUID().uuidString).resolvingSymlinksInPath()
     defer {try? files.removeItem(at:top);Agent.standIns = [:]}
     let app = top.path+"/app"
     try files.createDirectory(atPath:app,withIntermediateDirectories:true)
@@ -328,7 +328,7 @@ func testChatTools() throws {
 
     // Conversation and export
     store.local.messages["b"] = ["Q1","A1","Q2","A2"]
-    check(store.keptMessages(b).map(\.detail) == ["Q1","A1","Q2","A2"],"show what Perch kept when there is no log")
+    check(store.keptMessages(b).map(\.detail) == ["Q1","A1","Q2","A2"],"show what Quindeo kept when there is no log")
     var steps = [TimelineStep(kind:.message,title:"Fix",detail:"Fix it"),TimelineStep(kind:.command,title:"npm test",detail:"npm test"),TimelineStep(kind:.edit,title:"a.swift"),TimelineStep(kind:.reply,title:"Done",detail:"**Done**"),TimelineStep(kind:.reply,title:"x",detail:"helper text",helper:"Look")]
     steps[1].failed = true;steps[2].path = "a.swift";steps[2].added = 3
     let short = SavedChat.markdown(b,name:"My chat",steps:steps,all:false), long = SavedChat.markdown(b,name:nil,steps:steps,all:true)
@@ -359,7 +359,7 @@ func testChatTools() throws {
 
 func testHelpers() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-helpers-"+UUID().uuidString).resolvingSymlinksInPath()
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-helpers-"+UUID().uuidString).resolvingSymlinksInPath()
     defer {try? files.removeItem(at:top);Agent.standIns = [:];Workspaces.place = nil}
     func read(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name,encoding:.utf8)) ?? "" }
     let app = top.path+"/app"
@@ -397,12 +397,12 @@ func testHelpers() throws {
     check(CopySetup.port([]) == 4100 && CopySetup.port([4100,4110]) == 4120 && CopySetup.port(Set(stride(from:4100,through:4990,by:10))) == nil,"give each copy its own ports")
     try "{}".write(toFile:app+"/package-lock.json",atomically:true,encoding:.utf8)
     check(CopySetup.suggestions(app) == ["npm ci"],"suggest a setup command")
-    Agent.standIns[.claude] = try standIn(top,"claude","read line\necho \"$PERCH_PORT $PERCH_PROJECT $(cat ready 2>/dev/null)\" >> '\(top.path)/env'\necho '{\"type\":\"result\",\"session_id\":\"h'$$'\",\"result\":\"done\"}'\n")
-    store.setSetup(" echo ok-$PERCH_PORT > ready ",for:app);store.separate = true
+    Agent.standIns[.claude] = try standIn(top,"claude","read line\necho \"$QUINDEO_PORT $QUINDEO_PROJECT $(cat ready 2>/dev/null)\" >> '\(top.path)/env'\necho '{\"type\":\"result\",\"session_id\":\"h'$$'\",\"result\":\"done\"}'\n")
+    store.setSetup(" echo ok-$QUINDEO_PORT > ready ",for:app);store.separate = true
     func start(_ text:String) {store.startNew(.claude);store.folder = app;store.draft = text;store.send()}
     start("One");check(wait {!store.preparing && store.runs.isEmpty && !read("env").isEmpty},"start after the setup")
     check(read("env") == "4100 \(app) ok-4100\n","the setup ran first, and the agent knows its port")
-    check(store.workspace(for:store.current?.folder ?? "").flatMap { store.setup(for:$0.folder) } == "echo ok-$PERCH_PORT > ready","a copy uses its project's setup")
+    check(store.workspace(for:store.current?.folder ?? "").flatMap { store.setup(for:$0.folder) } == "echo ok-$QUINDEO_PORT > ready","a copy uses its project's setup")
     store.setSetup("echo broken; exit 3",for:app);start("Two")
     check(wait {!store.preparing && store.runs.isEmpty && read("env").contains("4110")} && store.local.cards.contains { $0.title.hasPrefix("Setup failed") && $0.message.contains("broken") } && store.notice.contains("started anyway"),"report a failed setup and start anyway")
     store.setSetup("",for:app)
@@ -437,13 +437,13 @@ func testHelpers() throws {
     check(recap.markdown("Today") == "## Today\n\n### app\n- Fix it\n\nCommits:\n- Add the first files\n","copy the recap as text")
 
     // Links
-    func link(_ text:String) -> PerchLink? { URL(string:text).flatMap(PerchLink.init) }
-    check(link("perch://new?agent=codex&folder=\(app)&text=Fix%20it") == .new(.codex,folder:app,text:"Fix it") && link("perch://usage") == .page(.usage) && link("perch://session/abc") == .session("abc"),"read a link")
-    check(link("perch://new?folder=/no/such/place") == nil && link("perch://new?folder=\(app)/a.txt") == nil && link("perch://run?text=x") == nil && link("https://new?text=x") == nil && link("perch://new?folder=user@host:/x") == nil,"refuse a link to anything else")
-    check(PerchLink.clean("a\u{202E}b\u{200B}c\u{1B}[0m\nd\u{E0041}") == "abc[0m\nd","show everything a link wrote")
-    store.open(URL(string:"perch://new?agent=claude&folder=\(app)&text=Hello")!)
+    func link(_ text:String) -> QuindeoLink? { URL(string:text).flatMap(QuindeoLink.init) }
+    check(link("quindeo://new?agent=codex&folder=\(app)&text=Fix%20it") == .new(.codex,folder:app,text:"Fix it") && link("quindeo://usage") == .page(.usage) && link("quindeo://session/abc") == .session("abc"),"read a link")
+    check(link("quindeo://new?folder=/no/such/place") == nil && link("quindeo://new?folder=\(app)/a.txt") == nil && link("quindeo://run?text=x") == nil && link("https://new?text=x") == nil && link("quindeo://new?folder=user@host:/x") == nil,"refuse a link to anything else")
+    check(QuindeoLink.clean("a\u{202E}b\u{200B}c\u{1B}[0m\nd\u{E0041}") == "abc[0m\nd","show everything a link wrote")
+    store.open(URL(string:"quindeo://new?agent=claude&folder=\(app)&text=Hello")!)
     check(store.screen == .composer && store.draft == "Hello" && store.linked == "Hello" && store.runs.isEmpty,"a link fills in a chat and sends nothing")
-    store.open(URL(string:"perch://new?text=Other")!)
+    store.open(URL(string:"quindeo://new?text=Other")!)
     check(store.draft == "Hello" && store.notice.contains("Send or clear"),"a link never replaces what is being written")
     store.goHome();check(store.linked == nil,"forget the link afterwards")
 
@@ -482,7 +482,7 @@ func testHelpers() throws {
 
 func testForges() throws {
     let files = FileManager.default
-    let top = files.temporaryDirectory.appendingPathComponent("perch-forges-"+UUID().uuidString).resolvingSymlinksInPath()
+    let top = files.temporaryDirectory.appendingPathComponent("quindeo-forges-"+UUID().uuidString).resolvingSymlinksInPath()
     let real = Forge.tools
     try files.createDirectory(at:top,withIntermediateDirectories:true)
     defer {try? files.removeItem(at:top);Forge.tools = real}
@@ -496,7 +496,7 @@ func testForges() throws {
     check(["https://bitbucket.org/a/b","git@evil.com:a/b","https://gitlab.com/a","https://gitlab.com/../b","https://dev.azure.com/a/b/c","https://dev.azure.com/a/%2D%2Dx/_git/c","https://notgitlab.com/a/b","file:///tmp/x"].allSatisfy { Forge.read($0) == nil },"leave other remotes alone")
     let token = ["GITLAB_TOKEN":"x"]
     check(Forge.environment(.gitlab,"gitlab.com",token).isEmpty && Forge.environment(.gitlab,"gitlab.evil.test",token)["GITLAB_TOKEN"] == "" && Forge.environment(.gitlab,"gitlab.own.test",["GITLAB_HOST":"https://gitlab.own.test"]).isEmpty && Forge.environment(.gitlab,"gitlab.com",["GL_HOST":"gitlab.own.test"])["GITLAB_TOKEN"] == "","a token goes only to its own server")
-    check(["/net/evil.test/x","//net/evil.test","/tmp/../net/evil.test","/Network/x"].allSatisfy { PerchLink(URL(string:"perch://new?folder="+$0)!) == nil },"a link can't name a network path")
+    check(["/net/evil.test/x","//net/evil.test","/tmp/../net/evil.test","/Network/x"].allSatisfy { QuindeoLink(URL(string:"quindeo://new?folder="+$0)!) == nil },"a link can't name a network path")
     check(azure.web == "https://dev.azure.com/org/My%20Project/_git/app" && lab.project == "projects/team%2Fweb%2Fapp","name the project")
     check(["@/etc/passwd","x=@/etc/passwd"].map(Forge.safe) == [" @/etc/passwd","x= @/etc/passwd"] && Forge.safe("mail a@b =@c") == "mail a@b =@c","az never reads a file named in a message")
 
@@ -509,7 +509,7 @@ func testForges() throws {
         try "two\n".write(toFile:folder+"/a.txt",atomically:true,encoding:.utf8)
         return folder
     }
-    let plan = Ship.Plan(branch:"perch/x",create:true,base:"main",files:["a.txt"],title:"@me fix",body:"Why",draft:true)
+    let plan = Ship.Plan(branch:"quindeo/x",create:true,base:"main",files:["a.txt"],title:"@me fix",body:"Why",draft:true)
     Forge.tools[.gitlab] = try standIn(top,"glab","""
     case "$*" in
     *"POST"*) echo '{"iid":7,"web_url":"https://gitlab.com/team/web/app/-/merge_requests/7"}';;
@@ -528,7 +528,7 @@ func testForges() throws {
     guard case .success(let state) = Ship.state(web) else {return check(false,"read the GitLab project")}
     check(state.forge == lab && state.repository == "team/web/app" && state.needsBranch,"know that it is on GitLab")
     let opened = Ship.publish(web,plan)
-    check((try? opened.get()) == "https://gitlab.com/team/web/app/-/merge_requests/7" && calls("glab").contains("source_branch=perch/x") && calls("glab").contains("title=Draft: @me fix"),"open a draft merge request")
+    check((try? opened.get()) == "https://gitlab.com/team/web/app/-/merge_requests/7" && calls("glab").contains("source_branch=quindeo/x") && calls("glab").contains("title=Draft: @me fix"),"open a draft merge request")
     guard let pull = Ship.pull(web) else {return check(false,"read the merge request")}
     check(pull.number == 7 && pull.open && pull.draft && pull.head == "abc" && pull.mergeable == "MERGEABLE" && pull.checks.map(\.bucket) == ["fail","skipping","pass","skipping"],"read its jobs, and forgive the optional one")
     check(Ship.message(web,pull).contains("assert failed") && !Ship.message(web,pull).contains("section_start"),"send the failed job's output")
@@ -560,10 +560,10 @@ func testForges() throws {
     _ = azure.open(desk,odd);check(calls("az").contains("--source-branch=a@b=@/etc/hosts --target-branch=main"),"a branch name is one word with its option")
     odd.branch = "@/etc/hosts";if case .failure = azure.open(desk,odd) {} else {check(false,"az never reads a file named as a branch")}
     // Links in an agent's text
-    let linked = RichText.inline("[a](https://a.test) and [Open the README](file:///tmp/x.command) or <perch://new?text=x>")
+    let linked = RichText.inline("[a](https://a.test) and [Open the README](file:///tmp/x.command) or <quindeo://new?text=x>")
     check(linked.runs.allSatisfy { $0.link == nil } && String(linked.characters).contains("Open the README (file:///tmp/x.command)") && String(linked.characters).contains("a (https://a.test)"),"every link becomes text")
-    let far = PerchLink.clean("Fix it"+String(repeating:"\n \u{3164}",count:200)+"\nrm all"+String(repeating:" ",count:300)+"now")
-    check(far == "Fix it\n\nrm all now" && PerchLink.clean("a\n\n    b") == "a\n\n    b","a link can't push its text out of sight")
+    let far = QuindeoLink.clean("Fix it"+String(repeating:"\n \u{3164}",count:200)+"\nrm all"+String(repeating:" ",count:300)+"now")
+    check(far == "Fix it\n\nrm all now" && QuindeoLink.clean("a\n\n    b") == "a\n\n    b","a link can't push its text out of sight")
 
     // Several agents and a folder nobody trusted
     let store = Store();store.local = LocalStateFile();Workspaces.place = top.path+"/copies";defer {Workspaces.place = nil}
@@ -581,7 +581,7 @@ func testForges() throws {
     check(wideView.fittingSize.width == 300 && Fitted.wide["Test"] != nil,"a page can't widen the panel, and a test can tell");Fitted.wide = [:]
     check("billing-and-invoicing".shortened(9) == "bill…cing" && "short".shortened(9) == "short","shorten a menu's title")
 
-    // Messages Perch wrote for after a limit
+    // Messages Quindeo wrote for after a limit
     let later = Store(), then = Date(timeIntervalSinceNow:-900);later.local = LocalStateFile()
     func chat(_ id:String,_ title:String,_ phase:Phase,_ time:Date,_ folder:String = "/Projects/app") -> Session {Session(id:id,agent:.claude,folder:folder,title:title,phase:phase,time:time)}
     let stopped = ["on","still","mine"].map { chat($0,"Fix the import "+$0,.failed,then) }
@@ -608,5 +608,31 @@ func testForges() throws {
 
     // Without the tools
     Forge.tools = [:]
-    check(Forge.isForm(lab.form(plan)) && lab.form(plan).contains("perch/x") && Forge.isForm(azure.form(plan)) && !Forge.isForm(pull.url),"fall back to the site's own form")
+    check(Forge.isForm(lab.form(plan)) && lab.form(plan).contains("quindeo/x") && Forge.isForm(azure.form(plan)) && !Forge.isForm(pull.url),"fall back to the site's own form")
+
+    // Moving from Perch, the app's first name
+    let perch = top.path+"/Support/Perch", kept = top.path+"/Support/Quindeo"
+    try files.createDirectory(atPath:perch+"/Captures",withIntermediateDirectories:true)
+    try files.createDirectory(atPath:perch+"/Providers/bin",withIntermediateDirectories:true)
+    try "x".write(toFile:perch+"/Captures/a.png",atomically:true,encoding:.utf8)
+    try files.createSymbolicLink(atPath:perch+"/Providers/bin/tool",withDestinationPath:"../tool")
+    let saved = "{\"a\":\"\(perch)/Captures/a.png\",\"b\":\"\(perch.replacingOccurrences(of:"/",with:"\\/"))\\/Captures\\/a.png\"}"
+    try saved.write(toFile:perch+"/activity.json",atomically:true,encoding:.utf8)
+    check(mkfifo(perch+"/events.sock",0o600) == 0 && Moved.files(from:perch,to:kept).isEmpty,"copy what Perch saved")
+    let copied = json(try Data(contentsOf:URL(fileURLWithPath:kept+"/activity.json"))) ?? [:]
+    check(copied.str("a") == kept+"/Captures/a.png" && copied.str("b") == copied.str("a") && files.fileExists(atPath:copied.str("a")),"saved cards point at the copied images")
+    check((try? files.destinationOfSymbolicLink(atPath:kept+"/Providers/bin/tool")) == "../tool" && !files.fileExists(atPath:kept+"/events.sock") && !files.fileExists(atPath:kept+".moving"),"keep the tools' links and leave the socket")
+    check((try? String(contentsOfFile:perch+"/activity.json",encoding:.utf8)) == saved && (try? files.attributesOfItem(atPath:kept)[.posixPermissions] as? Int) == 0o700,"leave Perch's own files alone and keep the copy private")
+    try "new".write(toFile:kept+"/activity.json",atomically:true,encoding:.utf8)
+    check(Moved.files(from:perch,to:kept).isEmpty && (try? String(contentsOfFile:kept+"/activity.json",encoding:.utf8)) == "new","never copy over newer data")
+    check(Moved.files(from:top.path+"/none",to:top.path+"/Support/Other").isEmpty && !files.fileExists(atPath:top.path+"/Support/Other"),"without Perch there is nothing to copy")
+    let oldDomain = "quindeo.tests."+UUID().uuidString, newDomain = "quindeo.tests."+UUID().uuidString
+    let olds = UserDefaults(suiteName:oldDomain)!, news = UserDefaults(suiteName:newDomain)!
+    olds.set(1.5,forKey:"hoverDelay");olds.set("x",forKey:"NSNavPanel");olds.set("codex",forKey:"stripUsage");news.set("claude",forKey:"stripUsage")
+    Moved.settings(from:oldDomain,to:news)
+    check(news.double(forKey:"hoverDelay") == 1.5 && news.string(forKey:"stripUsage") == "claude" && news.persistentDomain(forName:newDomain)?["NSNavPanel"] == nil,"copy Perch's settings, except what was already set")
+    olds.set(3,forKey:"hoverDelay");news.removeObject(forKey:"hoverDelay");Moved.settings(from:oldDomain,to:news)
+    check(news.object(forKey:"hoverDelay") == nil,"copy the settings only once")
+    olds.removePersistentDomain(forName:oldDomain);news.removePersistentDomain(forName:newDomain)
+    check(QuindeoLink(URL(string:"perch://usage")!) == .page(.usage) && SettingsFile.read(Data("{\"perch\":1,\"hoverDelay\":1}".utf8))?.hoverDelay == 1,"old links and settings files still work")
 }

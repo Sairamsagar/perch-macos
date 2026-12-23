@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Build separately with Design/preview.sh. Sample sessions never ship in Perch.app.
+// Build separately with Design/preview.sh. Sample sessions never ship in Quindeo.app.
 extension AppController {
     func preview() {
         store.local = LocalStateFile()
@@ -67,7 +67,7 @@ extension AppController {
         let sample = CommandLine.arguments.dropFirst(3).first ?? "/"
         var copy: Workspace?
         if sample != "/" {
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("perch-preview-"+UUID().uuidString).path
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-preview-"+UUID().uuidString).path
             _ = RestorePoints.queue.sync {RestorePoints.capture(sample,session:"",agent:"Codex",prompt:"Add keyboard navigation to the gallery")}
             _ = RestorePoints.queue.sync {RestorePoints.capture(sample,session:"",agent:"Claude Code",prompt:"Write a short guide to the shortcuts")}
             if case .success(let made) = Workspaces.create(sample,name:"Gallery keys",in:temporary) {
@@ -76,10 +76,10 @@ extension AppController {
             }
         }
         var tooWide = 0
-        let sizes = (ProcessInfo.processInfo.environment["PERCH_SIZES"] ?? "").split(separator:",").map(String.init)
+        let sizes = (ProcessInfo.processInfo.environment["QUINDEO_SIZES"] ?? "").split(separator:",").map(String.init)
         func scrollers(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? []+view.subviews.flatMap(scrollers) }
-        // PERCH_LONG=1 draws the same screens with the longest names people have.
-        let long = ProcessInfo.processInfo.environment["PERCH_LONG"] != nil
+        // QUINDEO_LONG=1 draws the same screens with the longest names people have.
+        let long = ProcessInfo.processInfo.environment["QUINDEO_LONG"] != nil
         if long {
             for i in store.sessions.indices {
                 store.sessions[i].folder = "/Projects/billing-and-invoicing-service-for-the-european-market-\(i)"

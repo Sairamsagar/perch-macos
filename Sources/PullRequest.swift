@@ -30,7 +30,7 @@ struct PullRequest: Codable, Equatable {
     }
 }
 
-/// A pull request Perch follows until its checks end.
+/// A pull request Quindeo follows until its checks end.
 struct PullWatch: Codable, Equatable {
     var session: String
     var folder: String
@@ -45,7 +45,7 @@ enum Ship {
         var branch = ""
         var bases = [String]()
         var base = ""
-        /// Where origin is, when Perch can open requests there.
+        /// Where origin is, when Quindeo can open requests there.
         var forge: Forge?
         var repository: String { forge?.path ?? "" }
         var remote = ""
@@ -128,8 +128,8 @@ enum Ship {
         if !plan.files.isEmpty {
             progress("Committing…")
             // Only the ticked files. Anything else staged in the project stays staged.
-            let paths = FileManager.default.temporaryDirectory.appendingPathComponent("perch-"+UUID().uuidString)
-            guard FileManager.default.createFile(atPath:paths.path,contents:Git.list(plan.files),attributes:[.posixPermissions:0o600]) else {return fail("Perch could not prepare the commit.")}
+            let paths = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-"+UUID().uuidString)
+            guard FileManager.default.createFile(atPath:paths.path,contents:Git.list(plan.files),attributes:[.posixPermissions:0o600]) else {return fail("Quindeo could not prepare the commit.")}
             defer {try? FileManager.default.removeItem(at:paths)}
             let chosen = ["--pathspec-from-file="+paths.path,"--pathspec-file-nul"]
             let added = Git.act(root,["--literal-pathspecs","add","--all"]+chosen)
@@ -142,7 +142,7 @@ enum Ship {
         let pushed = Git.act(root,["push","--set-upstream","origin","refs/heads/"+plan.branch+":refs/heads/"+plan.branch],seconds:300)
         guard pushed?.status == 0 else {return .failure(Git.reason(pushed,"The commit is saved, but the push failed."))}
         guard opening else {return .success("")}
-        guard let forge = Forge.read(remote) else {return fail("The branch is pushed. Perch opens pull requests on GitHub, GitLab and Azure DevOps, so open this one on your host.")}
+        guard let forge = Forge.read(remote) else {return fail("The branch is pushed. Quindeo opens pull requests on GitHub, GitLab and Azure DevOps, so open this one on your host.")}
         guard forge.tool != nil else {return .success(forge.form(plan))}
         progress("Opening the \(forge.noun)…")
         if forge.kind != .github {return forge.open(root,plan)}
@@ -298,7 +298,7 @@ struct PullRequestView: View {
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         .task(id:"\(revision) \(session.status == .working ? 0:session.time.timeIntervalSince1970)") {
             await load()
-            // Only while this page is open. Perch follows it more slowly otherwise.
+            // Only while this page is open. Quindeo follows it more slowly otherwise.
             while !Task.isCancelled,pull?.open == true,pull?.pending == true || pull?.checks.isEmpty == true {
                 try? await Task.sleep(for:.seconds(30))
                 guard !Task.isCancelled else {return}
@@ -330,7 +330,7 @@ struct PullRequestView: View {
                 if details.isEmpty {details = issue.closing}
             }
             if title.isEmpty {title = String(session.title.split(whereSeparator:\.isNewline).first?.prefix(72) ?? "")}
-            if branch.isEmpty {branch = "perch/"+Workspaces.slug(title)}
+            if branch.isEmpty {branch = "quindeo/"+Workspaces.slug(title)}
         case .failure(let failure): message = failure.message;failed = true
         }
         pull = result.1

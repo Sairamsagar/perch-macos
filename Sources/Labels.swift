@@ -33,7 +33,7 @@ extension Store {
         let chosen = Set(pins)
         return list.filter { chosen.contains($0.id) }+list.filter { !chosen.contains($0.id) }
     }
-    /// A chat starts under an ID of Perch's own until its CLI names it. What belongs to it moves along.
+    /// A chat starts under an ID of Quindeo's own until its CLI names it. What belongs to it moves along.
     func move(_ old: String,to new: Session) {
         if selected == old {selected = new.id}
         if let issue = local.issues?.removeValue(forKey:old) {link(issue,to:new.id)}

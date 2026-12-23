@@ -32,7 +32,7 @@ struct AgentUse {
         }.prefix(count).map(\.agent)
     }
 
-    /// Folders where agents that Perch reads no history from keep one file or folder per
+    /// Folders where agents that Quindeo reads no history from keep one file or folder per
     /// session. Only names and dates are read. The depth skips files that a usage check changes.
     static let traces: [(agent: Agent,path: String,depth: Int)] = [
         (.grok,".grok/sessions",2),(.agy,".gemini/antigravity-cli/conversations",1),(.gemini,".gemini/tmp",2)]

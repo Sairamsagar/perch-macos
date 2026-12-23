@@ -1,7 +1,7 @@
 import AppKit
 
 /// Dwell and leave are separate, cancellable intents. Tracking is confined to
-/// Perch's window. We never need a global mouse-move tap or Accessibility access.
+/// Quindeo's window. We never need a global mouse-move tap or Accessibility access.
 final class HoverIntent {
     var enterDelay:()->Double = {0.5}
     static let leaveDelay = 0.21

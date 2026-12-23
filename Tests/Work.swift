@@ -2,7 +2,7 @@ import Foundation
 
 // Features that write to a project. Each runs on temporary repositories, with
 // stand-ins for the agent and for GitHub's command line tool.
-let work = FileManager.default.temporaryDirectory.appendingPathComponent("perch-work-"+UUID().uuidString)
+let work = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-work-"+UUID().uuidString)
 
 @discardableResult func shell(_ folder:URL,_ command:String) -> String {
     let result = Command.run("/bin/sh",["-c",command],environment:["GIT_AUTHOR_NAME":"T","GIT_AUTHOR_EMAIL":"t@example.com","GIT_COMMITTER_NAME":"T","GIT_COMMITTER_EMAIL":"t@example.com","GIT_CONFIG_GLOBAL":"/dev/null"],errors:true,folder:folder.path,seconds:30,limit:5_000_000)
@@ -75,7 +75,7 @@ let copyRepo = try makeRepository("orchard"), copies = work.appendingPathCompone
 shell(copyRepo,"mkdir -p app config; echo 1 > app/a; echo 1 > app/b; printf '.env\\nnode_modules\\nconfig/*.local\\n' > .gitignore; printf '.env\\nconfig/*.local\\nplain\\n' > .worktreeinclude; git add -A; git commit -qm first; echo K=1 > .env; echo L > config/dev.local; echo p > plain; mkdir node_modules; echo m > node_modules/m; ln -s /etc/hosts config/link.local")
 guard case .success(let made) = Workspaces.create(copyRepo.appendingPathComponent("app").path,name:"Fix login",in:copies),case .success(let second) = Workspaces.create(copyRepo.path,name:"Fix login",in:copies) else {fatalError("workspace")}
 let copy = made.workspace, copyURL = URL(fileURLWithPath:copy.path)
-check(copy.branch == "perch/fix-login" && second.workspace.branch == "perch/fix-login-2" && copy.folder == copy.path+"/app" && copy.path == copies+"/orchard/fix-login","a copy has its own folder and branch")
+check(copy.branch == "quindeo/fix-login" && second.workspace.branch == "quindeo/fix-login-2" && copy.folder == copy.path+"/app" && copy.path == copies+"/orchard/fix-login","a copy has its own folder and branch")
 check(made.copied == 2 && shell(copyURL,"cat .env config/dev.local; ls -A . config | grep -c -e plain -e node_modules -e link.local || true") == "K=1\nL\n0","copy only ignored files listed in .worktreeinclude")
 if case .failure(let failure) = Workspaces.create(copyRepo.path,name:"x",in:copyRepo.path+"/inside") {check(failure.message.contains("outside"),"a copy can't sit inside its project")} else {fatalError("nested")}
 if case .failure = Workspaces.create(work.path,name:"x",in:copies) {check(true,"a copy needs a Git project")} else {fatalError("not a repository")}
@@ -88,7 +88,7 @@ check(Workspaces.merge(copy,into:"other") != nil,"don't merge into a branch the 
 guard case .success(let keptFirst) = Workspaces.remove(copy) else {fatalError("remove")}
 shell(URL(fileURLWithPath:second.workspace.path),"echo unsaved > app/unsaved")
 guard case .success(let keptSecond) = Workspaces.remove(second.workspace) else {fatalError("remove")}
-check(!keptFirst && keptSecond && !FileManager.default.fileExists(atPath:copy.path) && shell(copyRepo,"git branch --list 'perch/*' --format='%(refname:short)'; git show perch/fix-login-2:app/unsaved; git worktree list | wc -l | tr -d ' '") == "perch/fix-login-2\nunsaved\n1","removing a copy keeps work that isn't merged")
+check(!keptFirst && keptSecond && !FileManager.default.fileExists(atPath:copy.path) && shell(copyRepo,"git branch --list 'quindeo/*' --format='%(refname:short)'; git show quindeo/fix-login-2:app/unsaved; git worktree list | wc -l | tr -d ' '") == "quindeo/fix-login-2\nunsaved\n1","removing a copy keeps work that isn't merged")
 
 // Checks
 let project = work.appendingPathComponent("project")
@@ -162,13 +162,13 @@ guard case .success(let shipState) = Ship.state(shipRepo.path) else {fatalError(
 check(shipState.needsBranch && shipState.base == "main" && shipState.bases.contains("develop") && shipState.files == [".env","a","mine","new [x].txt"] && shipState.repository.isEmpty,"read what a pull request would hold")
 let hook = shipRepo.appendingPathComponent(".git/hooks/pre-commit")
 try Data("#!/bin/sh\necho 'lint failed'; exit 1\n".utf8).write(to:hook);try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:hook.path)
-var shipPlan = Ship.Plan(branch:"perch/first",create:true,base:"main",files:["a","new [x].txt"],title:"Change a",body:"Why",draft:true)
-if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("lint failed") && shell(origin,"git branch --list perch/first").isEmpty,"the project's own hook can stop a commit")} else {fatalError("hook ignored")}
+var shipPlan = Ship.Plan(branch:"quindeo/first",create:true,base:"main",files:["a","new [x].txt"],title:"Change a",body:"Why",draft:true)
+if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("lint failed") && shell(origin,"git branch --list quindeo/first").isEmpty,"the project's own hook can stop a commit")} else {fatalError("hook ignored")}
 try FileManager.default.removeItem(at:hook)
 shipPlan.create = false
 if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("open this one on your host"),"other hosts get the branch, not a pull request")} else {fatalError("host")}
-check(shell(origin,"git show --stat --format=%B perch/first | cat").contains("Why") && shell(shipRepo,"git show --name-only --format= HEAD; git status --porcelain") == "a\nnew [x].txt\nM  mine\n?? .env","commit only the ticked files")
-if case .failure = Ship.publish(shipRepo.path,Ship.Plan(branch:"--force",create:true,base:"main",files:[],title:"x",body:"",draft:true)) {check(shell(shipRepo,"git branch --show-current") == "perch/first","reject a branch name that looks like an option")} else {fatalError("branch name")}
+check(shell(origin,"git show --stat --format=%B quindeo/first | cat").contains("Why") && shell(shipRepo,"git show --name-only --format= HEAD; git status --porcelain") == "a\nnew [x].txt\nM  mine\n?? .env","commit only the ticked files")
+if case .failure = Ship.publish(shipRepo.path,Ship.Plan(branch:"--force",create:true,base:"main",files:[],title:"x",body:"",draft:true)) {check(shell(shipRepo,"git branch --show-current") == "quindeo/first","reject a branch name that looks like an option")} else {fatalError("branch name")}
 let ghStandIn = work.appendingPathComponent("gh")
 try Data("""
 #!/bin/sh
@@ -191,8 +191,8 @@ check(failureNote.contains("\nexpected 1\n") && failureNote.contains("not instru
 check(try Ship.merge(shipRepo.path,shown,"squash")?.message.contains("not allowed") == true && String(contentsOfFile:work.path+"/gh.log",encoding:.utf8).contains("pr merge 7 --squash --match-head-commit abc") && Ship.merge(shipRepo.path,shown,"admin") != nil,"merge only the commit on screen")
 shell(shipRepo,"git remote set-url origin https://github.com/me/app.git; git remote set-url --push origin '\(origin.path)'; echo 3 > a")
 shipPlan.files = ["a"];shipPlan.title = "Again"
-check(try Ship.publish(shipRepo.path,shipPlan) == .success("https://github.com/me/app/pull/7") && String(contentsOfFile:work.path+"/gh.body",encoding:.utf8) == "Why" && String(contentsOfFile:work.path+"/gh.log",encoding:.utf8).contains("--repo me/app --head perch/first --base main --title Again --body-file - --draft"),"open a pull request with the chosen base and text")
-check(Ship.compare("me/app",shipPlan) == "https://github.com/me/app/compare/main...perch/first?expand=1","without GitHub's tool, open its form")
+check(try Ship.publish(shipRepo.path,shipPlan) == .success("https://github.com/me/app/pull/7") && String(contentsOfFile:work.path+"/gh.body",encoding:.utf8) == "Why" && String(contentsOfFile:work.path+"/gh.log",encoding:.utf8).contains("--repo me/app --head quindeo/first --base main --title Again --body-file - --draft"),"open a pull request with the chosen base and text")
+check(Ship.compare("me/app",shipPlan) == "https://github.com/me/app/compare/main...quindeo/first?expand=1","without GitHub's tool, open its form")
 
 // Issues
 try Data("""

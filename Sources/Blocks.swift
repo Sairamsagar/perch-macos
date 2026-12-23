@@ -78,7 +78,7 @@ enum Blocks {
     /// Nil when it worked. Reads and writes one file inside the project.
     static func undo(_ block: ChangeBlock,in folder: String,since: Date?,session: String,agent: String) -> ChangeFailure? {
         RestorePoints.queue.sync {
-            guard let root = Git.root(folder),let base = GitReader.base(root,since) else {return ChangeFailure(message:"Perch could not read this project’s files.")}
+            guard let root = Git.root(folder),let base = GitReader.base(root,since) else {return ChangeFailure(message:"Quindeo could not read this project’s files.")}
             let url = URL(fileURLWithPath:root).appendingPathComponent(block.path)
             // A linked folder could lead outside the project.
             let parent = url.deletingLastPathComponent()
@@ -118,7 +118,7 @@ enum Blocks {
             }
             switch RestorePoints.safety(folder,session:session,agent:agent,"Before undoing a change in "+block.path) {
             case .failure(let failure): return failure
-            case .success(let skipped): if block.state == .added && skipped.contains(block.path) {return ChangeFailure(message:"This file is too large to save first, so Perch left it alone.")}
+            case .success(let skipped): if block.state == .added && skipped.contains(block.path) {return ChangeFailure(message:"This file is too large to save first, so Quindeo left it alone.")}
             }
             do {
                 if let content {

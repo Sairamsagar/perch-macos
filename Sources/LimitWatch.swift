@@ -102,7 +102,7 @@ extension Store {
         if at > now {scheduleQueueCheck()} else {drain()}
     }
 
-    /// Schedules each stop once. Cancelling it in Perch is respected.
+    /// Schedules each stop once. Cancelling it in Quindeo is respected.
     func continueStopped(now: Date = .now) {
         guard autoContinue,!quitting else {return}
         for session in sessions where stoppedAtLimit(session,now:now) {
@@ -199,7 +199,7 @@ extension PlanReader {
     }
 
     static func redeem(binary: String,key: String,seconds: Double = 30) -> Result<Redemption,PlanFailure> {
-        let messages: [JSON] = [["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion]] as JSON],
+        let messages: [JSON] = [["id":1,"method":"initialize","params":["clientInfo":["name":"quindeo","title":"Quindeo","version":appVersion]] as JSON],
                                 ["method":"initialized"],
                                 ["id":2,"method":"account/rateLimitResetCredit/consume","params":["idempotencyKey":key]]]
         return exchange(.codex,binary:binary,messages:messages,seconds:seconds).flatMap { answer in

@@ -211,7 +211,7 @@ struct Forge: Equatable {
         return read.map { Tool.plain(String(decoding:$0.output,as:UTF8.self)).replacingOccurrences(of:"(?m)^section_(start|end):.*$",with:"",options:.regularExpression) } ?? ""
     }
     func issues(_ folder: String,_ search: String) -> Result<[Issue],ChangeFailure> {
-        guard kind == .gitlab else {return .failure(ChangeFailure(message:"Perch can’t list Azure Boards work items yet. Paste the work item’s text into your message instead."))}
+        guard kind == .gitlab else {return .failure(ChangeFailure(message:"Quindeo can’t list Azure Boards work items yet. Paste the work item’s text into your message instead."))}
         guard tool != nil else {return .failure(ChangeFailure(message:"Install GitLab’s command line tool, glab, to list issues."))}
         let place = "/issues?state=opened&per_page=50"+(search.isEmpty ? "":"&search="+Self.encode(search))
         guard let rows = read(folder,gitlab("GET",place)) as? [JSON] else {return .failure(reason(tell(folder,gitlab("GET","/issues?per_page=1")),"GitLab did not list this project’s issues."))}

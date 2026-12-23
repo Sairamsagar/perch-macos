@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A message Perch sends to a new chat at set times.
+/// A message Quindeo sends to a new chat at set times.
 struct Job: Identifiable, Codable, Equatable {
     var id = UUID()
     var agent: Agent
@@ -76,7 +76,7 @@ extension Store {
             case .no: continue
             case .missed(let time):
                 job.settled = now
-                job.note = "Missed "+time.formatted(date:.abbreviated,time:.shortened)+" because Perch wasn’t running or the Mac was asleep."
+                job.note = "Missed "+time.formatted(date:.abbreviated,time:.shortened)+" because Quindeo wasn’t running or the Mac was asleep."
                 update(job)
             case .run:
                 job.settled = now
@@ -157,7 +157,7 @@ struct JobEditor: View {
                         }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected:[])
                     }
                 }
-                Text("Runs while Perch is open, up to 6 hours late if the Mac was asleep.")
+                Text("Runs while Quindeo is open, up to 6 hours late if the Mac was asleep.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             }.padding(10).surface(12)
         }

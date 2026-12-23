@@ -205,7 +205,7 @@ enum AgentWindow {
         """
     }
 
-    /// Call off the main thread. macOS may ask once to let Perch control the terminal.
+    /// Call off the main thread. macOS may ask once to let Quindeo control the terminal.
     static func selectTab(_ bundle: String,_ tty: String) -> Bool {
         let result = Command.run("/usr/bin/osascript",["-e",script(bundle),tty],seconds:60,limit:10_000)
         return result?.status == 0 && String(decoding:result?.output ?? Data(),as:UTF8.self).contains("found")
@@ -232,7 +232,7 @@ enum Command {
         if let folder {process.currentDirectoryURL = URL(fileURLWithPath:folder)}
         if let input {
             // A file rather than a pipe, so a program that answers while it reads can't stall.
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("perch-"+UUID().uuidString)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-"+UUID().uuidString)
             guard FileManager.default.createFile(atPath:url.path,contents:input,attributes:[.posixPermissions:0o600]),
                   let file = try? FileHandle(forReadingFrom:url) else {return nil}
             try? FileManager.default.removeItem(at:url)
@@ -267,7 +267,7 @@ extension Store {
     /// Bring the window that runs this session forward.
     func jump(_ session: Session) {
         guard !jumping else {return}
-        if runs.values.contains(where:{ $0.session.id == session.id }) {notice = "This chat runs inside Perch";return}
+        if runs.values.contains(where:{ $0.session.id == session.id }) {notice = "This chat runs inside Quindeo";return}
         jumping = true
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let target = AgentWindow.find(session)

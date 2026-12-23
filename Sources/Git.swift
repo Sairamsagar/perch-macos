@@ -1,8 +1,8 @@
 import Foundation
 
-/// Every Git command Perch starts goes through here.
+/// Every Git command Quindeo starts goes through here.
 enum Git {
-    /// For reading, and for Perch's own store. A repository's settings must
+    /// For reading, and for Quindeo's own store. A repository's settings must
     /// not start programs or wait for input.
     static func read(_ folder: String,_ arguments: [String],environment: [String:String] = [:],input: Data? = nil,
                      seconds: Double = 20,limit: Int = 100_000_000) -> Command.Output? {

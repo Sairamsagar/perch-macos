@@ -106,14 +106,14 @@ struct Plans:View {
         let enabled = conn.hasLimits()
         Button(enabled ? "Disconnect Claude limits":"Connect Claude limits"){confirm.toggle()}.buttonStyle(Press())
         if confirm {
-            Text("Updates Claude Code’s status line in ~/.claude/settings.json. Perch saves a backup and leaves custom status lines untouched. Restart Claude after changing this.").foregroundStyle(muted)
+            Text("Updates Claude Code’s status line in ~/.claude/settings.json. Quindeo saves a backup and leaves custom status lines untouched. Restart Claude after changing this.").foregroundStyle(muted)
             Button("Confirm"){do {try conn.enableLimits(!enabled);status = enabled ? "Disconnected":"Connected"; if enabled {store.local.claudeUsage = nil;store.local.save()}} catch {status = "Unable to update settings. Check for an existing custom status line."};confirm = false}.buttonStyle(Press(primary:true))
         }
         if !status.isEmpty {Text(status).foregroundStyle(muted)}
         }
         if agent == .codex || agent == .claude {
         Text("Autopilot").font(.headline)
-        Text("Choose a session to schedule a single follow-up one minute after a reported reset. Your Mac can sleep normally. Perch checks the schedule when it wakes.").font(.caption).foregroundStyle(muted)
+        Text("Choose a session to schedule a single follow-up one minute after a reported reset. Your Mac can sleep normally. Quindeo checks the schedule when it wakes.").font(.caption).foregroundStyle(muted)
         QueueView(store:store)
         }
     }

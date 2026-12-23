@@ -5,7 +5,7 @@ function view(index,agent,status,content){
   current=index;
   buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
   $('#agent').textContent=agent;
-  $('#agent-logo').src='marks/'+(agent==='Perch'?'Perch':agent==='Claude Code'?'claude':'codex')+'.svg';
+  $('#agent-logo').src='marks/'+(agent==='Quindeo'?'Quindeo':agent==='Claude Code'?'claude':'codex')+'.svg';
   $('#status').textContent='● '+status;
   $('#status').style.color=status==='Needs you'?'#ffd18e':'#8ce9c7';
   box.innerHTML=content;
@@ -18,7 +18,7 @@ function show(index){
   }
   if(index===1)reply('Codex','Fieldnotes','The offline sync changes are ready. All 24 tests passed.');
   if(index===2){
-    view(2,'Perch','3 sessions',['Orchard · Claude Code','Fieldnotes · Codex','Tide · Codex'].map((name,i)=>'<button class="row">'+name+'<small>'+['Needs you','Finished','Finished'][i]+' ›</small></button>').join(''));
+    view(2,'Quindeo','3 sessions',['Orchard · Claude Code','Fieldnotes · Codex','Tide · Codex'].map((name,i)=>'<button class="row">'+name+'<small>'+['Needs you','Finished','Finished'][i]+' ›</small></button>').join(''));
     const rows=document.querySelectorAll('.row');
     rows[0].onclick=()=>show(0);
     rows[1].onclick=()=>show(1);
@@ -90,7 +90,7 @@ for(const group of ['views','sizes']){
       if(group==='views')selectedView=control.textContent;
       else laptop=parseInt(control.textContent);
       $('#shot').src='preview/'+laptop+'-'+selectedView+'.png';
-      $('#shot').alt='Perch '+selectedView+' preview on a '+laptop+'-inch MacBook Pro';
+      $('#shot').alt='Quindeo '+selectedView+' preview on a '+laptop+'-inch MacBook Pro';
       $('.screen').classList.toggle('large',laptop===16);
       $('.screen').classList.toggle('compact',selectedView==='Compact');
       $('.screen').classList.toggle('peek',selectedView==='Peek');

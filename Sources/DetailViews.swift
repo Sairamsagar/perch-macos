@@ -171,7 +171,7 @@ extension Panel {
                 if store.screen == .composer && job == nil && store.machine == nil && store.fork == nil && store.rivals.isEmpty {
                     Button {store.addTask()} label:{ViewThatFits(in:.horizontal) {Text(store.editingTask == nil ? "Add to tasks":"Save task").fixedSize();Image(systemName:"text.badge.checkmark")}}.buttonStyle(Press()).accessibilityLabel(store.editingTask == nil ? "Add to tasks":"Save task").help("Save this for later on the Tasks page")
                         .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                        .help("Perch starts it when there is room on the board")
+                        .help("Quindeo starts it when there is room on the board")
                 }
                 let word = job != nil ? "Save job":store.screen == .detail && store.current?.phase == .working ? "Queue":"Send"
                 Button {if job != nil {store.saveJob()} else {store.send()}} label:{ViewThatFits(in:.horizontal) {Text(word+"  ⌘↵").fixedSize();Text(word).fixedSize()}}.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Work the user lines up. Perch starts tasks in order, a few at a time.
+/// Work the user lines up. Quindeo starts tasks in order, a few at a time.
 struct BoardTask: Identifiable, Codable, Equatable {
     var id = UUID()
     var agent: Agent
@@ -183,7 +183,7 @@ private struct BoardView: View {
         if tasks.isEmpty {
             VStack(alignment:.leading,spacing:6) {
                 Text("Line up work here").font(.system(size:16,weight:.semibold))
-                Text("In New chat, write a task and choose Add to tasks. Perch starts them in order, \(store.taskLimit) at a time, and waits when a folder is busy or a plan limit is reached.")
+                Text("In New chat, write a task and choose Add to tasks. Quindeo starts them in order, \(store.taskLimit) at a time, and waits when a folder is busy or a plan limit is reached.")
                     .font(.system(size:12.5)).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(14).surface()
         }

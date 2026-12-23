@@ -1,0 +1,47 @@
+name: Retry without a Mac
+
+# GitHub sometimes has no free Mac for 15 minutes and marks the job failed before it starts.
+# This restarts those jobs. A build or test that ran and failed stays failed.
+on:
+  workflow_run:
+    workflows: [macOS checks, Swift security scan]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Restart checks that never got a Mac
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - name: Restart if no Mac was free
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$REPO/actions/runs/$RUN")
+          field() { jq -r "$1" <<< "$run"; }
+          # Restarting an older run would cancel the newer one on the same branch.
+          newest=$(gh api -X GET "repos/$REPO/actions/workflows/$(field .workflow_id)/runs" -f branch="$(field .head_branch)" -f event="$(field .event)" -f per_page=1 --jq '.workflow_runs[0].id')
+          if [[ "$newest" != "$RUN" ]]; then echo "A newer run replaced this one."; exit 0; fi
+
+          waiting=0
+          while IFS=$'\t' read -r id steps name; do
+            if [[ "$steps" == 0 ]] && gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+              echo "No Mac was free for: $name"
+              waiting=1
+            elif [[ "$name" != "macOS checks result" ]]; then
+              echo "Failed for another reason: $name"
+              exit 0
+            fi
+          done < <(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, (.steps | length), .name] | @tsv')
+          if [[ "$waiting" == 0 ]]; then echo "Nothing to restart."; exit 0; fi
+          gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs" --silent
+          echo "Restarted the checks."
