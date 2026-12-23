@@ -23,12 +23,17 @@ enum Remote {
 
     /// A leading dash would be read as an option.
     static func valid(host: String) -> Bool {
-        host.count <= 120 && host.range(of:#"^[A-Za-z0-9_][A-Za-z0-9_.-]*(@[A-Za-z0-9_][A-Za-z0-9_.-]*)?$"#,options:.regularExpression) != nil
+        host.count <= 120 && host.range(of:#"^[A-Za-z0-9_][A-Za-z0-9_.-]*(@[A-Za-z0-9_][A-Za-z0-9_.-]*)?\z"#,options:.regularExpression) != nil
     }
+    /// Session IDs from another computer. Codex and Claude Code use letters, digits and dashes.
+    static func validID(_ id: String) -> Bool {
+        id.range(of:#"^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}\z"#,options:.regularExpression) != nil
+    }
+    static func control(_ character: Unicode.Scalar) -> Bool { character.properties.generalCategory == .control || ["\u{2028}","\u{2029}"].contains(character) }
     static func split(_ folder: String) -> (host: String,path: String)? {
         guard !folder.hasPrefix("/"),let colon = folder.firstIndex(of:":") else {return nil}
         let host = String(folder[..<colon]), path = String(folder[folder.index(after:colon)...])
-        return valid(host:host) && (path.hasPrefix("/") || path == "~" || path.hasPrefix("~/")) ? (host,path):nil
+        return valid(host:host) && !path.unicodeScalars.contains(where:control) && (path.hasPrefix("/") || path == "~" || path.hasPrefix("~/")) ? (host,path):nil
     }
     /// The path as the agent sees it.
     static func path(_ folder: String) -> String { split(folder)?.path ?? folder }
@@ -131,11 +136,14 @@ enum Remote {
             defer {place = data.index(after:end)}
             return String(decoding:data[place..<end],as:UTF8.self)
         }
-        guard let clock = line().flatMap({ Int($0) }) else {return nil}
+        // Sane sizes and times, so adding to them can't overflow.
+        let times = 0...100_000_000_000, sizes = 0...1_000_000_000_000_000
+        guard let clock = line().flatMap({ Int($0) }),times.contains(clock) else {return nil}
         while let row = line() {
             if row.isEmpty {continue}
             let same = row.hasPrefix("= "), parts = row.split(separator:" ",maxSplits:same ? 3:4).map(String.init)
-            guard same ? parts.count == 4:parts.count == 5 && parts[0] == "+",let size = Int(parts[parts.count-3]),let time = Int(parts[parts.count-2]) else {return nil}
+            guard same ? parts.count == 4:parts.count == 5 && parts[0] == "+",let size = Int(parts[parts.count-3]),let time = Int(parts[parts.count-2]),
+                  sizes.contains(size),times.contains(time) else {return nil}
             let path = parts[parts.count-1]
             guard safe(path),logs.count < mostFiles else {return nil}
             if same {logs.append(Log(path:path,size:size,time:time,content:nil));continue}
@@ -157,13 +165,26 @@ enum Remote {
         let folder: URL
         private let history: History
         private var known = [String:Log]()
+        private var first = true
         init(_ machine: Machine) {
             self.machine = machine
             folder = URL(fileURLWithPath:Remote.store+"/"+machine.host)
             try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             history = History(base:folder.path)
         }
+        /// Removes copies the list no longer has, or that are older than it goes back. Perch may have been closed since.
+        private func prune(_ keep: ([String:Log])? = nil) {
+            let files = FileManager.default, oldest = Date(timeIntervalSinceNow:-3*86400)
+            for name in files.enumerator(atPath:folder.path)?.allObjects as? [String] ?? [] where name.hasSuffix(".jsonl") {
+                let path = folder.appendingPathComponent(name).path
+                let time = (try? files.attributesOfItem(atPath:path))?[.modificationDate] as? Date ?? .distantPast
+                guard keep.map({ $0[name] == nil }) ?? (time < oldest) else {continue}
+                try? files.removeItem(atPath:path)
+                known[name] = nil
+            }
+        }
         func read() -> Result<[Session],ChangeFailure> {
+            prune()
             let stamps = "|"+known.values.map { "\($0.size) \($0.time) \($0.path)|" }.joined(separator:"\n|")
             guard let result = Command.run(ssh,arguments(machine.host,list),input:Data(stamps.utf8),errors:true,seconds:60,limit:mostBytes),!result.truncated else {
                 return .failure(ChangeFailure(message:"\(machine.host) took too long to answer."))
@@ -184,7 +205,8 @@ enum Remote {
             }
             for path in known.keys where kept[path] == nil {try? files.removeItem(at:folder.appendingPathComponent(path))}
             known = kept
-            return .success(history.poll().filter { files.fileExists(atPath:folder.path) && !$0.folder.isEmpty }.map { session in
+            if first {prune(kept);first = false}
+            return .success(history.poll().filter { files.fileExists(atPath:folder.path) && Remote.validID($0.id) && ($0.parent.isEmpty || Remote.validID($0.parent)) && Remote.split(machine.host+":"+$0.folder) != nil }.map { session in
                 var session = session
                 session.folder = machine.host+":"+session.folder
                 // That computer may use another account.
@@ -228,8 +250,9 @@ extension Store {
         local.save()
         machineStates[machine.host] = nil;remoteSessions[machine.host] = nil
         if self.machine == machine.host {self.machine = nil}
-        let mirror = mirrors.removeValue(forKey:machine.host)
-        remoteQueue.async {mirror?.forget()}
+        // Copies from an earlier launch go too.
+        let mirror = mirrors.removeValue(forKey:machine.host) ?? Remote.Mirror(machine)
+        remoteQueue.async {mirror.forget()}
         merge();scheduleRemote()
     }
     func checkMachine(_ machine: Machine) {
@@ -277,7 +300,8 @@ extension Store {
                         let working = Set(old.filter { $0.status == .working }.map(\.id)), mine = Set(self.runs.values.map(\.session.id))
                         self.remoteSessions[machine.host] = sessions
                         self.merge()
-                        for session in sessions where (session.phase == .finished || session.limited == true) && working.contains(session.id) && !mine.contains(session.id) {self.finished(session)}
+                        for session in sessions where (session.phase == .finished || session.limited == true) && working.contains(session.id) && !mine.contains(session.id) &&
+                            self.sessions.contains(where:{ $0.id == session.id && $0.host == machine.host }) {self.finished(session)}
                         self.drain()
                     }
                 }

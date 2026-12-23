@@ -16,6 +16,8 @@ struct ChangedFile: Identifiable, Equatable {
     var id: String { path }
     var added: Int { lines.lazy.filter { $0.kind == .added }.count }
     var removed: Int { lines.lazy.filter { $0.kind == .removed }.count }
+    /// A line was too long to show in full.
+    var cut: Bool { lines.contains { $0.text.count > Diff.longestLine } }
 }
 
 struct ChangeFailure: Error, Equatable { let message: String }
@@ -72,7 +74,7 @@ enum Diff {
             guard let start = numbers.first ?? nil else {return nil}
             return (start,numbers.count > 1 ? numbers[1] ?? 1:1)
         }
-        guard let a = range(parts[1]),let b = range(parts[2]) else {return nil}
+        guard let a = range(parts[1]),let b = range(parts[2]),[a.0,a.1,b.0,b.1].allSatisfy((0...1_000_000_000).contains) else {return nil}
         return (a.1,b.1,b.0)
     }
 

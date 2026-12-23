@@ -34,7 +34,9 @@ struct Account: Codable, Equatable, Identifiable {
         guard !known.contains(where:{ $0.folder == folder }) else {return fail("Another account already uses this folder.")}
         let kind = try? FileManager.default.attributesOfItem(atPath:folder)[.type] as? FileAttributeType
         guard kind == nil || kind == .typeDirectory else {return fail("Something else is already at \(folder).")}
-        do {try FileManager.default.createDirectory(atPath:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])}
+        do {try FileManager.default.createDirectory(atPath:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            // One that was already there may be open to other accounts on this Mac.
+            try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:folder)}
         catch {return fail("Perch could not make \(folder).")}
         return .success(Account(agent:agent,name:name,folder:folder))
     }

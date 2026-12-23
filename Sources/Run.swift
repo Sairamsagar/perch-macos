@@ -31,6 +31,8 @@ final class Run {
     var session: Session
     let key = UUID()
     var changed: ()->Void = {}
+    /// Whether a session somewhere else already has this ID.
+    var taken: (String)->Bool = { _ in false }
     var ask: (Request)->Void = { _ in }
     var resolved: (UUID)->Void = { _ in }
     var done: ()->Void = {}
@@ -292,7 +294,8 @@ final class Run {
             case 2:
                 let thread = result.obj("thread").str("id")
                 guard !thread.isEmpty else { finish(.failed,"No thread ID returned."); return }
-                session.id = thread; session.model = result.str("model")
+                guard named(thread) else {return}
+                session.model = result.str("model")
                 var parts: [JSON] = [["type":"text","text":prompt]]
                 if let image { parts.append(["type":"localImage","path":image.path]) }
                 send(["id":3,"method":"turn/start","params":["threadId":thread,"input":parts] as JSON])
@@ -320,8 +323,19 @@ final class Run {
         default: break
         }
     }
+    /// Another computer picks its own ID. It ends up in commands and tells sessions apart, so an odd or used one ends the chat.
+    private func named(_ id:String) -> Bool {
+        guard session.host != nil,id != session.id else {session.id = id;return true}
+        guard Remote.validID(id),!taken(id) else {
+            session.resumable = false
+            finish(.failed,"The other computer answered with a session ID Perch can’t use.")
+            return false
+        }
+        session.id = id
+        return true
+    }
     private func claude(_ msg:JSON) {
-        if !msg.str("session_id").isEmpty { session.id = msg.str("session_id") }
+        if !msg.str("session_id").isEmpty,!named(msg.str("session_id")) {return}
         switch msg.str("type") {
         case "rate_limit_event":
             let info = msg.obj("rate_limit_info")

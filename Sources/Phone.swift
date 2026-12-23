@@ -17,6 +17,8 @@ struct PhoneFile: Codable {
     }
     var enabled = false
     var port = 0
+    /// The local port Perch last asked Tailscale to serve, until that is taken back.
+    var route: Int?
     var devices = [Device]()
     /// Signs alerts, so a phone's alert service knows they come from this Mac.
     var signing = P256.Signing.PrivateKey().rawRepresentation
@@ -56,8 +58,9 @@ enum Tailnet {
         // Without this the app's own program opens its window.
         path.flatMap { Command.run($0,arguments,environment:["TAILSCALE_BE_CLI":"1"],errors:true,seconds:seconds,limit:4_000_000) }
     }
-    private static func json(_ arguments: [String]) -> JSON? {
-        guard let result = run(arguments),result.status == 0 else {return nil}
+    private static func json(_ arguments: [String]) -> JSON? { run(arguments).flatMap(json) }
+    private static func json(_ result: Command.Output) -> JSON? {
+        guard result.status == 0 else {return nil}
         // A warning about versions can come first.
         guard let start = result.output.firstIndex(of:UInt8(ascii:"{")) else {return nil}
         return (try? JSONSerialization.jsonObject(with:result.output[start...])) as? JSON
@@ -72,13 +75,21 @@ enum Tailnet {
         guard login.contains("@") else {return .failure(Failure(message:"This Mac must be signed in to Tailscale as you, not with a tag."))}
         return .success(Me(host:host,login:login.lowercased()))
     }
-    static func serve(_ local: Int) -> Failure? {
-        if let config = json(["serve","status","--json"]) {
-            let ours = "http://127.0.0.1:\(local)"
-            for (site,value) in config.obj("Web") where site.hasSuffix(":\(port)") {
-                let handlers = (value as? JSON)?.obj("Handlers") ?? [:]
-                guard handlers.count == 1,handlers.obj("/").str("Proxy") == ours else {return Failure(message:"Tailscale already serves something else on port \(port). Turn that off first.")}
-            }
+    /// One at a time, so turning off always comes after the turning on it follows.
+    static let queue = DispatchQueue(label:"perch.tailscale",qos:.userInitiated)
+    private static func ours(_ config: JSON,_ locals: [Int]) -> Bool? {
+        let sites = config.obj("Web").filter { $0.key.hasSuffix(":\(port)") }
+        guard !sites.isEmpty else {return nil}
+        return sites.values.allSatisfy { value in
+            let handlers = (value as? JSON)?.obj("Handlers") ?? [:], target = handlers.obj("/").str("Proxy")
+            return handlers.count == 1 && locals.contains { $0 > 0 && target == "http://127.0.0.1:\($0)" }
+        }
+    }
+    /// `before` is the port of a page an earlier run may have left behind.
+    static func serve(_ local: Int,before: Int = 0) -> Failure? {
+        guard let status = run(["serve","status","--json"]),status.status == 0 else {return Failure(message:"Tailscale gave no answer. Open it and check that it is running.")}
+        if let config = json(status) {
+            if ours(config,[local,before]) == false {return Failure(message:"Tailscale already serves something else on port \(port). Turn that off first.")}
             if config.obj("AllowFunnel").contains(where:{ $0.key.hasSuffix(":\(port)") && $0.value as? Bool == true }) {
                 return Failure(message:"Tailscale Funnel makes port \(port) public. Turn Funnel off for it first.")
             }
@@ -92,7 +103,12 @@ enum Tailnet {
         let last = said.components(separatedBy:"\n").last { !$0.trimmingCharacters(in:.whitespaces).isEmpty } ?? ""
         return Failure(message:last.isEmpty ? "Tailscale did not start serving the page.":String(last.prefix(220)))
     }
-    static func stop(seconds: Double = 10) { _ = run(["serve","--https=\(port)","off"],seconds:seconds) }
+    /// Takes back only a page that leads to one of these ports. True once none does.
+    static func stop(_ locals: [Int],seconds: Double = 10) -> Bool {
+        guard let status = run(["serve","status","--json"],seconds:seconds),status.status == 0 else {return false}
+        guard let config = json(status),ours(config,locals) == true else {return true}
+        return run(["serve","--https=\(port)","off"],seconds:seconds)?.status == 0
+    }
 }
 
 /// Alerts through the phone's own browser service, encrypted so only that phone can read them.
@@ -246,6 +262,7 @@ final class PhoneServer {
     private(set) var code = ""
     @ObservationIgnored private var expires = Date.distantPast
     @ObservationIgnored private var wrong = 0
+    @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var me: Tailnet.Me?
     @ObservationIgnored private var server: PhoneServer?
     @ObservationIgnored weak var store: Store?
@@ -256,7 +273,7 @@ final class PhoneServer {
     #else
     @ObservationIgnored let idle: ()->TimeInterval = { CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:CGEventType(rawValue:~0)!) }
     #endif
-    static let away: TimeInterval = 60, longest = 60_000, most = 8
+    static let away: TimeInterval = 60, longest = 60_000, most = 8, pairing: TimeInterval = 90*86400
 
     static func random(_ count: Int) -> Data { SymmetricKey(size:SymmetricKeySize(bitCount:count*8)).withUnsafeBytes { Data($0) } }
     static func hash(_ text: String) -> String { SHA256.hash(data:Data(text.utf8)).map { String(format:"%02x",$0) }.joined() }
@@ -275,23 +292,39 @@ final class PhoneServer {
 
     // MARK: On and off
 
-    func resume(_ store: Store) {self.store = store;if file.enabled {start()}}
+    func resume(_ store: Store) {
+        self.store = store
+        // An earlier run may have ended before it could take its page back.
+        if file.enabled {start()} else if file.route != nil {takeBack()}
+    }
     func turn(on: Bool) {
         file.enabled = on;file.save()
-        if on {start()} else {
-            shut()
-            DispatchQueue.global(qos:.utility).async {Tailnet.stop()}
+        if on {start()} else {shut();takeBack()}
+    }
+    /// The port an earlier or current page leads to.
+    private var served: Int { file.route ?? 0 }
+    private func takeBack() {
+        let port = served
+        Tailnet.queue.async {
+            guard Tailnet.stop([port]) else {return}
+            DispatchQueue.main.async { [weak self] in
+                guard let self,self.server == nil,self.file.route == port else {return}
+                self.file.route = nil;self.file.save()
+            }
         }
     }
     func start() {
         guard state != .starting,server == nil else {return}
-        state = .starting
+        state = .starting;attempt += 1
+        let attempt = attempt
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let found = Tailnet.me()
             DispatchQueue.main.async {
-                guard let self,self.file.enabled else {return}
+                guard let self,self.file.enabled,self.attempt == attempt else {return}
                 switch found {
-                case .failure(let failure): self.state = .problem(failure.message,failure.link)
+                case .failure(let failure):
+                    self.state = .problem(failure.message,failure.link)
+                    if self.file.route != nil {self.takeBack()}
                 case .success(let me): self.listen(me,self.file.port)
                 }
             }
@@ -310,9 +343,12 @@ final class PhoneServer {
                 return
             }
             self.me = me
-            if self.file.port != found {self.file.port = found;self.file.save()}
-            DispatchQueue.global(qos:.userInitiated).async {
-                let failure = Tailnet.serve(found)
+            let before = self.served
+            self.file.port = found;self.file.route = found;self.file.save()
+            Tailnet.queue.async {
+                // The old port may belong to another program by now, so its page goes first.
+                if before != found {_ = Tailnet.stop([before])}
+                let failure = Tailnet.serve(found,before:before)
                 DispatchQueue.main.async {
                     guard self.server === server else {return}
                     if let failure {self.shut();self.state = .problem(failure.message,failure.link);return}
@@ -323,13 +359,19 @@ final class PhoneServer {
         }
     }
     private func shut() {
+        attempt += 1
         server?.stop();server = nil;me = nil;code = "";state = .off
         waiting = [];retry?.invalidate();retry = nil
     }
     /// Takes the page away with the app, so the address never leads to another program.
     func quit() {
-        guard server != nil else {return}
-        shut();Tailnet.stop(seconds:2)
+        let running = server != nil, port = served
+        guard running || file.route != nil else {return}
+        shut()
+        let done = DispatchSemaphore(value:0)
+        // Waits for a change that is still on its way. The next start takes back what is left after that.
+        Tailnet.queue.async {_ = Tailnet.stop([port],seconds:2);done.signal()}
+        _ = done.wait(timeout:.now()+5)
     }
     func newCode() {
         // No letters or digits that look alike.
@@ -382,7 +424,7 @@ final class PhoneServer {
         let cookies = (call.headers["cookie"] ?? "").components(separatedBy:";").map { $0.trimmingCharacters(in:.whitespaces) }
         guard let value = cookies.first(where:{ $0.hasPrefix("__Host-perch=") })?.dropFirst(13),value.count > 30 else {return nil}
         let key = Self.hash(String(value))
-        return file.devices.firstIndex { $0.key == key }
+        return file.devices.firstIndex { $0.key == key && Date().timeIntervalSince($0.added) < Self.pairing }
     }
     private func pair(_ body: JSON) -> PhoneServer.Answer {
         guard !code.isEmpty,expires > .now else {return .error(403,"Show a new code in Perch’s settings on your Mac.")}
@@ -397,12 +439,12 @@ final class PhoneServer {
         if file.devices.count > Self.most {file.devices.removeFirst()}
         file.save()
         store?.card("Phone paired","\(name.isEmpty ? "A phone":name) can now answer your agents. If this wasn’t you, remove it in Settings.")
-        return .init(body:Data("{}".utf8),headers:["Set-Cookie":Self.cookie(key,90*86400)])
+        return .init(body:Data("{}".utf8),headers:["Set-Cookie":Self.cookie(key,Int(Self.pairing))])
     }
 
     /// Too long to read in full means it can't be allowed from the phone.
     static func whole(_ request: Request) -> Bool {
-        request.details.count+request.edits.reduce(0) { $0+$1.lines.reduce(0) { $0+$1.text.count } } <= longest && request.edits.allSatisfy { $0.note.isEmpty }
+        request.details.count+request.edits.reduce(0) { $0+$1.lines.reduce(0) { $0+$1.text.count } } <= longest && request.edits.allSatisfy { $0.note.isEmpty && !$0.cut }
     }
     private func current(_ index: Int) -> JSON {
         guard let store else {return [:]}

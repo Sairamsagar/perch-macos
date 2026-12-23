@@ -137,7 +137,7 @@ struct SessionBody:View {
                     Text(facts.joined(separator:"  ·  ")).font(.caption).foregroundStyle(muted)
                     Spacer()
                     if s.resumable && s.agent.canReply {
-                        Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
+                        if !s.handoff.isEmpty {Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}}
                         if [.codex,.claude].contains(s.agent) && s.phase != .working {
                             Button("Autopilot"){showSchedule.toggle()}.buttonStyle(Press())
                         }

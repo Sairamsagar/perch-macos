@@ -64,7 +64,7 @@ Install [Tailscale](https://tailscale.com/download) on your Mac and phone, and s
 - For alerts on an iPhone, add the page to the Home Screen first, open it from there, then pair. Alerts travel encrypted through the phone's own browser service. They name the project and agent, not the command.
 - **Stay quiet while I use this Mac** holds alerts until the Mac has been idle for a minute.
 - The Mac must be awake with Perch open. Quitting Perch or turning this off closes the page.
-- Remove a lost phone in Settings. It is locked out at once.
+- Remove a lost phone in Settings. It is locked out at once. Turning Phone off keeps your phones paired, and each has to pair again after 90 days.
 
 ## Agent setup
 

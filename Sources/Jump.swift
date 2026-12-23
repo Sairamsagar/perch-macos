@@ -147,7 +147,7 @@ enum AgentWindow {
         for file in files where file.pathExtension == "json" {
             guard ((try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? .max) < 200_000,
                   let data = try? Data(contentsOf:file),let record = json(data),record.str("sessionId") == id else {continue}
-            let pid = pid_t(record.num("pid"))
+            guard let pid = pid_t(exactly:record.num("pid")) else {continue}
             // A crash can leave the file behind and macOS reuses process numbers.
             guard let process = RunningProcess(pid),process.path.lowercased().contains("claude") || RunningProcess.names(pid).contains("claude") else {continue}
             return pid
@@ -275,7 +275,7 @@ extension Store {
                 guard let self else {return}
                 self.jumping = false
                 guard let target else {
-                    if session.resumable && session.agent.canReply {
+                    if session.resumable && session.agent.canReply && !session.handoff.isEmpty {
                         self.copy(session.handoff)
                         self.notice = "No open window found. Copied the resume command."
                     } else {self.notice = "No open window found for this session"}

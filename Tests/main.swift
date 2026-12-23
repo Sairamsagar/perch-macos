@@ -30,12 +30,15 @@ if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "--review",let a
     store.stopAll()
     exit(0)
 }
+// Like the app: a program that ends early must not end this one.
+signal(SIGPIPE,SIG_IGN)
 if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--hostile" {try testHostile();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--phone" {try testPhone();exit(0)}
 if ["--share","--connectors"].contains(CommandLine.arguments.dropFirst().first ?? "") {
     try CommandLine.arguments[1] == "--share" ? testShare():testConnectors()

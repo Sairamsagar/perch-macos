@@ -196,7 +196,8 @@ func tailscaleStandIn(_ base: String,login: String = "Me@Example.com") throws ->
       "status --json") if [ -f '\(base)/down' ]; then echo '{"BackendState":"NeedsLogin"}'; else echo '{"BackendState":"Running","Self":{"DNSName":"mac.tail1234.ts.net.","UserID":42},"User":{"42":{"LoginName":"\(login)"}}}'; fi;;
       "serve status --json") cat '\(base)/served' 2>/dev/null || echo '{}';;
       *off) rm -f '\(base)/served';;
-      serve*) if [ -f '\(base)/ask' ]; then echo 'Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc'; exit 1; fi;;
+      serve*) [ -f '\(base)/slow' ] && sleep 2; if [ -f '\(base)/ask' ]; then echo 'Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc'; exit 1; fi
+        for a in "$@"; do t=$a; done; echo "{\\"Web\\":{\\"mac.tail1234.ts.net:8443\\":{\\"Handlers\\":{\\"/\\":{\\"Proxy\\":\\"$t\\"}}}}}" > '\(base)/served';;
     esac
     """.utf8).write(to:URL(fileURLWithPath:path))
     try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:path)
@@ -331,4 +332,121 @@ func testPhone() throws {
     phone.turn(on:false)
     check(waitUntil {read("calls").contains("serve --https=8443 off")} && call("/").status == 0 && !PhoneFile.load().enabled,"turning it off closes the page")
     for request in store.requests {store.remove(request.id)}
+
+    // What the phone shows must be what it allows
+    let long2 = "retries = 3"+String(repeating:" ",count:420)+"; run('late')", change: JSON = ["file_path":"/tmp/app/a.py","old_string":"retries = 2","new_string":long2]
+    func edit(_ input: JSON) -> Request { Request(agent:.claude,folder:"/tmp/app",name:"Edit",details:pretty(input),edits:Diff.edits(tool:"Edit",input:input)) { _,_ in } }
+    check(!Phone.whole(edit(change)) && Phone.whole(edit(["file_path":"/a","old_string":"b","new_string":"c"])),"an edit with a shortened line can't be allowed from the phone")
+
+    // The route in Tailscale
+    func served() -> String { read("served") }
+    let mine = #"{"Web":{"mac.tail1234.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}"#
+    check(waitUntil {!files.fileExists(atPath:base+"/served") && phone.file.route == nil},"nothing stays served after turning it off")
+    try Data().write(to:URL(fileURLWithPath:base+"/slow"));try Data().write(to:URL(fileURLWithPath:base+"/calls"))
+    phone.turn(on:true);_ = waitUntil {read("calls").contains("--bg")};phone.turn(on:false)
+    check(waitUntil {phone.file.route == nil} && !files.fileExists(atPath:base+"/served") && phone.state == .off,"turning it off while Tailscale is still starting leaves nothing behind")
+    try files.removeItem(atPath:base+"/slow")
+    try mine.write(toFile:base+"/served",atomically:true,encoding:.utf8)
+    phone.turn(on:true);_ = waitUntil {problem().contains("something else")};phone.turn(on:false)
+    check(waitUntil {phone.file.route == nil} && served() == mine,"turning it off leaves the user's own page alone")
+    try files.removeItem(atPath:base+"/served")
+    phone.turn(on:true);_ = waitUntil {if case .on = phone.state {return true};return false}
+    let left = served(), old = phone.file.port
+    phone.turn(on:false);_ = waitUntil {phone.file.route == nil}
+    // As if Perch had crashed and another program took its port.
+    var file = phone.file;file.enabled = true;file.route = old;file.save()
+    try left.write(toFile:base+"/served",atomically:true,encoding:.utf8)
+    let other = PhoneServer();var took: Int?;other.answer = { _ in .error(200,"") };other.start(old) {took = $0}
+    _ = waitUntil {took != nil}
+    let next = Phone();next.resume(store)
+    check(waitUntil {if case .on = next.state {return true};return false} && next.file.port != old && served().contains(":\(next.file.port)") && !served().contains(":\(old)\""),"after a crash the page never leads to the program that took the port")
+    other.stop();next.quit()
+    check(!files.fileExists(atPath:base+"/served"),"quitting takes the page back")
+    file = PhoneFile.load();file.enabled = false;file.route = 4321;file.save()
+    try left.replacingOccurrences(of:String(old),with:"4321").write(toFile:base+"/served",atomically:true,encoding:.utf8)
+    let last = Phone();last.resume(store)
+    check(waitUntil {last.file.route == nil} && !files.fileExists(atPath:base+"/served"),"a page left by an earlier run goes, even with the phone off")
+    let key = Phone.random(32).web64
+    file = PhoneFile();file.devices = [.init(name:"Old",key:Phone.hash(key),added:Date(timeIntervalSinceNow:-91*86400))];file.save()
+    let aged = Phone();aged.turn(on:true);_ = waitUntil {if case .on = aged.state {return true};return false}
+    let call: PhoneServer.Call = {if case .call(let call) = PhoneServer.parse(Data("GET /api/state HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nCookie: __Host-perch=\(key)\r\n\r\n".utf8)) {return call};fatalError()}()
+    check(aged.answer(call).status == 401,"a phone has to pair again after 90 days")
+    aged.quit()
+}
+
+/// Another computer can write anything into its logs and answers.
+func testHostile() throws {
+    try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
+    try FileManager.default.createDirectory(atPath:Bridge.directory,withIntermediateDirectories:true)
+    defer {try? FileManager.default.removeItem(at:work)}
+    let files = FileManager.default, base = work.path, log = ".claude/projects/a/b.jsonl"
+    func standIn(_ body:String) throws {
+        try Data(("#!/bin/sh\n"+body).utf8).write(to:URL(fileURLWithPath:base+"/ssh"))
+        try files.setAttributes([.posixPermissions:0o700],ofItemAtPath:base+"/ssh")
+        Remote.ssh = base+"/ssh";Remote.store = base+"/Remote"
+    }
+    func answer(_ text:String,clock:String = "$(date +%s)",time:String = "$(date +%s)",size:String? = nil) throws {
+        try Data(text.utf8).write(to:URL(fileURLWithPath:base+"/log"))
+        try standIn("cat >/dev/null; echo \"perch-logs \(clock)\"; "+(text.isEmpty ? "":"echo \"+ \(text.utf8.count) \(size ?? String(text.utf8.count)) \(time) \(log)\"; cat '\(base)/log'; echo"))
+    }
+    func read() -> [Session]? { try? Remote.Mirror(Machine(host:"box")).read().get() }
+    func user(_ id:String,_ folder:String = "/a") -> String { #"{"type":"user","cwd":"\#(folder)","sessionId":"\#(id)","message":{"role":"user","content":"hi"}}"#+"\n" }
+
+    try answer(user("good-1"));check(read()?.first?.handoff.contains("good-1") == true,"read a normal session")
+    for (id,folder) in [(#"x\u0003touch ran\r"#,"/a"),("a b","/a"),("--resume","/a"),(#"x\n"#,"/a"),(String(repeating:"a",count:200),"/a"),("x",#"/a\u0003b"#),("x",#"/a\rb"#),("x",#"/a\u2028b"#),("x","relative")] {
+        try answer(user(id,folder));check(read()?.isEmpty == true,"leave out a session with an unsafe name")
+    }
+    check(Session(id:"x\u{3}ls\r",agent:.claude,folder:"/a").handoff.isEmpty && Session(id:"x",agent:.claude,folder:"box:/a\rb").handoff.isEmpty && Session(id:"x y",agent:.claude,folder:"box:/a").handoff.isEmpty && !Session(id:"x y",agent:.claude,folder:"/a b").handoff.isEmpty,"never copy a command that holds a key press")
+    check(!Remote.valid(host:"box\n") && !Remote.validID("x\n") && Remote.validID("0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),"a line end isn't part of a name")
+
+    // Numbers
+    for clock in ["-9223372036854775808","9223372036854775807","-100"] {try answer(user("x"),clock:clock);check(read() == nil,"refuse an impossible clock")}
+    try answer(user("x"),time:"9223372036854775807");check(read() == nil,"refuse an impossible time")
+    try answer(user("x"),size:"-5");check(read() == nil,"refuse an impossible size")
+    let most = "9223372036854775807"
+    let usage = #"{"type":"assistant","cwd":"/a","sessionId":"x","message":{"id":"ID","usage":{"input_tokens":N,"cache_creation_input_tokens":N,"cache_read_input_tokens":N,"output_tokens":N}}}"#.replacingOccurrences(of:"N}",with:most+"}").replacingOccurrences(of:"N,",with:most+",")+"\n"
+    try answer((0..<50).map { usage.replacingOccurrences(of:"\"ID\"",with:"\"m\($0)\"") }.joined())
+    check((read()?.first?.tokens ?? 0) > 0,"survive impossible token counts")
+    let info: JSON = ["type":"event_msg","payload":["type":"token_count","info":["total_token_usage":["input_tokens":Int.max,"inputTokens":Int.max,"total_tokens":Int.max,"output_tokens":Int.max],"last_token_usage":["input_tokens":Int.max],"model_context_window":1],
+                              "rate_limits":["primary":["used_percent":1e300,"window_minutes":Int.max,"resets_at":Int.max],"secondary":["used_percent":-1e300,"window_minutes":300,"resets_at":1_800_000_000]]] as JSON]
+    var codex = Transcript(session:Session(agent:.codex));codex.consume(info);codex.consume(info)
+    check(codex.session.contextText != nil && codex.session.limits.count == 1 && codex.session.limits[0].used == 0,"survive impossible Codex counts and limits")
+    check(Diff.hunk("@@ -1,1 +9223372036854775807,2 @@") == nil && Diff.hunk("@@ -1,2 +3,4 @@") != nil,"refuse impossible line numbers")
+
+    // A live answer
+    for agent in Agent.allCases {Agent.standIns[agent] = "/usr/bin/true"}
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.refreshProviders()
+    store.local.machines = [Machine(host:"box")]
+    func live(_ id:String,_ more:String = "") throws -> Session? {
+        try standIn("read line; echo '{\"type\":\"result\",\"session_id\":\"\(id)\",\"result\":\"ok\"\(more)}'; sleep 1")
+        store.launch(.claude,"box:/a","hi",nil,nil,foreground:false);_ = waitUntil {store.runs.isEmpty}
+        return store.local.chats.first
+    }
+    check(try live("live-1",#","usage":{"input_tokens":\#(most),"output_tokens":\#(most)}"#)?.id == "live-1","survive impossible counts in a live answer")
+    var here = Session(id:"local-1",agent:.claude,folder:base);here.title = "Local work";here.phase = .finished;here.time = Date(timeIntervalSinceNow:-60)
+    store.local.chats = [here];store.merge()
+    var there = here;there.folder = "box:/a";there.time = Date()
+    store.remoteSessions["box"] = [there];store.merge()
+    check(store.sessions.filter{ $0.id == "local-1" }.map(\.folder) == [base],"a session elsewhere never replaces one on this Mac")
+    let clash = try live("local-1")
+    check(clash?.phase == .failed && clash?.id != "local-1" && store.local.chats.contains{ $0.id == "local-1" && $0.folder == base } && store.sessions.first{ $0.id == "local-1" }?.folder == base,"another computer can't take over a local session's ID")
+    check(try live(#"x\u0003y"#)?.phase == .failed,"end a chat whose ID isn't safe")
+    var event = Session(id:"s",agent:.claude,folder:base);event.time = Date()
+    var chat = event;chat.account = base+"/.claude-work";chat.time = Date(timeIntervalSinceNow:-60);chat.title = "t"
+    store.local.chats = [chat];store.external["s"] = event;store.merge()
+    check(store.sessions.first{ $0.id == "s" }?.account == chat.account,"a terminal event keeps the session's account")
+
+    // Copies
+    try answer(user("old-one"));_ = read()
+    check(files.fileExists(atPath:base+"/Remote/box/"+log),"keep a copy while the log is recent")
+    try answer("");check(read()?.isEmpty == true && !files.fileExists(atPath:base+"/Remote/box/"+log),"a copy goes when the log went while Perch was closed")
+    try answer(user("old-one"));_ = read()
+    try files.setAttributes([.modificationDate:Date(timeIntervalSinceNow:-4*86400)],ofItemAtPath:base+"/Remote/box/"+log)
+    try standIn("exit 255");_ = read()
+    check(!files.fileExists(atPath:base+"/Remote/box/"+log),"an old copy goes even when the computer can't be reached")
+    store.removeMachine(Machine(host:"box"))
+    check(waitUntil {!files.fileExists(atPath:base+"/Remote/box")},"removing a computer removes copies from earlier launches")
+    try files.createDirectory(atPath:base+"/.codex-work",withIntermediateDirectories:true,attributes:[.posixPermissions:0o755])
+    let made = try Account.make(.codex,"Work",home:base).get()
+    check((try files.attributesOfItem(atPath:made.folder)[.posixPermissions] as? Int) == 0o700,"an account folder that already existed becomes private")
 }

@@ -5,7 +5,10 @@ extension Dictionary where Key == String, Value == Any {
     func str(_ k: String) -> String { self[k] as? String ?? "" }
     func obj(_ k: String) -> JSON { self[k] as? JSON ?? [:] }
     func rows(_ k: String) -> [JSON] { self[k] as? [JSON] ?? [] }
-    func num(_ k: String) -> Int { (self[k] as? NSNumber)?.intValue ?? 0 }
+    /// Kept far from the largest number, so adding up what a log says can't overflow.
+    func num(_ k: String) -> Int { Swift.max(-1_000_000_000_000_000,Swift.min(1_000_000_000_000_000,(self[k] as? NSNumber)?.intValue ?? 0)) }
+    /// More tokens than any request has.
+    func count(_ k: String) -> Int { Swift.max(0,Swift.min(100_000_000_000,num(k))) }
 }
 func json(_ data: Data) -> JSON? { (try? JSONSerialization.jsonObject(with: data)) as? JSON }
 func pretty(_ value: Any) -> String {
@@ -23,9 +26,10 @@ struct Limit: Codable,Equatable {
     init(minutes: Int,used: Double,reset: Date) { self.minutes = minutes;self.used = used;self.reset = reset }
     init?(_ value: JSON) {
         minutes = value.num("window_minutes") + value.num("windowDurationMins")
-        used = (value["used_percent"] as? Double) ?? (value["usedPercent"] as? Double) ?? 0
-        reset = Date(timeIntervalSince1970: Double(value.num("resets_at") + value.num("resetsAt")))
-        if minutes == 0 || reset.timeIntervalSince1970 == 0 { return nil }
+        used = max(0,min(1000,(value["used_percent"] as? Double) ?? (value["usedPercent"] as? Double) ?? 0))
+        let time = value.num("resets_at") + value.num("resetsAt")
+        reset = Date(timeIntervalSince1970: Double(time))
+        if minutes <= 0 || time <= 0 || time > 100_000_000_000 { return nil }
     }
     var label: String { minutes == 10080 ? "Weekly" : minutes % 60 == 0 ? "\(minutes/60) hours" : "\(minutes) minutes" }
 }
@@ -37,18 +41,18 @@ struct PromptUsage: Codable, Equatable {
     var hitRate: Double? { input > 0 ? Double(cached)/Double(input):nil }
 
     static func codex(_ counts: JSON) -> Self? {
-        let input = counts.num("input_tokens")+counts.num("inputTokens")
-        let cached = counts.num("cached_input_tokens")+counts.num("cachedInputTokens")
-        let output = counts.num("output_tokens")+counts.num("outputTokens")
+        let input = counts.count("input_tokens")+counts.count("inputTokens")
+        let cached = counts.count("cached_input_tokens")+counts.count("cachedInputTokens")
+        let output = counts.count("output_tokens")+counts.count("outputTokens")
         guard input > 0 || output > 0 else {return nil}
         return Self(input:input,cached:max(0,min(input,cached)),output:output)
     }
 
     static func claude(_ counts: JSON) -> Self? {
-        let fresh = counts.num("input_tokens")
-        let written = counts.num("cache_creation_input_tokens")
-        let cached = counts.num("cache_read_input_tokens")
-        let output = counts.num("output_tokens")
+        let fresh = counts.count("input_tokens")
+        let written = counts.count("cache_creation_input_tokens")
+        let cached = counts.count("cache_read_input_tokens")
+        let output = counts.count("output_tokens")
         guard fresh+written+cached+output > 0 else {return nil}
         return Self(input:fresh+written+cached,cached:cached,output:output)
     }
@@ -75,7 +79,10 @@ struct Session: Identifiable, Codable,Equatable {
         return seconds >= 3600 ? "\(seconds/3600)h \(seconds/60%60)m" : seconds >= 60 ? "\(seconds/60)m" : "\(seconds)s"
     }
     var tokenText:String { tokens > 0 ? tokens.formatted(.number.notation(.compactName))+" tok":"Usage unavailable" }
+    /// Pasted into Terminal, where a control character can act as a key press. Empty when the session has one.
     var handoff:String {
+        guard !(id+folder+(account ?? "")).unicodeScalars.contains(where:Remote.control) else {return ""}
+        if host != nil,!Remote.validID(id) {return ""}
         if let remote = Remote.split(folder) {return Remote.handoff(remote.host,remote.path,[agent.cli]+agent.resumeArgs(id))}
         return "cd "+quoteShell(folder)+" && "+Account.prefix(agent,account)+([agent.binary ?? agent.cli]+agent.resumeArgs(id)).map(quoteShell).joined(separator:" ")
     }
@@ -110,7 +117,7 @@ struct Session: Identifiable, Codable,Equatable {
     var contextFull: Bool { zip2(context,contextWindow).map { $0*100 >= $1*80 } ?? false }
     private func zip2(_ a: Int?,_ b: Int?) -> (Int,Int)? { a.flatMap { a in b.map { (a,$0) } } }
     mutating func recordContext(_ last: JSON,_ window: Int) {
-        let used = last.num("input_tokens")+last.num("inputTokens")
+        let used = last.count("input_tokens")+last.count("inputTokens")
         if used > 0 {context = used}
         if window > 0 {contextWindow = window}
     }
@@ -123,7 +130,7 @@ struct Session: Identifiable, Codable,Equatable {
     var summary: String { title.isEmpty ? (last.isEmpty ? agent.rawValue : last) : title }
     // Approximate equivalent at standard API rates, not a charge to a subscription.
     mutating func recordCodexUsage(_ counts: JSON) {
-        let total = counts.num("total_tokens")+counts.num("totalTokens")
+        let total = counts.count("total_tokens")+counts.count("totalTokens")
         if total > 0 {tokens = total}
         guard let usage = PromptUsage.codex(counts) else {return}
         promptUsage = usage

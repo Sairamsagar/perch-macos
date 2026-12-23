@@ -445,12 +445,19 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func merge() {
         var all = [String:Session]()
         for s in local.chats.reversed() {all[s.id] = s}
-        for s in Array(disk.reversed())+Array(external.values)+remoteSessions.values.flatMap({ $0.reversed() }) {
+        for s in Array(disk.reversed())+Array(external.values)+remoteSessions.sorted(by:{ $0.key < $1.key }).flatMap({ $0.value.reversed() }) {
+            // Two computers can hold the same ID, for example when they sync a log folder. Neither may stand in for the other.
+            if let cached = all[s.id],cached.host != s.host {
+                if s.host == nil {all[s.id] = s}
+                continue
+            }
             if let cached = all[s.id],cached.time > s.time {continue}
             var s = s
             if let cached = all[s.id] {
                 if s.last.isEmpty && s.phase != .working {s.last = cached.last}
                 if s.title.isEmpty {s.title = cached.title}
+                // Events from a terminal don't name the account.
+                if s.account == nil {s.account = cached.account}
                 if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost}
                 if s.promptUsage == nil {s.promptUsage = cached.promptUsage}
                 if s.limits.isEmpty {s.limits = cached.limits;s.limitsDate = cached.limitsDate}
@@ -462,7 +469,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         }
         for s in owned.values.sorted(by:{ $0.time < $1.time }) {
             var s = s
-            if let cached = all[s.id] {
+            if let cached = all[s.id],cached.host != s.host,s.host != nil {continue}
+            if let cached = all[s.id],cached.host == s.host {
                 if s.subagents.isEmpty {s.subagents = cached.subagents}
                 if s.activity.isEmpty {s.activity = cached.activity}
                 if cached.time.timeIntervalSince(s.time) > 3 && s.phase != .working { continue }
@@ -576,6 +584,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             self.merge()
         }
         run.changed = update
+        run.taken = { [weak self] id in self?.sessions.contains { $0.id == id && $0.host != host } == true }
         run.ask = ask
         run.resolved = remove
         run.done = { [weak self,weak run] in
