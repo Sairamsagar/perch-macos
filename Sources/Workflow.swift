@@ -74,6 +74,8 @@ struct LocalStateFile:Codable {
     /// The account folder for "agent|project". A missing one means the main account.
     var projectAccounts: [String:String]?
     var machines: [Machine]?
+    /// The latest days each agent was used, to pick the ones in the strip.
+    var agentDays: [String:[Int]]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else

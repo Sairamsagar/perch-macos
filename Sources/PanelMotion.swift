@@ -112,8 +112,8 @@ final class PanelMotion {
 
     convenience init(window:NSPanel,store:Store,screen:NSScreen,
                      reduceMotion:@escaping()->Bool = {NSWorkspace.shared.accessibilityDisplayShouldReduceMotion}) {
-        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true,wide:store.stripIsWide),
-                  small:NotchLayout(on:screen,expanded:false,wide:store.stripIsWide),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
+        self.init(window:window,store:store,large:NotchLayout(on:screen,expanded:true,wide:store.stripIsWide,row:store.stripRow),
+                  small:NotchLayout(on:screen,expanded:false,wide:store.stripIsWide,row:store.stripRow),tray:ExpandedTray(store:store),reduceMotion:reduceMotion)
         prewarm()
     }
 

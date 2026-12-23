@@ -272,11 +272,18 @@ extension Store {
     /// The limit shown in the strip: the working agent's, else the one closest to running out.
     var stripLimit: (source: PlanSource,window: PlanWindow)? {
         guard stripUsage != "off" else {return nil}
+        let all = stripLimits
+        if stripUsage != "auto" {return all.first { $0.source.key == stripUsage }}
+        return tightest(all)
+    }
+    func stripLimit(for agent: Agent) -> (source: PlanSource,window: PlanWindow)? { tightest(stripLimits.filter { $0.source.agent == agent }) }
+    private var stripLimits: [(source: PlanSource,window: PlanWindow)] {
         let now = Date()
-        let all = planSources.compactMap { source -> (source: PlanSource,window: PlanWindow)? in
+        return planSources.compactMap { source -> (source: PlanSource,window: PlanWindow)? in
             plan(source.agent,source.account)?.windows.filter { $0.used != nil && ($0.reset ?? .distantFuture) > now }.max(by:{ $0.used! < $1.used! }).map { (source,$0) }
         }
-        if stripUsage != "auto" {return all.first { $0.source.key == stripUsage }}
+    }
+    private func tightest(_ all: [(source: PlanSource,window: PlanWindow)]) -> (source: PlanSource,window: PlanWindow)? {
         if let live = sessions.first(where:{ $0.status == .working }),
            let match = all.first(where:{ $0.source.agent == live.agent && $0.source.account?.folder == live.account }) {return match}
         return all.max { $0.window.used! < $1.window.used! }

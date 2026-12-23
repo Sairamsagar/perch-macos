@@ -43,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         #if PERCH_MOTION
         if CommandLine.arguments.contains("--motion") {
+            store.rankAgents()
             let displays = currentDisplays()
             if CommandLine.arguments.contains("--displays") {
                 reconcile(displays)
@@ -73,6 +74,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         installPanelInput()
         NotificationCenter.default.addObserver(self,selector:#selector(display),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(motionSettings),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        // First, so that the strip opens at its final width.
+        store.rankAgents()
         display()
         store.monitor()
         store.phone.resume(store)
@@ -246,7 +249,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         let keys = ConnectedDisplay.unique(screens.map { ConnectedDisplay.hardwareKey(DisplayPlacement.identifier($0)!) })
         let found = zip(screens,keys).compactMap { screen, key in
-            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key],wide:store.stripIsWide)
+            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key],wide:store.stripIsWide,row:store.stripRow)
         }
         let listed = zip(screens,found).map { screen, placement in
             ConnectedDisplay(key:placement.key,name:screen.localizedName,movable:!placement.compact.attached)

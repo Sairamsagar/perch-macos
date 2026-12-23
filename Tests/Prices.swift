@@ -137,3 +137,50 @@ func testCosts() throws {
     old["costs"] = nil;old["promptUsage"] = ["input":5,"cached":1,"output":2]
     check(try JSONDecoder().decode(Session.self,from:JSONSerialization.data(withJSONObject:old)).promptUsage?.input == 5,"chats saved by older versions still open")
 }
+
+/// The four agents in the strip.
+func testTopAgents() throws {
+    let now = Date(), day = 86400.0
+    func use(_ list:[(Agent,[Double])]) -> AgentUse {
+        var use = AgentUse()
+        for (agent,ages) in list {for age in ages {use.add(agent,now.addingTimeInterval(-age*day))}}
+        return use
+    }
+    let installed:Set<Agent> = [.claude,.codex,.grok,.agy]
+    let steady = use([(.claude,[0,1,2,3]),(.codex,[0,1,3]),(.grok,[4]),(.agy,[60])])
+    check(steady.top(installed:installed,now:now) == [.claude,.codex,.grok,.agy],"rank agents by recent use")
+    check(use([(.claude,[0,1,2,3]),(.codex,[0,1,3]),(.grok,[4]),(.agy,[60]),(.opencode,[0])]).top(installed:installed,now:now) == [.claude,.codex,.opencode,.grok],"a newly used agent takes the place of the least used one")
+    check(!use([(.claude,[0]),(.opencode,[60])]).top(installed:installed,now:now).contains(.opencode),"leave out an agent that was removed long ago")
+    check(use([(.codex,[9,10,11,12,13]),(.claude,[0,1])]).top(2,installed:installed,now:now) == [.claude,.codex],"recent days count more than many old ones")
+    check(AgentUse().top(installed:[],now:now).isEmpty,"no agents, no row")
+
+    let slim = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true), row = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true,row:158)
+    check(row.frame.width-slim.frame.width == 158 && row.wing == slim.wing && row.row == 158 && abs(row.frame.midX-slim.frame.midX) <= 1,"the row widens the strip around its center")
+    check(NotchLayout.fixture(1512,982,185,32,expanded:false,wide:true,row:158) == .fixture(1512,982,185,32,expanded:false,wide:true),"the strip beside a camera stays as it is")
+    for corner in [StripAnchor(x:0,y:0),StripAnchor(x:1,y:1),StripAnchor(x:0.3,y:0.8)] {
+        let strip = NotchLayout.fixture(1920,1080,0,0,expanded:false,anchor:corner,wide:true,row:158), open = NotchLayout.fixture(1920,1080,0,0,expanded:true,anchor:corner,wide:true,row:158)
+        check(NotchLayout.roaming(strip.screen).contains(strip.frame) && open.frame.contains(strip.frame) && PeekLayout(strip).frame.contains(strip.frame),"a moved strip with the row stays on its display, inside the preview and the tray")
+    }
+
+    // From sessions and folder dates to the strip
+    let files = FileManager.default, base = files.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    defer {try? files.removeItem(atPath:base)}
+    try files.createDirectory(atPath:base+"/.grok/sessions/project/one",withIntermediateDirectories:true)
+    try files.createDirectory(atPath:base+"/.gemini/antigravity-cli/conversations",withIntermediateDirectories:true)
+    files.createFile(atPath:base+"/.grok/sessions/search.sqlite",contents:Data())
+    files.createFile(atPath:base+"/.gemini/antigravity-cli/conversations/a.pb",contents:Data())
+    check(AgentUse.traced(base).map(\.0) == [.grok,.agy],"count session folders and skip files that a check changes")
+    for agent in Agent.allCases {Agent.standIns[agent] = "/usr/bin/true"}
+    let store = Store();store.local = LocalStateFile();store.watch = false;store.refreshProviders();store.stripUsage = "auto";store.showTopAgents = true
+    store.rankAgents()
+    var changed = 0;store.displaysChanged = {changed += 1}
+    var one = Session(id:"a",agent:.opencode,folder:"/a");one.time = now
+    var two = Session(id:"b",agent:.amp,folder:"/a");two.time = now.addingTimeInterval(-day);two.started = two.time
+    store.local.chats = [one,two];store.merge()
+    check(Array(store.topAgents.prefix(2)) == [.opencode,.amp] && store.topAgents.count == 4 && changed == 0,"the strip follows the sessions without moving")
+    store.local.chats = [];store.merge();store.rankAgents()
+    check(Array(store.topAgents.prefix(2)) == [.opencode,.amp],"remember use after the sessions are gone")
+    store.showTopAgents = false
+    check(changed == 1 && store.stripRow == 0,"the row can be turned off")
+    store.showTopAgents = true
+}

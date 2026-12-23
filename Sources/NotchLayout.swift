@@ -14,6 +14,8 @@ struct NotchLayout: Equatable {
     let corner:CGFloat
     let gap:CGFloat
     let wing:CGFloat
+    /// Extra room on the right for a row of agents. Only a strip without a camera has it.
+    let row:CGFloat
     /// Set when the user placed this strip. The tray then grows from the strip.
     let anchor:StripAnchor?
     /// The untouched spot under the menu bar. Dropping a strip near it resets the position.
@@ -45,12 +47,12 @@ struct NotchLayout: Equatable {
         return StripAnchor(x:(strip.minX-room.minX)/max(1,room.width-strip.width),
                            y:(room.maxY-strip.maxY)/max(1,room.height-strip.height))
     }
-    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false) {
+    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false, row:CGFloat = 0) {
         self.init(screen:screen.frame,scale:screen.backingScaleFactor,inset:screen.safeAreaInsets.top,
                   left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded,
-                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide)
+                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide,row:row)
     }
-    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false) {
+    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false,row wanted:CGFloat = 0) {
         let factor = max(1,scale)
         func aligned(_ v:CGFloat)->CGFloat { (v*factor).rounded()/factor }
         self.screen = screen;self.scale = factor;self.expanded = expanded
@@ -75,10 +77,12 @@ struct NotchLayout: Equatable {
         gap = space
         // Plan usage needs room for an icon and a percentage.
         let extra:CGFloat = wide ? 14:0
+        let added = mounted ? 0:min(max(0,wanted),max(0,screen.width*0.4))
+        row = expanded ? 0:added
         let side = expanded ? 142.0 : (mounted ? max(38,head+8):46)+extra
         let panelWidth = min(634,max(558,(screen.width*0.38).rounded()))
         let panelHeight = min(548,max(488,(screen.height*0.505).rounded()))
-        let desired = min(screen.width-12, expanded ? max(panelWidth+2*flare,space+2*(side+flare)) : space+2*(side+flare))
+        let desired = min(screen.width-12, expanded ? max(panelWidth+2*flare,space+2*(side+flare)) : space+2*(side+flare)+added)
         // AppKit rounds an NSWindow origin to whole points, even on Retina.
         // Extend both wings equally to preserve the exact camera center.
         let alignedLeft = floor(cut.midX - desired/2)
@@ -89,20 +93,20 @@ struct NotchLayout: Equatable {
         let top = aligned(screen.maxY-margin)
         home = CGRect(x:x,y:top-h,width:w,height:h)
         if !mounted, let requested {
-            let strip = Self.place(CGSize(width:2*(46+extra),height:28),at:requested,in:screen)
+            let strip = Self.place(CGSize(width:2*(46+extra)+added,height:28),at:requested,in:screen)
             frame = expanded ? Self.surround(strip,size:CGSize(width:w,height:h),in:screen):strip
         } else {
             frame = home
         }
-        wing = (w-2*flare-space)/2
+        wing = (w-2*flare-space-row)/2
     }
     /// Representative logical resolutions for offline layout regression tests.
-    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false)->Self {
+    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false,row:CGFloat = 0)->Self {
         let screen = CGRect(origin:origin,size:CGSize(width:width,height:height))
         let side = (width-gap)/2
         let l = CGRect(x:screen.minX,y:screen.maxY-inset,width:side,height:inset)
         let r = CGRect(x:screen.maxX-side,y:screen.maxY-inset,width:side,height:inset)
-        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide)
+        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide,row:row)
     }
 }
 

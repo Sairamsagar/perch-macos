@@ -112,6 +112,17 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var signIns = [String:Bool]()
     @ObservationIgnored var planTimer: Timer?
     @ObservationIgnored var limitTimer: Timer?
+    /// The agents used most lately, for the strip on displays without a camera.
+    var topAgents = [Agent]()
+    @ObservationIgnored var tracedUse = [(Agent,Date)]()
+    @ObservationIgnored var tracedAt = Date.distantPast
+    var showTopAgents = !UserDefaults.standard.bool(forKey:"hideTopAgents") {
+        didSet {
+            guard showTopAgents != oldValue else {return}
+            UserDefaults.standard.set(!showTopAgents,forKey:"hideTopAgents")
+            displaysChanged()
+        }
+    }
     /// "auto", "off" or the command name of one agent.
     var stripUsage = UserDefaults.standard.string(forKey:"stripUsage") ?? "auto" {
         didSet {
@@ -211,7 +222,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func refreshProviders() {
         discoveryID += 1
         let found = Store.discover()
-        if providerPaths != found {providerPaths = found;displaysChanged()}
+        if providerPaths != found {providerPaths = found;rankAgents();displaysChanged()}
     }
     func detectChanges() {
         discoveryID += 1
@@ -221,6 +232,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.discoveryID == id,self.providerPaths != found else {return}
                 self.providerPaths = found
+                self.rankAgents()
                 self.displaysChanged()
             }
         }
@@ -500,7 +512,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if $0.1.time == $1.1.time {return $0.1.id < $1.1.id}
             return $0.1.time > $1.1.time
         }.map{$0.1}
-        if sessions != ranked { sessions = ranked; scheduleStatusExpiry() }
+        if sessions != ranked { sessions = ranked; scheduleStatusExpiry(); rankAgents() }
+        traceUse()
     }
     func scan() {
         scanning = true

@@ -113,7 +113,7 @@ struct Crown:View {
                 else if !layout.expanded, let agent = store.requests.first?.agent ?? store.sessions.first(where:{$0.status == .working})?.agent {
                     AgentIcon(agent:agent,size:min(19,layout.crown-7),tile:false)
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
-                if !layout.expanded && limit != nil && mood != .idle {HStack(spacing:3) {status}}
+                if !layout.expanded && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
                     Text("Perch").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
                     Spacer(minLength:0)
@@ -130,10 +130,12 @@ struct Crown:View {
                     Glyph(store.pinned ? "pin.fill":"pin","Keep open",store.pinned ? mint:muted){store.pinned.toggle()}
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
+                } else if layout.row > 0 {
+                    AgentRow(store:store)
                 } else if let limit {
                     StripUsage(store:store,source:limit.source,window:limit.window)
                 } else {status}
-            }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
+            }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing+layout.row)
         }.frame(height:layout.crown).background(Color.black)
     }
 }

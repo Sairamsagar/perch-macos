@@ -68,7 +68,9 @@ extension AppController {
         }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
             for (name,page,scr) in screens where only.isEmpty || name.contains(only) {
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true)
+                store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
+                store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow)
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)

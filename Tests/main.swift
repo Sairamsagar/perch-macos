@@ -36,6 +36,7 @@ if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
+if CommandLine.arguments.dropFirst().first == "--top" {try testTopAgents();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}

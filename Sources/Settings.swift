@@ -54,6 +54,7 @@ struct SettingsView:View {
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
+                HStack {Text("Show your four most used agents on external displays");Spacer();Toggle("Show your four most used agents on external displays",isOn:$store.showTopAgents).labelsHidden()}
                 HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
                 Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)

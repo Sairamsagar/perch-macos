@@ -87,7 +87,7 @@ final class MotionProbe:NSObject {
             // nearby checks. Keep each stimulus on its own common-mode timer.
             RunLoop.main.add(Timer(timeInterval:time,repeats:false){_ in block()},forMode:.common)
         }
-        let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide)
+        let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide,row:app.store.stripRow)
         let peek = PeekLayout(compact)
         let driver = app.motion.hover
         let enter = CGPoint(x:compact.frame.minX+23,y:compact.frame.midY)
@@ -361,7 +361,7 @@ final class MotionProbe:NSObject {
         store.displays = [ConnectedDisplay(key:"test-a",name:"One",movable:true)]
         app.motion.show(true,animated:false)
         store.screen = .settings
-        let layout = NotchLayout(on:app.screen,expanded:true,wide:app.store.stripIsWide)
+        let layout = NotchLayout(on:app.screen,expanded:true,wide:app.store.stripIsWide,row:app.store.stripRow)
         let left = layout.shoulder+layout.railWidth+16
         let width = layout.frame.width-layout.shoulder-16-left
         let steps:[(StripVisibility,CGFloat)] = [(.hidden,0.78),(.active,0.5),(.always,0.2)]
@@ -437,7 +437,7 @@ final class MotionProbe:NSObject {
         defer {last = now}
         guard last > 0,!section.isEmpty else {return}
         if section != "live" {
-            let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide)
+            let compact = NotchLayout(on:app.screen,expanded:false,wide:app.store.stripIsWide,row:app.store.stripRow)
             let bounds = app.panel.frame
             guard abs(bounds.maxY-compact.frame.maxY) < 0.5,
                   abs(bounds.midX-compact.frame.midX) < 0.5 else {
@@ -473,7 +473,7 @@ final class MotionProbe:NSObject {
         }
     }
     func verify(_ expanded:Bool) {
-        let desired = NotchLayout(on:app.screen,expanded:expanded,wide:app.store.stripIsWide)
+        let desired = NotchLayout(on:app.screen,expanded:expanded,wide:app.store.stripIsWide,row:app.store.stripRow)
         guard !app.motion.moving, app.motion.settled == expanded, app.panel.frame == desired.frame else {
             print("FAIL wrong end frame",app.panel.frame,"expected",desired.frame,app.motion.moving,app.motion.settled)
             exit(1)
