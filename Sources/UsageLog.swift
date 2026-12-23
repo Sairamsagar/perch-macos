@@ -8,6 +8,8 @@ struct UsageRow: Equatable {
     var session: String
     var model: String
     var usage: PromptUsage
+    var cost = Cost()
+    mutating func add(_ more: Cost) {cost += more;usage = cost.usage}
 }
 
 extension PromptUsage {
@@ -141,6 +143,7 @@ extension Store {
 
 extension Sequence where Element == UsageRow {
     func total(_ value: (PromptUsage)->Int) -> Int { reduce(0) { $0+value($1.usage) } }
+    var cost: Cost { reduce(into:Cost()) { $0 += $1.cost } }
 }
 
 /// Tokens by day, project and model, with budgets.
@@ -150,6 +153,9 @@ struct UsageHistoryView: View {
     @LocalState private var length = 14
     @LocalState private var hovered: Date?
     @LocalState private var byModel = false
+    /// The project or model the cost is shown for.
+    @LocalState private var chosen: String?
+    private func group(_ row: UsageRow) -> String { byModel ? (row.model.isEmpty ? "Unknown model":row.model):store.settingsFolder(row.folder) }
     var body: some View {
         let today = Calendar.current.startOfDay(for:.now)
         let days = (0..<length).reversed().compactMap { Calendar.current.date(byAdding:.day,value:-$0,to:today) }
@@ -184,6 +190,7 @@ struct UsageHistoryView: View {
                     Text("New tokens are output plus input that was not cached."+(input > 0 ? " Another \(reused.formatted(.number.notation(.compactName))) input tokens came from the cache, \((Double(reused)/Double(input)).formatted(.percent.precision(.fractionLength(0)))) of all input.":""))
                         .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                 }.padding(12).surface(13)
+                costs(hovered.map { day in rows.filter { $0.day == day } } ?? rows)
                 breakdown(rows)
                 BudgetSection(store:store)
                 Text("Read from Codex and Claude Code logs on this Mac, with subagents. Claude Code can log fewer tokens than it used, so treat these as estimates. Work in the cloud isn’t here.")
@@ -198,26 +205,56 @@ struct UsageHistoryView: View {
         }.onAppear {store.loadUsage()}
     }
 
+    private func note(_ cost: Cost) -> String {
+        let note = "What these tokens cost through the API at prices of \(Price.checked). It isn’t a charge to your plan."
+        guard cost.unpriced > 0 else {return note}
+        return note+" \(cost.unpriced.formatted(.number.notation(.compactName))) tokens from models without a published price aren’t in it."
+    }
+    @ViewBuilder private func costs(_ rows: [UsageRow]) -> some View {
+        let cost = rows.filter { chosen == nil || group($0) == chosen }.cost
+        if !rows.isEmpty {
+            VStack(alignment:.leading,spacing:8) {
+                HStack(alignment:.firstTextBaseline,spacing:6) {
+                    Text("Estimated cost").fontWeight(.semibold)
+                    if let chosen {
+                        Text(byModel ? chosen:URL(fileURLWithPath:chosen).lastPathComponent).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
+                        Glyph("xmark.circle.fill","Show every project and model") {self.chosen = nil}
+                    }
+                    Spacer()
+                    Text(cost.total.map { money($0,exact:false) } ?? "Unknown").font(.system(size:18,weight:.semibold)).monospacedDigit()
+                }
+                CostTable(cost:cost)
+                Text(note(cost))
+                    .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            }.padding(12).surface(13)
+        }
+    }
+
     @ViewBuilder private func breakdown(_ rows: [UsageRow]) -> some View {
-        let groups = Dictionary(grouping:rows) { byModel ? ($0.model.isEmpty ? "Unknown model":$0.model):store.settingsFolder($0.folder) }
-            .map { (name:$0.key,total:$0.value.total(\.fresh),sessions:Set($0.value.map(\.session)).count) }.filter { $0.total > 0 }.sorted { $0.total > $1.total }
+        let groups = Dictionary(grouping:rows,by:group)
+            .map { (name:$0.key,total:$0.value.total(\.fresh),cost:$0.value.cost.total) }.filter { $0.total > 0 }.sorted { $0.total > $1.total }
         let all = max(1,groups.reduce(0) { $0+$1.total })
         if !groups.isEmpty {
             VStack(alignment:.leading,spacing:7) {
                 HStack(spacing:6) {
-                    Button("Projects") {byModel = false}.buttonStyle(Press(primary:!byModel))
-                    Button("Models") {byModel = true}.buttonStyle(Press(primary:byModel))
+                    Button("Projects") {byModel = false;chosen = nil}.buttonStyle(Press(primary:!byModel))
+                    Button("Models") {byModel = true;chosen = nil}.buttonStyle(Press(primary:byModel))
                     Spacer()
+                    Caption("New tokens").frame(width:80,alignment:.trailing)
+                    Caption("Cost").frame(width:78,alignment:.trailing)
                 }
                 ForEach(groups.prefix(8),id:\.name) { group in
-                    HStack(spacing:10) {
+                    Button {chosen = chosen == group.name ? nil:group.name} label:{HStack(spacing:10) {
                         Text(byModel ? group.name:URL(fileURLWithPath:group.name).lastPathComponent).lineLimit(1).truncationMode(.middle).frame(width:150,alignment:.leading).help(group.name)
                         GeometryReader { geo in
                             Capsule().fill(.white.opacity(0.1)).overlay(alignment:.leading) {Capsule().fill(mint).frame(width:max(4,geo.size.width*Double(group.total)/Double(all)))}
                         }.frame(height:5)
                         Text(group.total.formatted(.number.notation(.compactName))).monospacedDigit().frame(width:52,alignment:.trailing)
                         Text("\(Int((Double(group.total)/Double(all)*100).rounded()))%").monospacedDigit().foregroundStyle(muted).frame(width:36,alignment:.trailing)
-                    }.font(.system(size:12)).accessibilityElement(children:.combine)
+                        Text(group.cost.map { money($0,exact:false) } ?? "—").monospacedDigit().frame(width:68,alignment:.trailing)
+                    }.font(.system(size:12)).opacity(chosen == nil || chosen == group.name ? 1:0.5).contentShape(Rectangle())}
+                        .buttonStyle(.plain).accessibilityElement(children:.combine).accessibilityAddTraits(chosen == group.name ? [.isButton,.isSelected]:.isButton)
+                        .help("Show what \(byModel ? group.name:URL(fileURLWithPath:group.name).lastPathComponent) costs")
                 }
                 if groups.count > 8 {Text("and \(groups.count-8) more").font(.caption).foregroundStyle(muted)}
             }.padding(12).surface(13)

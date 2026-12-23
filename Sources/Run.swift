@@ -312,7 +312,7 @@ final class Run {
             if item.str("type") == "fileChange" { diffs[item.str("id")] = item.rows("changes") }
         case "item/agentMessage/delta": session.last += params.str("delta")
         case "account/rateLimits/updated": session.setLimits(params.obj("rateLimits"))
-        case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"));session.recordContext(params.obj("tokenUsage").obj("last"),params.obj("tokenUsage").num("modelContextWindow"))
+        case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"),last:params.obj("tokenUsage").obj("last"));session.recordContext(params.obj("tokenUsage").obj("last"),params.obj("tokenUsage").num("modelContextWindow"))
         case "turn/completed":
             let turn = params.obj("turn")
             switch turn.str("status") {
@@ -368,7 +368,19 @@ final class Run {
                 session.promptUsage = usage
                 session.tokens = usage.input+usage.output
             }
-            session.cost = msg["total_cost_usd"] as? Double
+            // Without earlier turns this is the whole session. Otherwise the log has more than this run.
+            if resume == nil,let total = msg["total_cost_usd"] as? Double {
+                var costs = Cost()
+                for (model,value) in msg.obj("modelUsage") {
+                    guard let used = value as? JSON else {continue}
+                    let written = used.count("cacheCreationInputTokens"), reused = used.count("cacheReadInputTokens")
+                    let usage = PromptUsage(input:used.count("inputTokens")+written+reused,cached:reused,output:used.count("outputTokens"),
+                                            written:written > 0 ? written:nil,longWritten:used.count("cacheCreationEphemeral1hInputTokens"))
+                    costs += Cost(usage,model:model,request:0)
+                }
+                costs.reported = total
+                session.setCosts(costs)
+            }
             let sizes = msg.obj("modelUsage").values.compactMap { ($0 as? JSON)?.num("contextWindow") }
             if let size = sizes.max(),size > 0 {session.contextWindow = size}
             let error = msg["is_error"] as? Bool == true

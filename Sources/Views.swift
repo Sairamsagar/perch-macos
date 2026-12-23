@@ -127,7 +127,7 @@ struct SessionBody:View {
         var facts = [s.duration,s.tokenText]
         if let account = store.account(s.account) {facts.insert(account.name,at:0)}
         if let context = s.contextText {facts.append(context)}
-        if let cost = s.cost {facts.append(cost.formatted(.currency(code:"USD")))}
+        if let cost = s.costText {facts.append(cost)}
         return facts
     }
     var body:some View {
@@ -151,9 +151,10 @@ struct SessionBody:View {
                         Button("Schedule · "+l.reset.addingTimeInterval(60).formatted()) {store.schedule(s,limit:l);showSchedule = false}.buttonStyle(Press())
                     }
                 }
-                if let usage = s.promptUsage { PromptUsageView(usage:usage) }
-                QueueView(store:store,id:s.id)
                 let children = store.sessions.filter{$0.parent == s.id}
+                if let cost = s.costs { CostView(session:s,cost:cost,children:children) }
+                else if let usage = s.promptUsage { PromptUsageView(usage:usage) }
+                QueueView(store:store,id:s.id)
                 if !children.isEmpty || !s.subagents.isEmpty {
                     DisclosureGroup("Subagents") {
                         ForEach(children) { child in

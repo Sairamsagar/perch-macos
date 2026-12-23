@@ -36,6 +36,7 @@ if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
+if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--hostile" {try testHostile();exit(0)}
@@ -52,6 +53,16 @@ if CommandLine.arguments.dropFirst().first == "--usage" {
         start = Date();let rows = history.usage(since:since)
         print(pass,String(format:"%.2fs",-start.timeIntervalSinceNow),"rows",rows.count,"new tokens",Dictionary(grouping:rows,by:\.agent.short).mapValues{$0.total(\.fresh)})
     }
+    // How close the estimate comes to totals Claude Code wrote itself.
+    for s in history.poll() where s.agent == .claude && s.costs?.reported != nil {
+        var costs = s.costs!
+        if let more = history.subagents[s.id] {costs += more}
+        print(String(format:"cost: Claude Code %.2f, later %.2f, estimate from the log %.2f",costs.reported!,costs.later,costs.estimate))
+    }
+    for (agent,list) in Dictionary(grouping:history.poll(),by:\.agent.short) {
+        print("cost",agent,"known for",list.filter { $0.cost != nil }.count,"of",list.count,String(format:"%.2f",list.compactMap(\.cost).reduce(0,+)))
+    }
+    print("month",String(format:"%.2f",history.usage(since:since).cost.estimate),"unpriced",history.usage(since:since).cost.unpriced)
     start = Date();let found = SessionSearch.find("restore point");print("search",found.count,String(format:"%.2fs",-start.timeIntervalSinceNow))
     exit(0)
 }
@@ -121,7 +132,7 @@ check(cacheRead?.input == 1000 && cacheRead?.cached == 700,"Claude cache writes 
 var old = Session(agent:.codex)
 let oldBytes = try JSONEncoder().encode(old)
 old = try JSONDecoder().decode(Session.self,from:oldBytes)
-check(old.promptUsage == nil,"legacy sessions open without cache metrics")
+check(old.promptUsage == nil && old.costs == nil,"legacy sessions open without cache metrics")
 let run = Run(agent:.codex,folder:dir.path,prompt:"test",resume:"abc")
 var out = [JSON](), req:Request?
 run.send = { out.append($0) }

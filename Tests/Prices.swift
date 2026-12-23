@@ -1,0 +1,139 @@
+import Foundation
+import SQLite3
+
+/// Prices, the split into four kinds of tokens, and which total wins.
+func testCosts() throws {
+    func check(_ condition: Bool,_ name: String) {
+        guard condition else {fatalError(name)}
+        print("PASS",name)
+    }
+    func near(_ a: Double?,_ b: Double) -> Bool { a.map { abs($0-b) < 0.000_001 } ?? false }
+    let work = FileManager.default.temporaryDirectory.appendingPathComponent("perch-costs-"+UUID().uuidString)
+    defer {try? FileManager.default.removeItem(at:work)}
+    func save(_ path: String,_ text: String) throws {
+        let file = work.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try text.write(to:file,atomically:true,encoding:.utf8)
+    }
+
+    // Prices
+    check(Price.of("claude-haiku-4-5-20251001")?.output == 5 && Price.of("us.anthropic.claude-opus-4-1-20250805-v1:0")?.input == 15,"find a model with a date or a cloud name")
+    check(Price.of("anthropic/claude-opus-5-5")?.input == 4 && Price.of("claude-opus-5-5[1m]")?.input == 4,"find a model with a provider or a context size")
+    check(Price.of("codex-auto-review") == nil && Price.of("") == nil && Price.of("gpt-6.2") == nil,"no price for a model without a published one")
+    let mixed = PromptUsage(input:1_000_000,cached:700_000,output:100_000,written:200_000,longWritten:50_000)
+    let opus = Cost(mixed,model:"claude-opus-5-5")
+    check(near(opus.input,0.4) && near(opus.write,0.15*5+0.05*8) && near(opus.read,0.14) && near(opus.output,2),"price input, both cache writes, cache reads and output apart")
+    check(near(Cost(mixed,model:"claude-opus-5-5",factor:2).estimate,opus.estimate*2),"fast mode doubles the price")
+    let small = PromptUsage(input:100_000,cached:0,output:1000), large = PromptUsage(input:100_001,cached:0,output:1000)
+    check(near(Cost(small,model:"claude-haiku-5-5").estimate,0.0105) && near(Cost(large,model:"claude-haiku-5-5").estimate,0.0525005),"Haiku 5.5 costs more above 100,000 tokens")
+    let long = Cost(PromptUsage(input:300_000,cached:200_000,output:10_000),model:"gpt-6.2-sol")
+    check(near(long.input,0.4) && near(long.read,0.04) && near(long.output,0.15),"long OpenAI requests use the long prices")
+    let unknown = Cost(mixed,model:"mystery")
+    check(unknown.total == nil && unknown.unpriced == 1_100_000 && unknown.usage == mixed,"tokens without a price are counted, not guessed")
+
+    // Claude Code
+    func said(_ id: String,_ hour: Int,_ model: String,_ usage: String) -> String {
+        #"{"type":"assistant","timestamp":"2026-06-01T\#(String(format:"%02d",hour)):15:00.000Z","cwd":"/p","sessionId":"c1","message":{"id":"\#(id)","model":"\#(model)","usage":{\#(usage)},"content":[]}}"#+"\n"
+    }
+    let first = #""input_tokens":1000,"cache_creation_input_tokens":3000,"cache_read_input_tokens":0,"output_tokens":1,"cache_creation":{"ephemeral_5m_input_tokens":1000,"ephemeral_1h_input_tokens":2000}"#
+    let whole = first.replacingOccurrences(of:#""output_tokens":1,"#,with:#""output_tokens":500,"#)
+    let log = "home/.claude/projects/p/c1.jsonl"
+    // The same message is logged again as it grows.
+    let start = said("a",1,"claude-opus-5-5",first)+said("a",1,"claude-opus-5-5",whole)
+    try save(log,start)
+    let base = work.path+"/home"
+    let day = Date(timeIntervalSince1970:1_780_000_000)
+    func session() -> (Session,History) {
+        let history = History(base:base), found = history.poll().first { $0.id == "c1" }!
+        _ = history.usage(since:day)
+        return (found,history)
+    }
+    let one = 0.004+0.005+0.016+0.01
+    var (s,_) = session()
+    check(near(s.cost,one) && !s.costExact && s.costText?.hasPrefix("≈") == true,"estimate a Claude session and count each message once")
+    check(s.costs?.usage.written == 3000 && s.costs?.usage.longWritten == 2000,"keep cache writes apart from input")
+
+    try save("home/.claude/projects/p/c1/subagents/agent-1.jsonl",said("b",2,"claude-haiku-4-5-20251001",#""input_tokens":1000000,"output_tokens":0"#))
+    let store = Store()
+    store.requests = [];store.local = LocalStateFile()
+    func shown() -> Session {
+        let (found,history) = session()
+        store.disk = [found];store.subagentCosts = history.subagents;store.merge()
+        return store.sessions.first { $0.id == "c1" }!
+    }
+    check(near(shown().cost,one+1),"a Claude session includes its subagents")
+
+    let total = #"{"type":"cost-state","sessionId":"c1","totalCostUSD":1.5,"modelUsage":{"claude-opus-5-5":{},"claude-haiku-4-5-20251001":{}}}"#+"\n"
+    try save(log,start+said("c",3,"claude-opus-5-5",#""input_tokens":0,"output_tokens":1000"#)+total)
+    s = shown()
+    check(s.cost == 1.5 && s.costExact && s.costText?.contains("≈") == false,"Claude Code's own total wins, and already has the subagents")
+    check(near(s.costs?.unlisted,1.5-one-1-0.02),"show what its log leaves out")
+    try save(log,start+said("c",3,"claude-opus-5-5",#""input_tokens":0,"output_tokens":1000"#)+total+said("d",4,"claude-opus-5-5",#""input_tokens":0,"output_tokens":5000"#))
+    s = shown()
+    check(near(s.cost,1.6) && !s.costExact,"work after that total is estimated and added")
+    try save(log,said("z",1,"claude-opus-5",#""input_tokens":0,"output_tokens":4000"#)+start+total)
+    check(near(session().0.cost,1.6),"models that total never covered are added")
+
+    // Perch's own chats
+    let run = Run(agent:.claude,folder:"/p",prompt:"test")
+    run.send = { _ in };run.begin()
+    run.handle(["type":"result","is_error":false,"total_cost_usd":0.5,"result":"done","modelUsage":["claude-opus-5-5":["inputTokens":1000,"outputTokens":500,"cacheCreationInputTokens":3000,"cacheReadInputTokens":0] as JSON] as JSON])
+    check(run.session.cost == 0.5 && run.session.costExact,"a new chat shows Claude's total")
+    var fresh = Cost(PromptUsage(input:4000,cached:0,output:500),model:"claude-opus-5-5")
+    check(Cost.best(run.session.costs,fresh)?.reported == 0.5,"the log adds the split to that total")
+    fresh += Cost(PromptUsage(input:4000,cached:0,output:500),model:"claude-opus-5-5")
+    check(Cost.best(run.session.costs,fresh)?.reported == nil,"a later turn makes the old total too low, so the log counts")
+    let again = Run(agent:.claude,folder:"/p",prompt:"test",resume:"c1")
+    again.send = { _ in };again.begin()
+    again.handle(["type":"result","is_error":false,"total_cost_usd":0.1,"result":"done"])
+    check(again.session.cost == nil,"a continued chat doesn't pass one turn off as the whole session")
+
+    // Codex
+    func counted(_ total:(Int,Int,Int),_ last:(Int,Int,Int)) -> JSON {
+        func tokens(_ t:(Int,Int,Int)) -> JSON { ["input_tokens":t.0,"cached_input_tokens":t.1,"output_tokens":t.2,"total_tokens":t.0+t.2] }
+        return ["type":"event_msg","timestamp":"2026-06-01T01:00:00Z","payload":["type":"token_count","info":["total_token_usage":tokens(total),"last_token_usage":tokens(last)] as JSON] as JSON]
+    }
+    var codex = Transcript(session:Session(agent:.codex))
+    codex.consume(["type":"turn_context","payload":["model":"gpt-6.2-sol"]])
+    codex.consume(counted((100_000,0,1000),(100_000,0,1000)))
+    codex.consume(counted((100_000,0,1000),(100_000,0,1000)))
+    let short = 0.2+0.01
+    check(near(codex.session.cost,short) && !codex.session.costExact,"estimate a Codex session and skip repeats")
+    codex.consume(["type":"turn_context","payload":["model":"gpt-6.3-astra"]])
+    codex.consume(counted((400_000,250_000,2000),(300_000,250_000,1000)))
+    check(near(codex.session.cost,short+0.05*16+0.25*0.8+0.06),"price each request by its own model and size")
+    var fork = Transcript(session:Session(agent:.codex))
+    fork.consume(["type":"turn_context","payload":["model":"gpt-6.2-sol"]])
+    fork.consume(counted((9_000_000,0,9000),(100_000,0,1000)))
+    check(near(fork.session.cost,short),"a forked Codex chat leaves out its parent's cost")
+
+    // A provider that stores its own cost
+    let folder = work.appendingPathComponent("home/.local/share/opencode")
+    try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+    var db: OpaquePointer?
+    sqlite3_open(folder.appendingPathComponent("opencode.db").path,&db)
+    let sql = """
+    CREATE TABLE session(id,directory,title,time_created,time_updated,model,parent_id,tokens_input,tokens_output,tokens_reasoning,tokens_cache_read,tokens_cache_write,cost,time_archived);
+    CREATE TABLE message(id,session_id,data,time_created);CREATE TABLE part(message_id,data,time_created);
+    INSERT INTO session VALUES('paid','/p','t',1,2,'{"modelID":"claude-opus-5-5"}',NULL,1000,400,100,7000,3000,0.42,NULL),
+     ('plan','/p','t',1,2,'{"modelID":"claude-opus-5-5"}',NULL,1000,400,100,0,0,0,NULL),
+     ('free','/p','t',1,2,'{"modelID":"mystery"}',NULL,1000,400,100,0,0,0,NULL);
+    """
+    check(sqlite3_exec(db,sql,nil,nil,nil) == SQLITE_OK,"make a sample database")
+    sqlite3_close(db)
+    let stored = Dictionary(uniqueKeysWithValues:History(base:base).poll().filter{ $0.agent == .opencode }.map { ($0.id,$0) })
+    check(stored["paid"]?.cost == 0.42 && stored["paid"]?.costExact == true && stored["paid"]?.costs?.usage == PromptUsage(input:11000,cached:7000,output:500,written:3000),"use the provider's exact cost with its tokens")
+    check(near(stored["plan"]?.cost,0.014) && stored["plan"]?.costExact == false,"estimate when a plan reports zero")
+    check(stored["free"]?.cost == 0,"keep a reported zero without a price")
+
+    // Totals and saved chats
+    let (_,history) = session()
+    let rows = history.usage(since:day)
+    check(near(rows.cost.estimate,one+0.1+1),"add up a project's cost with subagents")
+    check(money(0.004,exact:false).hasPrefix("under") && money(12.345,exact:false).hasPrefix("≈"),"show small and estimated amounts as such")
+    let saved = try JSONDecoder().decode(Session.self,from:JSONEncoder().encode(s))
+    check(saved.costs == s.costs,"the split is saved with a chat")
+    var old = try JSONSerialization.jsonObject(with:JSONEncoder().encode(s)) as! JSON
+    old["costs"] = nil;old["promptUsage"] = ["input":5,"cached":1,"output":2]
+    check(try JSONDecoder().decode(Session.self,from:JSONSerialization.data(withJSONObject:old)).promptUsage?.input == 5,"chats saved by older versions still open")
+}

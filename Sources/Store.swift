@@ -174,6 +174,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @ObservationIgnored var reviewRuns = [String:Run]()
     @ObservationIgnored var planSamples = PlanLog.read()
     var usageRows = [UsageRow]()
+    @ObservationIgnored var subagentCosts = [String:Cost]()
     var usageLoaded: Date?
     var loadingUsage = false
     /// The Usage page shows tokens and budgets instead of limits.
@@ -274,7 +275,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var choosing = false
     var quitting = false
     private let history = History()
-    private var disk = [Session]()
+    var disk = [Session]()
     private var owned = [UUID:Session]()
     var runs = [UUID:Run]()
     private let queue = DispatchQueue(label:"perch.history",qos:.utility)
@@ -401,11 +402,12 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         loadingUsage = true
         let since = Calendar.current.date(byAdding:.day,value:-31,to:Calendar.current.startOfDay(for:.now)) ?? .distantPast
         queue.async { [self] in
-            let rows = history.usage(since:since)
+            let rows = history.usage(since:since), subagents = history.subagents
             DispatchQueue.main.async { [self] in
                 loadingUsage = false
                 usageLoaded = .now
                 if rows != usageRows {usageRows = rows}
+                if subagents != subagentCosts {subagentCosts = subagents;merge()}
                 checkBudgets()
             }
         }
@@ -458,12 +460,18 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 if s.title.isEmpty {s.title = cached.title}
                 // Events from a terminal don't name the account.
                 if s.account == nil {s.account = cached.account}
-                if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost}
+                if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost;s.costs = cached.costs}
+                else if s.agent == .claude,s.costs?.reported == nil {s.setCosts(Cost.best(cached.costs,s.costs))}
                 if s.promptUsage == nil {s.promptUsage = cached.promptUsage}
                 if s.limits.isEmpty {s.limits = cached.limits;s.limitsDate = cached.limitsDate}
                 if s.subagents.isEmpty {s.subagents = cached.subagents}
                 if s.contextWindow == nil {s.contextWindow = cached.contextWindow}
                 if s.context == nil {s.context = cached.context}
+            }
+            if s.agent == .claude,s.host == nil,let more = subagentCosts[s.id],var costs = s.costs {
+                costs += more
+                if costs.reported != nil {costs.later += more.later}
+                s.setCosts(costs)
             }
             all[s.id] = s
         }
@@ -475,6 +483,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 if s.activity.isEmpty {s.activity = cached.activity}
                 if cached.time.timeIntervalSince(s.time) > 3 && s.phase != .working { continue }
                 if s.limitsDate < cached.limitsDate { s.limits = cached.limits; s.limitsDate = cached.limitsDate }
+                if let costs = Cost.best(s.costs,cached.costs) {s.setCosts(costs)} else if s.cost == nil {s.cost = cached.cost}
                 if s.promptUsage == nil || cached.tokens > s.tokens {s.promptUsage = cached.promptUsage ?? s.promptUsage}
                 s.tokens = max(cached.tokens,s.tokens)
                 if s.context == nil || cached.time > s.time {s.context = cached.context ?? s.context}

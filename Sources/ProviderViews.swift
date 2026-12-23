@@ -121,6 +121,13 @@ struct ProviderDetails:View {
                             Caption("Reported tokens")
                             Text(summary.tokenText).font(.title3.weight(.medium)).monospacedDigit()
                         }.frame(maxWidth:.infinity,alignment:.leading)
+                        let priced = summary.sessions.filter { $0.cost != nil }
+                        if !priced.isEmpty {
+                            VStack(alignment:.leading,spacing:4){
+                                Caption("Cost")
+                                Text(money(priced.compactMap(\.cost).reduce(0,+),exact:priced.allSatisfy(\.costExact))).font(.title3.weight(.medium)).monospacedDigit()
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }
                         Image(systemName:"chevron.right").font(.caption).foregroundStyle(muted)
                     }.padding(14).surface()
                 }.buttonStyle(.plain).help("View sessions")
@@ -137,7 +144,7 @@ struct ProviderDetails:View {
                             Button {store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)
                         }
                     }
-                    Text("Totals include cached tokens when reported. Codex costs are estimates at recognized API rates. Other costs come from the CLI.").font(.caption).foregroundStyle(muted)
+                    Text("Totals include cached tokens when reported. Costs with ≈ are estimates at API prices of \(Price.checked). The others come from the CLI. Neither is a charge to your plan.").font(.caption).foregroundStyle(muted)
                 }
                 if path != nil,Account.agents.contains(agent) {AccountsView(store:store,agent:agent)}
                 Caption("Connection")

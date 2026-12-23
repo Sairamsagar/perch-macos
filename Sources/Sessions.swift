@@ -13,7 +13,7 @@ struct SessionRow:View {
                     if s.status == .working { Dot();Text("Working").foregroundStyle(mint).font(.caption) }
                     else { ActivityAge(date:s.time).font(.caption).foregroundStyle(muted).lineLimit(1) }
                 }
-                Text(s.duration+" · "+s.tokenText+(s.cost.map{" · "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption2).foregroundStyle(muted)
+                Text(s.duration+" · "+s.tokenText+(s.costText.map{" · "+$0} ?? "")).font(.caption2).foregroundStyle(muted)
                 Text(s.summary).foregroundStyle(Color(white:0.75)).lineLimit(1).font(.system(size:12))
             }
             Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
@@ -58,6 +58,8 @@ struct SessionList:View {
                 }.contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Provider")
         }.padding(.horizontal,10).frame(height:36).surface(10)
+            // Subagents have logs of their own, and their cost belongs to the session.
+            .onAppear {store.loadUsage(olderThan:300)}
         if !store.query.isEmpty {
             HStack(spacing:8) {
                 if searching {ProgressView().controlSize(.mini)}
