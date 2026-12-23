@@ -104,6 +104,8 @@ let canonicalLog = log.resolvingSymlinksInPath().path
 check(h.poll(changes:[canonicalLog]).first?.last == "ready" && h.poll(changes:[]).first?.phase == .finished,"incremental split line and completion")
 check(History.affectsHistory(canonicalLog,base:dir.path),"transcript change is relevant")
 check(!History.affectsHistory(sub.appendingPathComponent("subagents/sample.jsonl").resolvingSymlinksInPath().path,base:dir.path),"nested subagents ignored")
+let optional = ["--history","--file-events","--server","--bridge","--providers","--plans","--windows"].filter { !CommandLine.arguments.contains($0) }
+if !optional.isEmpty {print("NOTE not run, add to the command to include: "+optional.joined(separator:" "))}
 if CommandLine.arguments.contains("--history") || CommandLine.arguments.contains("--file-events") {
     // macOS excludes some temporary directories from FSEvents.
     let fixture = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)

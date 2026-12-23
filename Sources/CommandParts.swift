@@ -88,8 +88,11 @@ enum CommandReader {
 
     /// Marks a command that is shown as one piece.
     private static let whole = "…"
+    private static let longest = 20_000
     /// Cuts at && || ; | & and new lines, outside quotes and brackets. Every character stays in some piece, comments too.
     static func split(_ command: String) -> [(String,String)] {
+        // Each here-document is read by a call inside the one before, so a very long row of them would use up the stack.
+        if command.utf8.count > longest || command.components(separatedBy:"<<").count > most+1 {return [(command,whole)]}
         var out = [(String,String)](), current = "", join = "", quote: Character?, depth = 0, escaped = false
         /// Whether a word starts here. Only there does # begin a comment.
         var fresh = true, coded = false

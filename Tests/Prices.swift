@@ -366,6 +366,8 @@ func testBatchFive() throws {
     check(read("bash -c \"echo \\#; touch HIDDEN\"").map(\.text) == ["echo \\#","touch HIDDEN"] && read("ls # rm x\npwd").map(\.text) == ["ls","# rm x","pwd"] && read("ls && # why\npwd").map(\.join) == ["","#","&&"],"comments stay in sight")
     let long = "cat <<'E'\nx\nE\n"+String(repeating:"echo x\n",count:45)+"touch HIDDEN"
     check(read(long).map(\.text) == [long] && read(long)[0].risk == .care,"a command too long to split is shown whole")
+    let many = String(repeating:"cat <<E\nE\n",count:1500), wide = "echo "+String(repeating:"x",count:30_000)
+    for huge in [many,wide,"bash -c '"+many+"'"] {check(read(huge).count == 1 && read(huge)[0].text.count >= 15_000 && read(huge)[0].risk == .care,"a huge command is shown whole")}
     check(ShownText.exact("a\u{202E}b\u{3164}\rz"+String(repeating:"\n",count:90)+"c"+String(repeating:" ",count:80)+"d\n  e") == "a‹U+202E›b‹U+3164›‹U+000D›z\n‹89 empty lines›\nc‹80 spaces›d\n  e","show what can't be seen")
 
     // Clean text
