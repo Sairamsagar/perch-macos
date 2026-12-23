@@ -28,7 +28,7 @@ let sprites = [pixels,
 [" aaa   aaa ","  aaa aaa  ","    aaa    ","     a     ","  aaaaaaa  "," aaaaaaaaa "," aakwakw aa".replacingOccurrences(of:" ",with:"a")," aaaaaaaa  ","  aaaaaaa  ","   a   a   "],
 [" a       a "," aa     aa ","a a aaaa aa","aaaaaaa aaa".replacingOccurrences(of:" ",with:"a"),"  aaaaaaa  "," aawka kwa ".replacingOccurrences(of:" ",with:"a")," aaaawaaaa "," aaaaaaaa  ","a a a a a a","  a  a  a  "],
 ["    aaa    ","  aaaaaaa  "," aaaaaaaaa ","aaaaaaaaaaa","awwkaaa kwwa".replacingOccurrences(of:" ",with:""),"aakkaaakkaa","aaaaaaaaaaa","aawwwwwwwaa"," aaa a aaa ","  a     a  "]]
-enum Mood {case idle,working,waiting,finished}
+enum Mood {case idle,working,waiting,finished,failed,resting}
 struct Companion:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var index:Int
@@ -58,10 +58,38 @@ struct Companion:View {
                         c.fill(Path(CGRect(x:x+CGFloat(j)*s,y:y+CGFloat(i)*s,width:s+0.12,height:s+0.12)),with:.color(col))
                     }
                 }
+                if mood == .failed || mood == .resting {
+                    c.draw(Text(mood == .failed ? "×":"z").font(.system(size:size.height*0.43,weight:.heavy)).foregroundColor(mood == .failed ? danger:muted),at:CGPoint(x:size.width*0.87,y:size.height*0.2))
+                }
                 if mood == .waiting || mood == .finished {
                     c.draw(Text(mood == .waiting ? "!":"✦").font(.system(size:size.height*0.43,weight:.heavy)).foregroundColor(mood == .waiting ? amber:mint),at:CGPoint(x:size.width*0.87,y:size.height*0.24))
                 }
             }
         }.accessibilityLabel(names[n])
+    }
+}
+
+extension Store {
+    /// What the companion and the strip show. An agent that waits comes before one that works.
+    func mood(now: Date = .now) -> Mood {
+        if !requests.isEmpty {return .waiting}
+        if busy > 0 {return .working}
+        if let card = local.cards.first?.time,now.timeIntervalSince(card) < 15 {return .finished}
+        guard useCompanion,let latest = sessions.filter({ $0.parent.isEmpty }).max(by:{ $0.time < $1.time }) else {return .idle}
+        if stoppedAtLimit(latest) {return .resting}
+        return latest.status == .failed && now.timeIntervalSince(latest.time) < 600 && (local.reviewed?[latest.id] ?? .distantPast) < latest.time ? .failed:.idle
+    }
+    /// The same in words, naming what the first agent is doing.
+    func moodText(now: Date = .now) -> String {
+        switch mood(now:now) {
+        case .waiting: return "\(requests[0].agent.short) needs your answer"
+        case .working:
+            guard let session = sessions.first(where:{ $0.status == .working }) else {return "Working"}
+            return (busy > 1 ? "\(busy) agents are working. ":"")+session.agent.short+" in "+session.project+(session.activity.isEmpty ? "":": "+String(session.activity.prefix(90)))
+        case .finished: return "Just finished"
+        case .failed: return "The last session failed"
+        case .resting: return "Waiting for a plan limit to reset"
+        case .idle: return names.indices.contains(bird) ? names[bird]+" is waiting for work":"Waiting for work"
+        }
     }
 }

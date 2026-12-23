@@ -82,6 +82,8 @@ struct LocalStateFile:Codable {
     /// Model and effort for each session, and the ones used last with each agent.
     var options: [String:ChatOptions]?
     var defaults: [String:ChatOptions]?
+    /// The command that prepares a new copy of each project.
+    var setups: [String:String]?
     var names: [String:String]?
     var pins: [String]?
     var prompts: [SavedPrompt]?

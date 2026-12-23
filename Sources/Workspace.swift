@@ -11,6 +11,8 @@ struct Workspace: Identifiable, Codable, Equatable {
     var branch: String
     /// The commit the copy started from.
     var base: String
+    /// The first of ten ports for servers in this copy. Optional, so saved copies still decode.
+    var port: Int?
     var time = Date()
     var name: String { URL(fileURLWithPath:path).lastPathComponent }
 }
@@ -220,7 +222,7 @@ extension Store {
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
     /// With `started`, the chat begins without taking over the screen and reports back.
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,copied: (()->Void)? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
         if started == nil {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"
@@ -229,24 +231,35 @@ extension Store {
             let result = Workspaces.create([project]+(options?.also ?? []),name:name)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
-                if started == nil {self.preparing = false}
+                copied?()
                 switch result {
                 case .failure(let failure):
-                    if let started {started(.failure(failure))} else {self.notice = failure.message}
+                    if let started {started(.failure(failure))} else {self.preparing = false;self.notice = failure.message}
                 case .success(let all):
                     let made = all[0], copied = all.reduce(0) { $0+$1.copied }
+                    var places = [Workspace]()
+                    for one in all {
+                        let place = self.givePort(one.workspace)
+                        places.append(place);self.local.workspaces = [place]+(self.local.workspaces ?? [])
+                    }
                     var options = options ?? self.usualOptions(kind)
                     if all.count > 1 {options?.also = all.dropFirst().map(\.workspace.folder)}
-                    self.local.workspaces = all.map(\.workspace)+(self.local.workspaces ?? [])
                     self.local.save()
-                    if let started {
-                        started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false,options:options)))
-                        return
+                    let chosen = options
+                    self.prepare(places[...]) { [weak self] in
+                        guard let self else {return}
+                        if let started {
+                            started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false,options:chosen)))
+                            return
+                        }
+                        self.preparing = false
+                        self.workspaceName = ""
+                        let failed = self.notice
+                        self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer,options:chosen)
+                        UserDefaults.standard.set(project,forKey:"project")
+                        if !failed.isEmpty {self.notice = failed}
+                        else if copied > 0 {self.notice = "Copied \(copied) file"+(copied == 1 ? "":"s")+" from .worktreeinclude"}
                     }
-                    self.workspaceName = ""
-                    self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer,options:options)
-                    UserDefaults.standard.set(project,forKey:"project")
-                    if copied > 0 {self.notice = "Copied \(copied) file"+(copied == 1 ? "":"s")+" from .worktreeinclude"}
                 }
             }
         }

@@ -109,7 +109,7 @@ extension Store {
         }
         if job.separate {
             let id = job.id, title = job.title
-            startSeparate(job.agent,job.folder,job.text,nil,name:title,options:job.options) { [weak self] result in
+            startSeparate(job.agent,job.folder,job.text,nil,name:title,options:job.options,copied:nil) { [weak self] result in
                 switch result {
                 case .success(let run): self?.jobRuns[id] = run?.key
                 case .failure(let failure): self?.card("Recurring job skipped",title+"\n"+failure.message,expand:false)

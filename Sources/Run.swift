@@ -41,6 +41,8 @@ final class Run {
     var ask: (Request)->Void = { _ in }
     var resolved: (UUID)->Void = { _ in }
     var done: ()->Void = {}
+    /// More variables for the CLI, such as the port of a separate copy.
+    var extra = [String:String]()
     /// Gets back a message the agent never took.
     var bounced: (String,URL?)->Void = { _,_ in }
     /// Still only planning. An approved plan ends this.
@@ -107,6 +109,7 @@ final class Run {
         env["PATH"] = ([Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS").path]+searchPaths).joined(separator:":") + ":" + (env["PATH"] ?? "")
         env["PERCH_MANAGED_RUN"] = "1"
         if session.agent == .droid {env["DROID_DISABLE_AUTO_UPDATE"] = "true";env["FACTORY_DROID_AUTO_UPDATE_ENABLED"] = "false"}
+        env.merge(extra) { _, new in new }
         env.merge(Account.environment(session.agent,session.account)) { _, new in new }
         p.environment = env
         switch session.agent {

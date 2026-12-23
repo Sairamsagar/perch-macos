@@ -61,6 +61,8 @@ struct SettingsView:View {
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                HStack {Text("Keep this Mac awake while agents work");Spacer();Toggle("Keep this Mac awake while agents work",isOn:$store.keepAwake).labelsHidden()}
+                Text("The display can still turn off. Closing the lid still puts a MacBook to sleep.").font(.caption).foregroundStyle(muted)
                 TrustSetting(store:store)
                 RestoreSetting(store:store)
                 WorkspaceSetting()
@@ -129,6 +131,8 @@ struct SettingsView:View {
                 ForEach(store.local.rules){ rule in
                     HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
                 }
+                Divider()
+                BackupSetting(store:store)
                 Text("Perch \(appVersion)  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
             }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
         }

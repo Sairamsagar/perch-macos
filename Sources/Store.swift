@@ -33,7 +33,7 @@ struct Listener: Identifiable {
 enum Page: String, CaseIterable {
     case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Tasks", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider, changes, setup, contest }
+enum Screen { case home, settings, composer, detail, approval, provider, changes, setup, contest, recap }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
@@ -210,6 +210,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var jobDraft: Job?
     @ObservationIgnored var jobRuns = [UUID:UUID]()
     @ObservationIgnored var jobTimer: Timer?
+    /// Stops the Mac from sleeping by itself while agents work.
+    var keepAwake = UserDefaults.standard.bool(forKey:"keepAwake") {
+        didSet {UserDefaults.standard.set(keepAwake,forKey:"keepAwake");updateAwake()}
+    }
+    @ObservationIgnored let awake = Awake()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -306,6 +311,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var spaceID = UserDefaults.standard.string(forKey:"space").flatMap(UUID.init) {
         didSet {UserDefaults.standard.set(spaceID?.uuidString,forKey:"space")}
     }
+    /// Completions for the word being typed.
+    var suggested = [Suggestion]()
+    /// A message that came from a link, until the user leaves the page.
+    var linked: String?
     /// More folders for the new chat.
     var also = [String]()
     /// The next message only asks for a plan.
@@ -495,6 +504,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             guard let self else {return}
             self.activityRevision += 1
             self.scheduleStatusExpiry()
+            self.updateAwake()
         }
         timer.tolerance = 1
         RunLoop.main.add(timer,forMode:.common)
@@ -557,6 +567,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             return $0.1.time > $1.1.time
         }.map{$0.1}
         if sessions != ranked { sessions = ranked; scheduleStatusExpiry(); rankAgents() }
+        updateAwake()
         traceUse()
     }
     func scan() {
@@ -582,7 +593,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
-        also = [];planFirst = false;fork = nil;rivals = []
+        also = [];planFirst = false;fork = nil;rivals = [];linked = nil;suggested = []
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -659,6 +670,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             self.owned[key] = run.session
             self.merge()
         }
+        if host == nil {run.extra = CopySetup.environment(workspace(for:project))}
         run.changed = update
         run.taken = { [weak self] id in self?.sessions.contains { $0.id == id && $0.host != host } == true }
         run.ask = ask
@@ -700,6 +712,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
         quitting = true
+        awake.set(false)
         historyEvents = nil
         historyTimer?.invalidate()
         queueTimer?.invalidate()

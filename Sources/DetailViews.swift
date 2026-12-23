@@ -148,13 +148,20 @@ extension Panel {
         let job = store.screen == .composer ? store.jobDraft:nil
         let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
-            TextField("Message your agent…",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain)
+            if !disabled {Suggestions(store:store)}
+            TextField("Message your agent… Type @ for a file or / for a skill",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain).focused($writing)
+                .onKeyPress(.tab) {
+                    guard let first = store.suggested.first else {return .ignored}
+                    store.complete(first)
+                    return .handled
+                }
             HStack {
                 if (store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).images && (store.screen == .detail ? store.current?.host:store.machine) == nil {
                     Glyph("paperclip","Attach a screenshot") { if let u = store.pick() { store.attachment = u } }
                     Glyph("doc.on.clipboard","Paste screenshot"){if !store.pasteImage(){store.notice = "No image on clipboard"}}
                 }
                 PromptMenu(store:store)
+                if Dictation.available {Glyph("mic","Dictate with the Mac’s own dictation") {writing = true;Dictation.start()}}
                 if let file = store.attachment {
                     Text(file.lastPathComponent).lineLimit(1).font(.caption)
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
@@ -173,5 +180,6 @@ extension Panel {
                 Button(job != nil ? "Save job  ⌘↵":store.current?.phase == .working ? "Queue  ⌘↵":"Send  ⌘↵") { if job != nil {store.saveJob()} else {store.send()} }.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
+            .dropDestination(for:URL.self) { files, _ in store.drop(files) }
     }
 }

@@ -356,3 +356,126 @@ func testChatTools() throws {
     store.startNew(.claude);store.folder = plain;store.rivals = [.claude,.codex];store.draft = "x";store.send()
     check(wait {!store.preparing} && store.notice.contains("needs a Git project") && store.local.contests?.count == 1,"say why no agent could start")
 }
+
+func testHelpers() throws {
+    let files = FileManager.default
+    let top = files.temporaryDirectory.appendingPathComponent("perch-helpers-"+UUID().uuidString).resolvingSymlinksInPath()
+    defer {try? files.removeItem(at:top);Agent.standIns = [:];Workspaces.place = nil}
+    func read(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name,encoding:.utf8)) ?? "" }
+    let app = top.path+"/app"
+    try files.createDirectory(atPath:app+"/Sources/My View",withIntermediateDirectories:true)
+    for name in ["a.txt","Sources/Store.swift","Sources/StoreTests.swift","Sources/My View/Row.swift",".gitignore","ignored.log"] {try (name == ".gitignore" ? "*.log\n":"one\n").write(toFile:app+"/"+name,atomically:true,encoding:.utf8)}
+    check(sh(app,"init","-q") && sh(app,"config","user.email","t@localhost") && sh(app,"config","user.name","Me") && sh(app,"add","-A") && sh(app,"commit","-qm","Add the first files"),"prepare a project for the helpers")
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.spaceID = nil;store.trust(app)
+    defer {store.keepAwake = false;store.awake.set(false)}
+
+    // Files and skills
+    check(Mention.at("look at @Sto") == .file("Sto") && Mention.at("@") == .file("") && Mention.at("a@b") == nil && Mention.at("done ") == nil && Mention.at("/rev") == .skill("rev") && Mention.at("see /rev") == nil && Mention.at("/usr/bin") == nil,"notice a file or skill being typed")
+    let all = Mention.files(app)
+    check(all.count == 5 && !all.contains("ignored.log"),"list project files without ignored ones")
+    check(Mention.rank(all,"store") == ["Sources/Store.swift","Sources/StoreTests.swift"] && Mention.rank(all,"row.swift") == ["Sources/My View/Row.swift"] && Mention.rank(all,"zz").isEmpty,"put the closest file first")
+    try files.createDirectory(atPath:top.path+"/plain/node_modules",withIntermediateDirectories:true)
+    try "x".write(toFile:top.path+"/plain/node_modules/x.js",atomically:true,encoding:.utf8);try "x".write(toFile:top.path+"/plain/y.js",atomically:true,encoding:.utf8)
+    check(Mention.files(top.path+"/plain") == ["y.js"],"list files without Git")
+    store.startNew(.claude);store.folder = app;store.draft = "look at @Sto"
+    store.complete(Suggestion(title:"",text:Mention.reference("Sources/My View/Row.swift",.claude)))
+    check(store.draft == "look at @\"Sources/My View/Row.swift\" " && Mention.reference("a.txt",.codex) == "a.txt","write a file name the agent can open")
+    store.draft = ""
+    let picture = URL(fileURLWithPath:top.path+"/shot.png")
+    check(store.drop([picture,URL(fileURLWithPath:app+"/a.txt"),URL(fileURLWithPath:top.path+"/plain/y.js")]) && store.attachment == picture && store.draft.contains("@a.txt") && store.draft.contains("@"+top.path+"/plain/y.js"),"drop a picture and two files")
+    let home = top.path+"/home"
+    try files.createDirectory(atPath:home+"/.claude/skills/review",withIntermediateDirectories:true)
+    try files.createDirectory(atPath:home+"/.claude/commands",withIntermediateDirectories:true)
+    try "---\nname: review\ndescription: \"Check a change\"\n---\nx".write(toFile:home+"/.claude/skills/review/SKILL.md",atomically:true,encoding:.utf8)
+    try "Do it".write(toFile:home+"/.claude/commands/deploy.md",atomically:true,encoding:.utf8)
+    let skills = Mention.skills(.claude,[AgentSetup(home:home,project:nil)])
+    check(skills.map(\.text) == ["/deploy","/review"] && skills.last?.note == "Check a change" && Mention.skills(.codex,[AgentSetup(home:home,project:nil)]).isEmpty && Mention.rank(skills,"change").map(\.title) == ["review"],"list skills and commands with what they do")
+    store.goHome()
+
+    // Setup for copies
+    Workspaces.place = top.path+"/copies"
+    check(CopySetup.port([]) == 4100 && CopySetup.port([4100,4110]) == 4120 && CopySetup.port(Set(stride(from:4100,through:4990,by:10))) == nil,"give each copy its own ports")
+    try "{}".write(toFile:app+"/package-lock.json",atomically:true,encoding:.utf8)
+    check(CopySetup.suggestions(app) == ["npm ci"],"suggest a setup command")
+    Agent.standIns[.claude] = try standIn(top,"claude","read line\necho \"$PERCH_PORT $PERCH_PROJECT $(cat ready 2>/dev/null)\" >> '\(top.path)/env'\necho '{\"type\":\"result\",\"session_id\":\"h'$$'\",\"result\":\"done\"}'\n")
+    store.setSetup(" echo ok-$PERCH_PORT > ready ",for:app);store.separate = true
+    func start(_ text:String) {store.startNew(.claude);store.folder = app;store.draft = text;store.send()}
+    start("One");check(wait {!store.preparing && store.runs.isEmpty && !read("env").isEmpty},"start after the setup")
+    check(read("env") == "4100 \(app) ok-4100\n","the setup ran first, and the agent knows its port")
+    check(store.workspace(for:store.current?.folder ?? "").flatMap { store.setup(for:$0.folder) } == "echo ok-$PERCH_PORT > ready","a copy uses its project's setup")
+    store.setSetup("echo broken; exit 3",for:app);start("Two")
+    check(wait {!store.preparing && store.runs.isEmpty && read("env").contains("4110")} && store.local.cards.contains { $0.title.hasPrefix("Setup failed") && $0.message.contains("broken") } && store.notice.contains("started anyway"),"report a failed setup and start anyway")
+    store.setSetup("",for:app)
+    check(store.local.setups?.isEmpty == true,"remove the setup")
+    store.separate = false
+
+    // Staying awake
+    store.keepAwake = false
+    check(!store.needsAwake,"let the Mac sleep unless asked")
+    store.keepAwake = true
+    check(!store.awake.on,"let it sleep when nothing runs")
+    var busy = Session(id:"w",agent:.codex,folder:app,title:"Long job",phase:.working);busy.time = Date()
+    store.external = ["w":busy];store.merge()
+    check(store.awake.on,"stay awake while an agent works")
+    busy.phase = .finished;store.external = ["w":busy];store.merge()
+    check(!store.awake.on,"sleep again when it is done")
+
+    // Recap
+    let calendar = Calendar.current, noon = calendar.date(bySettingHour:12,minute:0,second:0,of:.now)!
+    let yesterday = Recap.Span.yesterday.range(now:noon), today = Recap.Span.today.range(now:noon)
+    check(yesterday.upperBound == today.lowerBound && calendar.isDate(yesterday.lowerBound,inSameDayAs:noon.addingTimeInterval(-86400)),"cut the days at midnight")
+    var early = Session(id:"r1",agent:.claude,folder:app,title:"Fix it\nplease",phase:.finished), late = Session(id:"r2",agent:.codex,folder:app,title:"Old",phase:.finished)
+    early.started = noon.addingTimeInterval(-600);early.time = noon.addingTimeInterval(-60);late.started = noon.addingTimeInterval(-90000);late.time = noon.addingTimeInterval(-88000)
+    var tokens = PromptUsage.zero;tokens.input = 900;tokens.output = 100
+    let cost = Cost(tokens,model:"claude-haiku-4-5")
+    let used = UsageRow(day:calendar.startOfDay(for:noon),agent:.claude,folder:app,session:"r1",model:"m",usage:cost.usage,cost:cost)
+    var recap = Recap.make(.today,sessions:[early,late],usage:[used],folder:{ $0 },name:{ _ in nil },now:noon)
+    check(recap.rows.count == 1 && recap.rows[0].asked == ["Fix it"] && recap.rows[0].agents == [.claude] && recap.rows[0].tokens == 1000,"add up what happened today")
+    check(Recap.make(.yesterday,sessions:[early,late],usage:[used],folder:{ $0 },name:{ _ in "Named" },now:noon).rows.first?.asked == ["Named"],"yesterday has its own work")
+    recap.rows[0].commits = Recap.commits(app,Date(timeIntervalSinceNow:-3600)..<Date(timeIntervalSinceNow:60))
+    check(recap.rows[0].commits == ["Add the first files"] && Recap.commits(app,Date(timeIntervalSinceNow:-9000)..<Date(timeIntervalSinceNow:-8000)).isEmpty,"list the user's own commits")
+    check(recap.markdown("Today") == "## Today\n\n### app\n- Fix it\n\nCommits:\n- Add the first files\n","copy the recap as text")
+
+    // Links
+    func link(_ text:String) -> PerchLink? { URL(string:text).flatMap(PerchLink.init) }
+    check(link("perch://new?agent=codex&folder=\(app)&text=Fix%20it") == .new(.codex,folder:app,text:"Fix it") && link("perch://usage") == .page(.usage) && link("perch://session/abc") == .session("abc"),"read a link")
+    check(link("perch://new?folder=/no/such/place") == nil && link("perch://new?folder=\(app)/a.txt") == nil && link("perch://run?text=x") == nil && link("https://new?text=x") == nil && link("perch://new?folder=user@host:/x") == nil,"refuse a link to anything else")
+    check(PerchLink.clean("a\u{202E}b\u{200B}c\u{1B}[0m\nd\u{E0041}") == "abc[0m\nd","show everything a link wrote")
+    store.open(URL(string:"perch://new?agent=claude&folder=\(app)&text=Hello")!)
+    check(store.screen == .composer && store.draft == "Hello" && store.linked == "Hello" && store.runs.isEmpty,"a link fills in a chat and sends nothing")
+    store.open(URL(string:"perch://new?text=Other")!)
+    check(store.draft == "Hello" && store.notice.contains("Send or clear"),"a link never replaces what is being written")
+    store.goHome();check(store.linked == nil,"forget the link afterwards")
+
+    // Settings file
+    let before = store.settingsFile, delay = store.hoverDelay
+    store.savePrompt("Mine");store.trust(app)
+    let written = store.settingsFile.data
+    check(SettingsFile.read(written) == store.settingsFile && !String(decoding:written,as:UTF8.self).contains(app),"save the settings without trusted folders")
+    check(SettingsFile.read(Data("{\"a\":1}".utf8)) == nil && SettingsFile.read(Data("[]".utf8)) == nil,"refuse another file")
+    var foreign = SettingsFile();foreign.hoverDelay = -5;foreign.taskLimit = 9999;foreign.bird = 400;foreign.alertLevels = [0,500];foreign.sounds = ["finished":"/tmp/x"]
+    foreign.models = ["claude":ChatOptions(model:"--danger x",effort:"high",also:["/"],plan:true),"droid":ChatOptions(model:"x")];foreign.messages = [SavedPrompt(name:"n",text:"Theirs"),SavedPrompt(name:"m",text:"Mine")]
+    let slots = store.taskLimit, bird = store.bird, trusted = store.local.trusted
+    store.apply(foreign)
+    check(store.hoverDelay == 0.1 && store.taskLimit == slots && store.bird == bird && store.sounds.isEmpty && store.alertLevels == before.alertLevels,"keep only values that make sense")
+    check(store.local.defaults?["claude"] == ChatOptions(effort:"high") && store.local.defaults?["droid"] == nil && store.local.prompts?.map(\.text) == ["Mine","Theirs"] && store.local.trusted == trusted && store.local.rules.isEmpty,"a file can't give permission")
+    store.apply(before,replace:true)
+    check(store.hoverDelay == delay && store.local.prompts == nil,"undo a loaded file")
+
+    // Connectors
+    let listed = ConnectorHealth.claude("Checking MCP server health…\n\nplugin:a:docs: https://x.test/mcp (HTTP) - ✔ Connected\nlocal: npx - y - ✘ Failed to connect — ENOENT: not found\nmail: https://m.test - ! Needs authentication\nold: x - Not configured\n")
+    check(listed == ["plugin:a:docs":.good(""),"local":.failed("ENOENT: not found"),"mail":.signIn,"old":.off],"read Claude Code's connector check")
+    let codex: JSON = ["result":["data":[["name":"a","tools":["x":JSON()] as JSON,"authStatus":"unsupported"] as JSON,["name":"b","tools":JSON(),"authStatus":"notLoggedIn"] as JSON,["name":"c","tools":JSON(),"toolsError":"boom"] as JSON]] as JSON]
+    check(ConnectorHealth.codex(codex) == ["a":.good("1 tool"),"b":.signIn,"c":.failed("boom")],"read Codex's connector check")
+
+    // Companion
+    store.sessions = [];store.local.cards = [];store.useCompanion = true
+    check(store.mood() == .idle,"the companion waits")
+    var failed = Session(id:"f",agent:.codex,folder:app,title:"x",phase:.failed);failed.time = Date();store.sessions = [failed]
+    check(store.mood() == .failed && store.mood(now:Date(timeIntervalSinceNow:1200)) == .idle,"it shows a recent failure for a while")
+    failed.limited = true;failed.limitReset = Date(timeIntervalSinceNow:3600);store.sessions = [failed]
+    check(store.mood() == .resting,"it rests at a plan limit")
+    var working = failed;working.phase = .working;working.limited = nil;working.activity = "Editing a.txt";store.sessions = [working]
+    check(store.mood() == .working && store.moodText() == "Codex in app: Editing a.txt","it says what the agent does")
+    store.useCompanion = false
+}

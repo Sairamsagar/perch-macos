@@ -36,6 +36,7 @@ struct Panel:View {
     @LocalState var split:CGFloat = 0.5
     @LocalState var difference = false
     @LocalState var naming = false
+    @FocusState var writing: Bool
     var body:some View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
@@ -73,6 +74,7 @@ struct Panel:View {
                                 else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
                             }
                             if store.screen == .setup {SetupView(store:store)}
+                            if store.screen == .recap {RecapView(store:store)}
                             if store.screen == .contest {
                                 if let contest = store.contest {ContestView(store:store,contest:contest)} else {empty("clock","Comparison unavailable","Return to Sessions to choose a chat.")}
                             }
@@ -178,6 +180,7 @@ struct Panel:View {
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
+        case .recap:return "Recap"
         case .contest:return "Compare agents"
         case .changes:return "Changes · "+(store.current?.project ?? "")
         case .home:return store.page.rawValue

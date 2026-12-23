@@ -23,15 +23,17 @@ extension Store {
         else {notice = "\(Self.mostRivals) agents are the most for one task."}
         if let first = rivals.first,!rivals.contains(agent) {agent = first}
     }
-    /// Starts them one after another, because Git makes one copy at a time.
+    /// Git makes one copy at a time. Each agent starts as soon as its own copy is ready.
     func startContest(_ text: String) {
         guard !preparing,rivals.count > 1 else {return}
         let agents = rivals, project = folder, image = attachment, extra = also
         preparing = true;notice = "Making a copy for each agent…"
         let made = Contest(text:text,folder:project)
         local.contests = ([made]+(local.contests ?? [])).prefix(30).map { $0 };local.save()
-        func next(_ index: Int) {
-            guard agents.indices.contains(index) else {
+        var left = agents.count
+        func finish() {
+            left -= 1
+            if left == 0 {
                 preparing = false
                 let entries = local.contests?.first { $0.id == made.id }
                 if entries?.entries.isEmpty != false {
@@ -39,14 +41,17 @@ extension Store {
                     notice = entries?.notes.first ?? "No agent could start."
                     return
                 }
+                notice = ""
                 UserDefaults.standard.set(project,forKey:"project")
                 if screen == .composer {goHome();contestID = made.id;screen = .contest}
-                return
             }
+        }
+        func next(_ index: Int) {
+            guard agents.indices.contains(index) else {return}
             let agent = agents[index]
             var options = usualOptions(agent) ?? ChatOptions()
             if !extra.isEmpty && ChatOptions.agents.contains(agent) {options.also = extra}
-            startSeparate(agent,project,text,agent.images ? image:nil,name:agent.short+" "+text,options:options) { [weak self] result in
+            startSeparate(agent,project,text,agent.images ? image:nil,name:agent.short+" "+text,options:options,copied:{ next(index+1) }) { [weak self] result in
                 guard let self,let place = self.local.contests?.firstIndex(where:{ $0.id == made.id }) else {return}
                 switch result {
                 case .success(let run?): self.local.contests?[place].entries.append(run.session.id)
@@ -54,7 +59,7 @@ extension Store {
                 case .failure(let failure): self.local.contests?[place].notes.append(agent.short+": "+failure.message)
                 }
                 self.local.save()
-                next(index+1)
+                finish()
             }
         }
         next(0)

@@ -34,6 +34,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     #endif
 
+    func application(_ application: NSApplication,open urls: [URL]) {
+        guard let url = urls.first(where:{ !$0.isFileURL }) else {return}
+        // The strip may not exist yet when the link starts Perch.
+        DispatchQueue.main.async {self.store.open(url)}
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
         #if PERCH_PREVIEW
         if CommandLine.arguments.contains("--preview") {preview(); return}
