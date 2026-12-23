@@ -15,4 +15,4 @@ node --check Site/demo.js
 
 Python 3 and Node are used by the tests. The test suite can run with synthetic data and temporary sockets. Use `./Tests/motion.sh` for motion regressions on a Mac with a display. If you change session handling or terminal hooks, describe how the permissions, opt-in behavior and existing providers were tested.
 
-See [release and review workflow](Docs/MAINTAINERS.md) and [private security reporting](SECURITY.md).
+See the [install and build guide](BUILDING.md), [release and review workflow](Docs/MAINTAINERS.md) and [private security reporting](SECURITY.md).
