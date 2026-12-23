@@ -12,11 +12,17 @@ on:
 permissions:
   contents: read
 
+# One scan runs per branch or pull request. A newer commit replaces a waiting scan,
+# and also a running one on a pull request, so outdated scans do not hold up the Mac queue.
+concurrency:
+  group: swift-security-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   swift:
     name: CodeQL for Swift
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       security-events: write
