@@ -23,3 +23,5 @@ Providers/bin/
 *.key
 *.mobileprovision
 .perch-events-*/
+*.swiftdeps
+*.swiftmodule
