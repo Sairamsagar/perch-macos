@@ -337,7 +337,11 @@ extension Store {
                 case .failure(let failure): self.notice = failure.message
                 case .success(let real):
                     UserDefaults.standard.set(path,forKey:"remoteFolder."+host)
-                    self.launch(kind,host+":"+real,text,nil,nil,foreground:self.screen == .composer)
+                    self.notice = ""
+                    self.trusting(host+":"+real) { [weak self] in
+                        guard let self else {return}
+                        self.launch(kind,host+":"+real,text,nil,nil,foreground:self.screen == .composer)
+                    }
                 }
             }
         }

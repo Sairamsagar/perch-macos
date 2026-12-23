@@ -20,7 +20,7 @@ if CommandLine.arguments.dropFirst().first == "--measure",let folder = CommandLi
 // Asks a real reviewer about a project's changes. This uses the account's own plan.
 if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "--review",let agent = Reviewer.agents.first(where:{$0.cli == CommandLine.arguments[2]}) {
     if let other = ProcessInfo.processInfo.environment["REVIEW_CLI"] {Agent.standIns[agent] = other}
-    let store = Store(), folder = CommandLine.arguments[3];store.local = LocalStateFile()
+    let store = Store(), folder = CommandLine.arguments[3];store.local = LocalStateFile();store.trust(folder)
     guard case .success(let changes) = GitReader.read(folder) else {fatalError("changes")}
     let session = Session(id:"review",agent:.codex,folder:folder,title:"Return the average of the numbers",phase:.finished)
     store.review(session,by:agent,files:changes.files)
@@ -37,6 +37,7 @@ if CommandLine.arguments.dropFirst().first == "--work" {
     exit(0)
 }
 if CommandLine.arguments.dropFirst().first == "--top" {try testTopAgents();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--trust" {try testTrust();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}

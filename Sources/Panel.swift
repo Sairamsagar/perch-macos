@@ -86,9 +86,17 @@ struct Panel:View {
                     .padding(.horizontal,16).padding(.top,13).padding(.bottom,17)
                 }
                 .frame(height:layout.bodyHeight)
-                .allowsHitTesting(!reviewing)
+                .allowsHitTesting(!reviewing && store.trustAsk == nil)
                 .accessibilityElement(children:.contain)
-                .accessibilityHidden(reviewing)
+                .accessibilityHidden(reviewing || store.trustAsk != nil)
+                .overlay {
+                    if let ask = store.trustAsk {
+                        TrustView(store:store,ask:ask)
+                            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                            .padding(.horizontal,16).padding(.top,17).padding(.bottom,17)
+                            .background(canvas)
+                    }
+                }
                 .overlay {
                     if store.screen == .approval,let request = store.requests.first {
                         VStack(alignment:.leading,spacing:12) {

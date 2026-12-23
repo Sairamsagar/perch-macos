@@ -7,9 +7,32 @@ enum Git {
     static func read(_ folder: String,_ arguments: [String],environment: [String:String] = [:],input: Data? = nil,
                      seconds: Double = 20,limit: Int = 100_000_000) -> Command.Output? {
         guard let binary = GitReader.binary else {return nil}
-        return Command.run(binary,["-C",folder,"-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null","-c","core.quotePath=false"]+arguments,
-            environment:["GIT_OPTIONAL_LOCKS":"0","GIT_TERMINAL_PROMPT":"0","GIT_NO_LAZY_FETCH":"1","GIT_PAGER":"cat","LC_ALL":"C"].merging(environment) { _, new in new },
-            input:input,seconds:seconds,limit:limit)
+        func run(_ arguments: [String],_ more: [String:String],_ input: Data?) -> Command.Output? {
+            Command.run(binary,["-C",folder,"-c","core.fsmonitor=false","-c","core.hooksPath=/dev/null","-c","core.quotePath=false"]+arguments,
+                environment:["GIT_OPTIONAL_LOCKS":"0","GIT_TERMINAL_PROMPT":"0","GIT_NO_LAZY_FETCH":"1","GIT_PAGER":"cat","LC_ALL":"C"]
+                    .merging(environment) { _, new in new }.merging(more) { _, new in new },
+                input:input,seconds:seconds,limit:limit)
+        }
+        guard ["diff","status","merge-tree"].contains(arguments.first) else {return run(arguments,[:],input)}
+        // These three also run filters and merge drivers. One that the project itself names is
+        // switched off. The user's own, such as Git LFS, keep working.
+        guard let listed = names(run(["config","--show-scope","--includes","--name-only","-z","--list"],[:],nil)) else {return nil}
+        return run(arguments,silenced(listed),input)
+    }
+    /// Settings that switch off the programs a repository's own config names. `listed` has scopes and names in turn.
+    static func silenced(_ listed: [String]) -> [String:String] {
+        var off = [(String,String)](), seen = Set<String>()
+        for index in stride(from:0,to:listed.count-1,by:2) where ["local","worktree"].contains(listed[index]) {
+            let name = listed[index+1]
+            guard let kind = ["filter.","merge."].first(where:name.hasPrefix),let dot = name.lastIndex(of:"."),name.distance(from:name.startIndex,to:dot) >= kind.count else {continue}
+            let driver = String(name[..<dot])
+            guard seen.insert(driver).inserted else {continue}
+            off += kind == "filter." ? [(driver+".clean",""),(driver+".process",""),(driver+".required","false")]:[(driver+".driver","false")]
+        }
+        guard !off.isEmpty else {return [:]}
+        var values = ["GIT_CONFIG_COUNT":"\(off.count)"]
+        for (index,entry) in off.enumerated() {values["GIT_CONFIG_KEY_\(index)"] = entry.0;values["GIT_CONFIG_VALUE_\(index)"] = entry.1}
+        return values
     }
 
     /// For a step the user clicked, such as a commit. It behaves like the same

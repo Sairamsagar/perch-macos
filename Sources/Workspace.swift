@@ -60,8 +60,12 @@ enum Workspaces {
         guard let head = Git.text(Git.read(folder,["rev-parse","--verify","--quiet","HEAD"])),!head.isEmpty else {return nil}
         return head
     }
-    static func dirty(_ folder: String) -> [String] {
-        (Git.names(Git.read(folder,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all","--ignore-submodules=all"])) ?? []).map { String($0.dropFirst(3)) }
+    /// Nil when Git couldn't say. That is not the same as nothing to save.
+    static func dirty(_ folder: String) -> [String]? {
+        Git.names(Git.read(folder,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all","--ignore-submodules=all"]))?.map { String($0.dropFirst(3)) }
+    }
+    static func unread(_ folder: String) -> ChangeFailure {
+        ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Perch left it alone. Run git status there to see why.")
     }
 
     static func create(_ source: String,name: String,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
@@ -111,13 +115,15 @@ enum Workspaces {
     }
 
     private static func touched(_ folder: String,since base: String) -> Set<String> {
-        Set(Git.names(Git.read(folder,["diff","--no-ext-diff","--no-textconv","--no-renames","--ignore-submodules=all","--name-only","-z",base,"--"])) ?? []).union(dirty(folder))
+        // Only for the note about files that two copies change.
+        Set(Git.names(Git.read(folder,["diff","--no-ext-diff","--no-textconv","--no-renames","--ignore-submodules=all","--name-only","-z",base,"--"])) ?? []).union(dirty(folder) ?? [])
     }
 
     static func state(_ workspace: Workspace,others: [Workspace]) -> Result<State,ChangeFailure> {
         guard FileManager.default.fileExists(atPath:workspace.path),Git.root(workspace.path) != nil else {return .failure(ChangeFailure(message:"This copy was removed. Its branch \(workspace.branch) may still be in the project."))}
         var state = State()
-        state.dirty = dirty(workspace.path)
+        guard let files = dirty(workspace.path) else {return .failure(unread(workspace.path))}
+        state.dirty = files
         state.target = Git.text(Git.read(workspace.project,["symbolic-ref","--short","--quiet","HEAD"])) ?? ""
         state.ahead = Int(Git.text(Git.read(workspace.project,["rev-list","--count","HEAD.."+workspace.branch])) ?? "") ?? 0
         state.conflicts = conflicts(workspace)
@@ -126,7 +132,7 @@ enum Workspaces {
             let both = mine.intersection(touched(other.path,since:other.base)).sorted()
             if !both.isEmpty {state.shared.append((other.name,both))}
         }
-        let project = mine.intersection(dirty(workspace.project)).sorted()
+        let project = mine.intersection(dirty(workspace.project) ?? []).sorted()
         if !project.isEmpty {state.shared.append(("your project folder",project))}
         return .success(state)
     }
@@ -140,7 +146,8 @@ enum Workspaces {
     /// Commits everything in the copy to its own branch.
     static func commit(_ workspace: Workspace,_ message: String,hooks: Bool = true) -> ChangeFailure? {
         guard Git.text(Git.read(workspace.path,["symbolic-ref","--short","--quiet","HEAD"])) == workspace.branch else {return ChangeFailure(message:"This copy is no longer on \(workspace.branch), so Perch left it alone.")}
-        guard !dirty(workspace.path).isEmpty else {return nil}
+        guard let files = dirty(workspace.path) else {return unread(workspace.path)}
+        guard !files.isEmpty else {return nil}
         let added = Git.act(workspace.path,["add","--all"])
         guard added?.status == 0 else {return Git.reason(added,"Git could not add the files.")}
         let made = Git.act(workspace.path,["commit","--quiet","-F","-"]+(hooks ? []:["--no-verify"]),input:Data(message.utf8),seconds:300)
@@ -151,6 +158,11 @@ enum Workspaces {
         let project = workspace.project
         guard !target.isEmpty,Git.text(Git.read(project,["symbolic-ref","--short","--quiet","HEAD"])) == target else {return ChangeFailure(message:"The project changed branch. Look again before you merge.")}
         guard Git.read(project,["rev-parse","--verify","--quiet","MERGE_HEAD"])?.status != 0 else {return ChangeFailure(message:"Finish the merge that is already open in the project first.")}
+        // The merge takes commits only, so anything unsaved would stay behind unnoticed.
+        if FileManager.default.fileExists(atPath:workspace.path) {
+            guard let left = dirty(workspace.path) else {return unread(workspace.path)}
+            guard left.isEmpty else {return ChangeFailure(message:"This copy has files that aren’t committed. Commit them before you merge.")}
+        }
         guard conflicts(workspace).isEmpty else {return ChangeFailure(message:"This work conflicts with \(target).")}
         let merged = Git.act(project,["merge","--no-edit","--no-autostash",workspace.branch],seconds:300)
         if merged?.status == 0 {return nil}

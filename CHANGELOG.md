@@ -22,6 +22,7 @@
 - **Tokens and budgets** shows tokens by day, project and model. Set a daily share of a weekly limit or weekly tokens for a project, and Perch warns you once and can hold tasks and jobs.
 - **Cost** shows what each session, project and model would cost through the API, split into input, cache write, cache read and output. Perch uses the agent’s own figure when it records one. Otherwise it estimates from the tokens and the provider’s prices, and marks the figure with ≈.
 - On a display without a camera, the strip shows the four agents you use most, each with its tightest limit. The list follows your use from day to day.
+- Perch asks once before an agent first starts in a folder, and names the project’s own agent settings if it has any. Settings lists the folders you trust.
 - **Agent setup** shares one set of instructions, skills and connectors between Claude Code and Codex, and can undo its last change.
 - **Second accounts** keep another Claude Code or Codex account signed in beside the first. Choose one per project and see the usage of both.
 - **Other computers** starts, follows and answers Claude Code and Codex on a server or another Mac over SSH, with your own keys.

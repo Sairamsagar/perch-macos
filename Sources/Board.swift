@@ -51,6 +51,7 @@ extension Store {
     func addTask() {
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty,!folder.isEmpty else {return}
+        guard trusts(folder) else {trusting(folder) { [weak self] in self?.addTask() };return}
         var task = BoardTask(agent:agent,folder:folder,text:text,image:attachment,separate:separate && continuing == nil,issue:chosenIssue)
         var all = local.tasks ?? []
         if let editingTask,let index = all.firstIndex(where:{ $0.id == editingTask && $0.started == nil }) {
@@ -86,7 +87,11 @@ extension Store {
     func startTasks(only chosen: UUID? = nil,now: Date = .now) {
         taskTimer?.invalidate();taskTimer = nil
         guard !quitting,let tasks = local.tasks,tasks.contains(where:{ $0.started == nil }) else {return}
-        if chosen == nil && tasksPaused {return}
+        if chosen == nil && (tasksPaused || countingBudgets) {return}
+        if let task = tasks.first(where:{ $0.id == chosen }),!trusts(task.folder),FileManager.default.fileExists(atPath:task.folder) {
+            trusting(task.folder) { [weak self] in self?.startTasks(only:chosen) }
+            return
+        }
         var free = taskLimit-tasks.filter { state($0).active }.count
         var busy = [String](), wait: Date?
         for task in tasks where task.started == nil && (chosen == nil || task.id == chosen) {
@@ -95,6 +100,7 @@ extension Store {
             var note = ""
             if !installed.contains(task.agent) {note = "\(task.agent.rawValue) isn’t installed."}
             else if !FileManager.default.fileExists(atPath:task.folder) {note = "Its folder is gone."}
+            else if !trusts(task.folder) {note = "Waiting for you to trust its folder. Press Start now to choose."}
             else if let open = blocked(task.agent,account(task.agent,in:task.folder),now:now) {
                 note = "Waiting for \(task.agent.short)’s plan limit, which resets "+PlanReader.moment(open,now:now)+"."
                 wait = min(wait ?? open,open)

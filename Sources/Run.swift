@@ -96,7 +96,8 @@ final class Run {
         case .claude:
             var args = ["--print","--verbose","--input-format","stream-json","--output-format","stream-json","--permission-mode","default","--permission-prompt-tool","stdio"]
             if let resume {args += ["--resume",resume]}
-            if reading {args += ["--tools","Read,Grep,Glob","--strict-mcp-config","--no-session-persistence"]}
+            // A reviewer only reads, so the project's own hooks stay out of it too.
+            if reading {args += ["--tools","Read,Grep,Glob","--strict-mcp-config","--no-session-persistence","--setting-sources","user"]}
             p.arguments = args
         case .amp:
             p.arguments = (resume.map(session.agent.resumeArgs) ?? [])+["--stream-json","--execute",prompt]

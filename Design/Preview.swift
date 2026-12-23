@@ -29,7 +29,7 @@ extension AppController {
         let screens:[(String,Page,Screen)] = [
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
-            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
+            ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Trust",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
             ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Cost Estimate",.sessions,.detail), ("Cost Exact",.sessions,.detail), ("Cost Sessions",.sessions,.home), ("Cost Provider",.usage,.provider), ("Setup",.providers,.setup)
         ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Duo "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
         // A third argument draws only the screens whose names contain it.
@@ -68,6 +68,7 @@ extension AppController {
         }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
             for (name,page,scr) in screens where only.isEmpty || name.contains(only) {
+                store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
                 let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow)

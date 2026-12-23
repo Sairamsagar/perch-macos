@@ -187,6 +187,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var usageRows = [UsageRow]()
     @ObservationIgnored var subagentCosts = [String:Cost]()
     var usageLoaded: Date?
+    @ObservationIgnored var usageWanted = false
+    /// Waits for the user to trust a folder.
+    var trustAsk: TrustAsk?
     var loadingUsage = false
     /// The Usage page shows tokens and budgets instead of limits.
     var usageDetails = false
@@ -343,6 +346,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             reading = false
             disk.removeAll()
             queue.async { [history] in history.clear() }
+            // Nothing will be counted now, so stop waiting for it.
+            if monitoring {runDueJobs();startTasks()}
             remoteSessions = [:]
             merge()
             scheduleRemote()
@@ -396,10 +401,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                         for item in completed { finished(item) }
                         checkLimits()
                         continueStopped()
-                        // Token budgets need the totals even when Usage is closed.
-                        if (local.budgets ?? []).contains(where:{ $0.agent == nil }) {loadUsage(olderThan:300)}
                     }
                     if reading { reading = false }
+                    // Token budgets need the totals even when Usage is closed.
+                    if usageWanted || (local.budgets ?? []).contains(where:{ $0.agent == nil }) {loadUsage(olderThan:300)}
                     drain()
                 }
                 // Writes received while reading are still pending.
@@ -411,16 +416,20 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     /// Reads tokens by day for the last month. Repeats within a minute use the same answer.
     func loadUsage(olderThan age: TimeInterval = 60) {
         guard watch,!quitting,!loadingUsage,Date().timeIntervalSince(usageLoaded ?? .distantPast) > age else {return}
-        loadingUsage = true
+        // Before the first read there is nothing to count, and zero would look like an answer.
+        guard !reading else {usageWanted = true;return}
+        loadingUsage = true;usageWanted = false
         let since = Calendar.current.date(byAdding:.day,value:-31,to:Calendar.current.startOfDay(for:.now)) ?? .distantPast
         queue.async { [self] in
             let rows = history.usage(since:since), subagents = history.subagents
             DispatchQueue.main.async { [self] in
+                let first = usageLoaded == nil
                 loadingUsage = false
                 usageLoaded = .now
                 if rows != usageRows {usageRows = rows}
                 if subagents != subagentCosts {subagentCosts = subagents;merge()}
                 checkBudgets()
+                if first && monitoring {runDueJobs();startTasks()}
             }
         }
     }
@@ -568,12 +577,15 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
+        if old == nil && !trusts(project) {trusting(project) { [weak self] in self?.send() };return}
         if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName);return}
         launch(kind,project,text,attachment,old,foreground:true)
     }
     @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) -> Run? {
         let host = Remote.split(project)?.host
         guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
+        // Every way in asks before this. A follow-up continues a chat that already ran here.
+        guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
         // A follow-up stays with the account that has the conversation.
         let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,account:old != nil ? old?.account:host == nil ? account(kind,in:project)?.folder:nil)
         if let old,!correction {

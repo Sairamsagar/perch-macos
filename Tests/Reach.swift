@@ -54,6 +54,7 @@ func testAccounts() throws {
     check(store.local.cards.contains{$0.title.hasPrefix("Claude Work")} && !store.local.cards.contains{$0.title.hasPrefix("Claude 5")},"alert about the right account")
 
     // Projects choose
+    store.trust(base+"/shop");store.trust(base+"/home")
     store.use(account,for:.claude,in:base+"/shop")
     store.local.workspaces = [Workspace(project:base+"/shop",source:base+"/shop",path:base+"/copy",folder:base+"/copy",branch:"b",base:"c")]
     check(store.account(.claude,in:base+"/copy") == account && store.account(.claude,in:base+"/home") == nil && store.account(.codex,in:base+"/shop") == nil,"a project and its copies share the choice")
@@ -144,6 +145,8 @@ func testRemote() throws {
     check(store.addMachine("ssh devbox") == nil && store.addMachine("devbox") != nil && store.addMachine("-x") != nil && store.machines.map(\.host) == ["devbox"],"add a computer once")
     check(waitUntil {store.machineStates["devbox"]?.agents == [.claude]},"check it when it is added")
     store.startNew(.claude);store.choose(machine:"devbox");store.remoteFolder = "~/my app";store.draft = "Run the tests";store.send()
+    check(waitUntil {store.trustAsk != nil} && store.trustAsk?.folder == "devbox:"+found && store.runs.isEmpty,"ask before a chat starts in a folder on another computer")
+    store.answerTrust(true)
     check(waitUntil {!store.requests.isEmpty} && store.requests[0].name.contains("Bash") && store.requests[0].folder == "devbox:"+found,"its requests come to this Mac")
     check(Rule.suggested(store.requests[0]) == nil,"a request there can't become a standing rule here")
     func answer(_ yes:Bool) {let request = store.requests[0];request.decide(yes,[:]);store.remove(request.id)};answer(true)
@@ -438,7 +441,7 @@ func testHostile() throws {
     // A live answer
     for agent in Agent.allCases {Agent.standIns[agent] = "/usr/bin/true"}
     let store = Store();store.local = LocalStateFile();store.alerts = false;store.refreshProviders()
-    store.local.machines = [Machine(host:"box")]
+    store.local.machines = [Machine(host:"box")];store.trust("box:/a")
     func live(_ id:String,_ more:String = "") throws -> Session? {
         try standIn("read line; echo '{\"type\":\"result\",\"session_id\":\"\(id)\",\"result\":\"ok\"\(more)}'; sleep 1")
         store.launch(.claude,"box:/a","hi",nil,nil,foreground:false);_ = waitUntil {store.runs.isEmpty}

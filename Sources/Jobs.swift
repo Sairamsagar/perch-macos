@@ -47,6 +47,7 @@ extension Store {
         job.text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         job.settled = Date();job.note = "";job.enabled = true
         guard !job.text.isEmpty,!job.folder.isEmpty,!job.days.isEmpty else {return}
+        guard trusts(job.folder) else {trusting(job.folder) { [weak self] in self?.saveJob() };return}
         var all = local.jobs ?? []
         if let index = all.firstIndex(where:{ $0.id == job.id }) {all[index] = job} else {all.insert(job,at:0)}
         local.jobs = all;local.save()
@@ -68,7 +69,7 @@ extension Store {
     }
 
     func runDueJobs(now: Date = .now) {
-        guard !quitting else {return}
+        guard !quitting,!countingBudgets else {return}
         for var job in local.jobs ?? [] {
             switch job.due(now) {
             case .no: continue
@@ -86,6 +87,7 @@ extension Store {
         scheduleJobs()
     }
     func runNow(_ job: Job) {
+        if !trusts(job.folder),FileManager.default.fileExists(atPath:job.folder) {trusting(job.folder) { [weak self] in self?.runNow(job) };return}
         var job = job
         job.note = "";start(&job);update(job)
         notice = job.note
@@ -96,6 +98,7 @@ extension Store {
         if let key = jobRuns[job.id],runs[key] != nil {problem = "Skipped because the last run is still working."}
         else if job.agent.binary == nil {problem = "Skipped because \(job.agent.rawValue) isn’t installed."}
         else if !FileManager.default.fileExists(atPath:job.folder) {problem = "Skipped because its folder is gone."}
+        else if !trusts(job.folder) {problem = "Skipped because you haven’t said that you trust its folder. Press Run now to choose."}
         else if let open = blocked(job.agent,account(job.agent,in:job.folder)) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
         else if let over = overBudget(job.agent,job.folder) {problem = "Skipped. "+over}
         guard problem.isEmpty else {

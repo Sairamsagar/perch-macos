@@ -100,6 +100,10 @@ extension Store {
         let start = budget.start(now)
         return Double(usageRows.lazy.filter { $0.day >= start && self.settingsFolder($0.folder) == budget.folder }.reduce(0) { $0+$1.usage.fresh })
     }
+    /// After a launch, a project's budget means nothing until its tokens are counted.
+    var countingBudgets: Bool {
+        watch && usageLoaded == nil && (local.budgets ?? []).contains { $0.holds && $0.agent == nil }
+    }
     /// Why work that Perch would start by itself has to wait.
     func overBudget(_ agent: Agent,_ folder: String,now: Date = .now) -> String? {
         let place = settingsFolder(folder)

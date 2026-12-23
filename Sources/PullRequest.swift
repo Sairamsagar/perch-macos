@@ -103,7 +103,8 @@ enum Ship {
         state.needsBranch = state.branch == main || ["main","master","develop"].contains(state.branch) || state.branch == preferred
         state.base = [preferred,state.needsBranch ? state.branch:"",main].first { !$0.isEmpty && remotes.contains($0) } ?? main
         state.bases = Array(([state.base,main]+remotes.filter { $0 != state.branch || state.needsBranch }).reduce(into:[String]()) { if !$0.contains($1) {$0.append($1)} }.prefix(20))
-        state.files = Workspaces.dirty(root).sorted()
+        guard let files = Workspaces.dirty(root) else {return .failure(Workspaces.unread(root))}
+        state.files = files.sorted()
         state.ahead = Int(Git.text(Git.read(root,["rev-list","--count","origin/"+state.base+"..HEAD"])) ?? "") ?? 0
         return .success(state)
     }
@@ -116,7 +117,8 @@ enum Ship {
         let current = Git.text(Git.read(root,["symbolic-ref","--short","--quiet","HEAD"])) ?? ""
         guard Git.read(root,["check-ref-format","--branch",plan.branch])?.status == 0,!plan.branch.hasPrefix("-"),plan.branch != plan.base else {return fail("Choose another branch name.")}
         guard plan.create || current == plan.branch else {return fail("The project changed branch. Look again before you continue.")}
-        guard Set(plan.files).isSubset(of:Workspaces.dirty(root)) else {return fail("The files changed since this list was made. Look again before you continue.")}
+        guard let files = Workspaces.dirty(root) else {return .failure(Workspaces.unread(root))}
+        guard Set(plan.files).isSubset(of:files) else {return fail("The files changed since this list was made. Look again before you continue.")}
         if plan.create {
             progress("Creating the branch…")
             let made = Git.act(root,["switch","--create",plan.branch])

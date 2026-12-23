@@ -61,6 +61,7 @@ struct SettingsView:View {
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                TrustSetting(store:store)
                 RestoreSetting(store:store)
                 WorkspaceSetting()
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}

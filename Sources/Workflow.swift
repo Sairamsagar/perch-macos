@@ -76,6 +76,8 @@ struct LocalStateFile:Codable {
     var machines: [Machine]?
     /// The latest days each agent was used, to pick the ones in the strip.
     var agentDays: [String:[Int]]?
+    /// Folders the user said an agent may start in.
+    var trusted: [String]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else

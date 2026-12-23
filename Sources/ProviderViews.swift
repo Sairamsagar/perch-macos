@@ -248,7 +248,7 @@ extension Panel {
             else if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {
-                if store.jobDraft == nil && store.chosenIssue == nil {Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
+                if !store.trusts(store.folder) {Text("Choose a trusted folder. The CLI can run tools there and sends your message and attachments to its provider.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
             }
             Spacer(minLength:1)
         }

@@ -57,6 +57,7 @@ enum Reviewer {
 extension Store {
     func review(_ session: Session,by agent: Agent,files: [ChangedFile]) {
         guard reviews[session.id]?.running != true,!files.isEmpty else {return}
+        guard trusts(session.folder) else {trusting(session.folder) { [weak self] in self?.review(session,by:agent,files:files) };return}
         let id = session.id
         reviews[id] = ReviewStatus(agent:agent)
         changeComments[id]?.removeAll { !$0.author.isEmpty && !$0.included }
