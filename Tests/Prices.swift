@@ -274,18 +274,17 @@ func testTrust() throws {
     let plain = try Data(contentsOf:URL(fileURLWithPath:app+"/.git/config"))
     func trapped(_ name:[UInt8]) -> Data { Data("[filter \"".utf8)+Data(name)+Data("\"]\n\tclean = \(trap)\n\tprocess = \(trap)\n".utf8) }
     let marked:[UInt8] = [0xCC,0x81,0x78], joined = Array("\u{e9}".utf8), apart = Array("e\u{301}".utf8)
-    try (plain+trapped(marked)+trapped(joined)+trapped(apart)).write(to:URL(fileURLWithPath:app+"/.git/config"))
-    for (index,name) in [marked,joined,apart].enumerated() {
-        try write(app+"/n\(index)","one\n");try (Data("n\(index) filter=".utf8)+Data(name)+Data([10])).write(to:URL(fileURLWithPath:app+"/.gitattributes"))
-        _ = Git.act(app,["-c","filter.x.clean=","add","-N","n\(index)"]);try? files.removeItem(atPath:work+"/sprung")
-        check(Workspaces.dirty(app)?.contains("n\(index)") == true && !files.fileExists(atPath:work+"/sprung"),"switch off a driver with an unusual name, \(index+1) of 3")
+    // Accents change on their way to Git, so the read stops instead of naming another driver.
+    for name in [marked,joined,apart,[0xFF,0x61]] {
+        try (plain+trapped(name)).write(to:URL(fileURLWithPath:app+"/.git/config"))
+        try (Data("n0 filter=".utf8)+Data(name)+Data([10])).write(to:URL(fileURLWithPath:app+"/.gitattributes"));try? files.removeItem(atPath:work+"/sprung")
+        check(Workspaces.dirty(app) == nil && !files.fileExists(atPath:work+"/sprung"),"stop at a driver that can't be named exactly")
+        try write(app+"/n0","one\n");_ = Command.run(GitReader.binary!,["-C",app,"add","-N","n0"],environment:[:],input:nil,seconds:20,limit:100_000)
         _ = Command.run(GitReader.binary!,["-C",app,"diff"],environment:[:],input:nil,seconds:20,limit:100_000)
         check(files.fileExists(atPath:work+"/sprung"),"plain Git does start it");try files.removeItem(atPath:work+"/sprung")
     }
-    try (plain+trapped([0xFF,0x61])).write(to:URL(fileURLWithPath:app+"/.git/config"))
-    check(Workspaces.dirty(app) == nil && !files.fileExists(atPath:work+"/sprung"),"stop when a driver can't be named")
-    try plain.write(to:URL(fileURLWithPath:app+"/.git/config"));git(app,"rm","--cached","-fq","n0","n1","n2")
-    for index in 0..<3 {try? files.removeItem(atPath:app+"/n\(index)")}
+    try plain.write(to:URL(fileURLWithPath:app+"/.git/config"));git(app,"rm","--cached","-fq","n0")
+    try? files.removeItem(atPath:app+"/n0")
     try write(app+"/.gitattributes","a filter=od=d.na\\ me merge=mine\n* filter=odd\n");try write(app+"/a","six\n")
     _ = Command.run(GitReader.binary!,["-C",app,"status","--porcelain"],environment:[:],input:nil,seconds:20,limit:100_000)
     check(files.fileExists(atPath:work+"/sprung"),"the same project does start them in plain Git")

@@ -21,7 +21,7 @@ enum Git {
         return run(arguments,off,input)
     }
     /// Settings that switch off the programs a repository's own config names. `listed` has scopes and names in turn.
-    /// Nil when one can't be named exactly. This compares bytes, because Swift sees some different names as the same text.
+    /// Nil when one can't be named exactly. macOS rewrites accents on their way to another program, so only plain ASCII is exact.
     static func silenced(_ listed: Data) -> [String:String]? {
         let parts = listed.split(separator:0,omittingEmptySubsequences:false).map { Array($0) }
         var off = [(String,String)](), seen = Set<[UInt8]>()
@@ -31,7 +31,8 @@ enum Git {
             guard let dot = name.lastIndex(of:UInt8(ascii:".")),dot >= kind.utf8.count else {continue}
             let bytes = Array(name[..<dot])
             guard seen.insert(bytes).inserted else {continue}
-            guard let driver = String(validatingUTF8:bytes.map { CChar(bitPattern:$0) }+[0]) else {return nil}
+            guard bytes.allSatisfy({ $0 < 0x80 }) else {return nil}
+            let driver = String(decoding:bytes,as:UTF8.self)
             off += kind == "filter." ? [(driver+".clean",""),(driver+".process",""),(driver+".required","false")]:[(driver+".driver","false")]
         }
         guard !off.isEmpty else {return [:]}
