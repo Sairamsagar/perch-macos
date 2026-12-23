@@ -19,7 +19,7 @@ struct TimelineStep: Identifiable, Equatable {
         }
     }
     enum Filter: String, CaseIterable {
-        case all = "Everything", edits = "Files changed", commands = "Commands", failed = "Failed"
+        case all = "All", edits = "Edits", commands = "Commands", failed = "Failed"
         func shows(_ step: TimelineStep) -> Bool {
             switch self {
             case .all: true
@@ -330,9 +330,6 @@ struct StepsView: View {
     @LocalState private var filter = TimelineStep.Filter.all
     @LocalState private var query = ""
     @LocalState private var opened = Set<Int>()
-    #if PERCH_PREVIEW
-    var sample: Timeline?
-    #endif
 
     private func label(_ step: TimelineStep) -> String {
         guard !step.path.isEmpty else {return step.title}
@@ -349,10 +346,10 @@ struct StepsView: View {
             HStack(spacing:5) {
                 ForEach(TimelineStep.Filter.allCases,id:\.self) { item in
                     let count = item == .all ? 0:all.lazy.filter(item.shows).count
-                    if item == .all || count > 0 {Button(item.rawValue+(count > 0 ? " \(count)":"")) {filter = item}.buttonStyle(Press(primary:filter == item))}
+                    if item == .all || count > 0 {Button(item.rawValue+(count > 0 ? " \(count)":"")) {filter = item}.fixedSize().buttonStyle(Press(primary:filter == item))}
                 }
                 Spacer(minLength:4)
-                TextField("Search steps",text:$query).textFieldStyle(.plain).padding(.horizontal,9).frame(width:130,height:28).background(card,in:RoundedRectangle(cornerRadius:9))
+                TextField("Search steps",text:$query).textFieldStyle(.plain).padding(.horizontal,9).frame(minWidth:70,maxWidth:150).frame(height:28).background(card,in:RoundedRectangle(cornerRadius:9))
             }
             if timeline == nil {
                 Text(missing ? "This session’s log is no longer on this Mac.":"Reading the log…").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -369,7 +366,7 @@ struct StepsView: View {
         }.font(.system(size:12)).frame(maxHeight:.infinity,alignment:.top)
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
             #if PERCH_PREVIEW
-            if let sample {timeline = sample;return}
+            if let sample = store.sampleSteps {var made = Timeline();made.steps = sample;timeline = made;return}
             #endif
             let read = await store.timeline(session)
             guard !Task.isCancelled else {return}

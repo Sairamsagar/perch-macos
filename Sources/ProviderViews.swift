@@ -181,6 +181,7 @@ extension Panel {
     }
     private var newChatOptions:some View {
         VStack(alignment:.leading,spacing:11) {
+            LinkedNote(store:store)
             if let fork = store.fork {ForkCard(store:store,fork:fork)} else {
             HStack(spacing:7) {
                 Caption("Provider")
@@ -235,7 +236,6 @@ extension Panel {
             }
             if store.machine == nil && store.fork == nil && store.continuing == nil && (store.separate || store.rivals.count > 1) {SetupCommandField(store:store).id(store.folder)}
             RivalToggle(store:store)
-            LinkedNote(store:store)
             if let issue = store.chosenIssue {
                 HStack(spacing:7) {
                     Text(issue.label).font(.system(size:11.5,design:.monospaced)).foregroundStyle(mint)

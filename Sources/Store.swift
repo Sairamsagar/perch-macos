@@ -52,6 +52,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         Dictionary(uniqueKeysWithValues:Agent.allCases.compactMap { a in a.binary.map { (a,$0) } })
     }
     #if PERCH_PREVIEW
+    var sampleSteps: [TimelineStep]?
     var providerPaths = Store.discover()
     #else
     private(set) var providerPaths = Store.discover()

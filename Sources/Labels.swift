@@ -14,6 +14,11 @@ extension Store {
         local.pins = (local.pins ?? []).filter { $0 != session.id }+(on ? [session.id]:[])
         local.save()
     }
+    /// Agents that could take this over.
+    func successors(_ session: Session) -> [Agent] {
+        let there = session.host.flatMap { machineStates[$0]?.agents } ?? []
+        return Agent.allCases.filter { $0 != session.agent && (session.host == nil ? installed.contains($0):there.contains($0)) }
+    }
     /// Pinned sessions first. The rest keep their order.
     func pinnedFirst(_ list: [Session]) -> [Session] {
         guard let pins = local.pins,!pins.isEmpty else {return list}
@@ -46,12 +51,15 @@ struct SessionMenu: View {
             Button(store.isPinned(session) ? "Unpin":"Pin to the top of Sessions") {store.pin(session)}
             Divider()
             if store.canFork(session) {Button("Fork this chat") {store.fork(session)}}
-            if session.phase != .working {Button("Start fresh with a summary") {store.handOff(session,to:session.agent)}}
+            if session.phase != .working {
+                Button("Start fresh with a summary") {store.handOff(session,to:session.agent)}
+                ForEach(store.successors(session)) { agent in Button("Hand off to "+agent.rawValue) {store.handOff(session,to:agent)} }
+            }
             Divider()
             Button("Save the conversation…") {store.export(session,steps:false)}
             if store.hasTimeline(session) {Button("Save it with every step…") {store.export(session,steps:true)}}
         } label:{Image(systemName:"ellipsis.circle").font(.system(size:13,weight:.medium)).foregroundStyle(muted).frame(width:26,height:26).contentShape(Rectangle())}
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Rename, pin, fork or save").accessibilityLabel("More")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Rename, pin, fork, hand off or save").accessibilityLabel("More")
     }
 }
 

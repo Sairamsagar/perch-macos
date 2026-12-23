@@ -76,9 +76,6 @@ struct ConversationView: View {
     let session: Session
     @LocalState private var steps: [TimelineStep]?
     @LocalState private var query = ""
-    #if PERCH_PREVIEW
-    var sample: [TimelineStep]?
-    #endif
     var body: some View {
         let words = query.trimmingCharacters(in:.whitespaces).lowercased()
         let all = (steps ?? []).filter { $0.helper.isEmpty && [.message,.reply].contains($0.kind) }
@@ -99,7 +96,7 @@ struct ConversationView: View {
         }.frame(maxHeight:.infinity,alignment:.top)
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
             #if PERCH_PREVIEW
-            if let sample {steps = sample;return}
+            if let sample = store.sampleSteps {steps = sample;return}
             #endif
             let read = await store.conversation(session)
             if !Task.isCancelled,read != steps {steps = read}

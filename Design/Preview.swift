@@ -36,6 +36,11 @@ extension AppController {
         let usageScreens:[(String,Page,Screen)] = UsageDesign.allCases.flatMap { design -> [(String,Page,Screen)] in
             ["Usage ","Hard ","Duo ","Compact "].map { ($0+design.rawValue,Page.usage,Screen.home) }
         }
+        let newer:[(String,Page,Screen)] = [
+            ("New Activity",.sessions,.detail),("New Conversation",.sessions,.detail),("New Working",.sessions,.detail),("New Planned",.sessions,.detail),("New Menu",.sessions,.detail),
+            ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
+            ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
+            ("New Options",.providers,.settings)]
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -71,7 +76,7 @@ extension AppController {
             }
         }
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] {
-            for (name,page,scr) in screens+usageScreens where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
+            for (name,page,scr) in screens+usageScreens+newer where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
@@ -132,7 +137,7 @@ extension AppController {
                                          BoardTask(agent:.claude,folder:"/Projects/Fieldnotes",text:"Write tests for the sync queue"),
                                          BoardTask(agent:.claude,folder:"/Projects/Harbor",text:"Find out why the import is slow and suggest a fix")]
                 }
-                if name == "Setup" {
+                if name.hasSuffix("Setup") {
                     let files = FileManager.default, claude = store.setupHome+"/.claude", shared = store.setupHome+"/.agents/skills"
                     for folder in [claude+"/skills/release-notes",claude+"/skills/review-checklist",shared+"/database-migrations"] {
                         try? files.createDirectory(atPath:folder,withIntermediateDirectories:true)
@@ -174,10 +179,56 @@ extension AppController {
                     store.reviews[store.selected] = ReviewStatus(agent:.claude,running:false,message:"Claude left 1 note. Tick the ones to send.")
                 }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
+                store.sampleSteps = nil;store.detailTab = .latest;store.fork = nil;store.rivals = [];store.also = [];store.linked = nil;store.planFirst = false;store.suggested = []
+                store.local.names = nil;store.local.pins = nil;store.local.contests = nil;store.local.setups = nil;store.local.planned = nil;store.local.spaces = nil;store.sessionsTab = .sessions
+                if name.hasPrefix("New ") {
+                    store.folder = "/Projects/Orchard";store.agent = .claude
+                    store.sessions[1].last = "The queue keeps edits made offline.\n\n- It retries **three** times\n- Then it asks you\n\n```\nnpm run sync\n```"
+                    store.sessions[0].last = "I moved the selection into its own type."
+                    store.sessions[0].activity = "Editing Sources/Gallery.swift"
+                    store.selected = store.sessions[1].id
+                    func step(_ kind: TimelineStep.Kind,_ title: String,_ detail: String = "",_ change: (inout TimelineStep)->Void = { _ in }) -> TimelineStep {
+                        var one = TimelineStep(kind:kind,title:title,detail:detail.isEmpty ? title:detail);one.time = Date(timeIntervalSinceNow:-700);change(&one)
+                        return one
+                    }
+                    var steps = [step(.message,"Review the new offline sync flow"),step(.reply,"I’ll read the queue first, then run its tests."),
+                        step(.read,"Queue.swift") {$0.path = "/Projects/Fieldnotes/Sources/Queue.swift"},
+                        step(.command,"npm test -- sync","npm test -- sync\n\n2 failing") {$0.failed = true;$0.seconds = 41},
+                        step(.edit,"Queue.swift") {$0.path = "/Projects/Fieldnotes/Sources/Queue.swift";$0.added = 12;$0.removed = 4},
+                        step(.reply,"The queue keeps edits made offline.",store.sessions[1].last) {$0.mark = "a"},
+                        step(.message,"What happens after the third try?"),step(.reply,"It asks you","## After the third try\n\n1. The edit stays in the queue\n2. A banner says **Not saved yet**\n\n> Nothing is lost.")]
+                    for index in steps.indices {steps[index].id = index}
+                    store.sampleSteps = steps
+                }
+                switch name {
+                case "New Activity": store.detailTab = .steps
+                case "New Conversation": store.detailTab = .conversation
+                case "New Working": store.selected = store.sessions[0].id;store.draft = "Also keep the old shortcut"
+                case "New Planned": store.local.planned = [store.sessions[1].id];store.sessions[1].context = 172_000;store.sessions[1].contextWindow = 200_000
+                case "New Menu": store.local.names = [store.sessions[1].id:"Offline sync"];store.local.pins = [store.sessions[1].id]
+                case "New Plan":
+                    var ask = Request(agent:.claude,folder:"/Projects/Fieldnotes",name:"Claude has a plan",details:"",decide:{_,_ in})
+                    ask.plan = "# Make sync safe offline\n\n1. Move the queue into `Queue.swift`\n2. Retry three times, then ask\n3. Add tests for a lost connection\n\n**Not included:** the settings page."
+                    store.requests = [ask]
+                case "New Projects": store.sessionsTab = .projects;store.local.spaces = [Space(name:"Client work",folders:["/Projects/Harbor"]),Space(name:"Own apps",folders:["/Projects/Orchard"])]
+                case "New Folders": store.also = ["/Projects/Orchard-server"];store.planFirst = true;store.separate = true;store.draft = "Send the selection to the server";store.local.setups = ["/Projects/Orchard":"npm ci && cp .env.example .env"]
+                case "New Several": store.rivals = [.claude,.codex,.grok];store.draft = "Make the gallery scroll smoothly"
+                case "New Fork": store.fork = Fork(session:store.sessions[1],mark:"a",label:"The queue keeps edits made offline.");store.folder = "/Projects/Fieldnotes";store.draft = "Try it with a database instead"
+                case "New Link": store.draft = "Fix the failing test in the gallery";store.linked = store.draft
+                case "New Files":
+                    store.draft = "Look at @gal"
+                    store.suggested = ["Sources/Gallery.swift","Sources/GalleryView.swift","Tests/GalleryTests.swift"].map { Suggestion(title:$0,text:"@"+$0) }
+                case "New Agents":
+                    store.sessions[0].phase = .finished
+                    let made = Contest(text:"Make the gallery scroll smoothly",folder:"/Projects/Orchard",entries:[store.sessions[0].id,store.sessions[1].id],notes:["Grok: Sign in to Grok first."])
+                    store.local.contests = [made];store.contestID = made.id
+                case "New Pins": store.local.names = [store.sessions[3].id:"Snapshot baseline"];store.local.pins = [store.sessions[3].id]
+                default: break
+                }
                 // These sections sit below the fold in Settings.
-                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
+                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "New Options" {BackupSetting(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
                     .font(.system(size:13)).foregroundStyle(.white).toggleStyle(.switch).tint(mint).padding(20).frame(width:size.width,height:size.height,alignment:.top).background(.black)
-                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes","New Options"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
@@ -186,7 +237,7 @@ extension AppController {
                 h.appearance = NSAppearance(named:.darkAqua)
                 h.frame = NSRect(origin:.zero,size:size)
                 h.layoutSubtreeIfNeeded()
-                if ["Setup","Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
+                if name.hasPrefix("New ") || ["Setup","Changes","Notes","Linear","Undo","Tests","Pull","Merge"].contains(name) {win.orderBack(nil);RunLoop.main.run(until:Date(timeIntervalSinceNow:0.8));h.layoutSubtreeIfNeeded()}
                 if let rep = h.bitmapImageRepForCachingDisplay(in:h.bounds) {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))

@@ -148,6 +148,9 @@ struct Suggestions: View {
             }
         }
         .task(id:"\(String(describing:mention))\(place?.folder ?? "")\(place?.agent.cli ?? "")") {
+            #if PERCH_PREVIEW
+            return
+            #else
             guard let mention,let place else {if !store.suggested.isEmpty {store.suggested = []};return}
             switch mention {
             case .file(let typed):
@@ -164,6 +167,7 @@ struct Suggestions: View {
                 guard !Task.isCancelled else {return}
                 skills[key] = all;store.suggested = Mention.rank(all,typed)
             }
+            #endif
         }
     }
 }

@@ -40,6 +40,7 @@ extension Store {
 
 struct PromptMenu: View {
     let store: Store
+    let images: Bool
     private func line(_ text: String) -> String {
         let first = text.split(whereSeparator:\.isNewline).first.map(String.init) ?? text
         return first.count > 60 ? String(first.prefix(59))+"…":first
@@ -47,13 +48,18 @@ struct PromptMenu: View {
     var body: some View {
         let saved = store.local.prompts ?? []
         Menu {
+            if images {
+                Button("Attach a screenshot…") {if let file = store.pick() {store.attachment = file}}
+                Button("Paste a screenshot") {if !store.pasteImage() {store.notice = "No image on clipboard"}}
+                Divider()
+            }
             if saved.isEmpty {Text("No saved messages yet")}
             ForEach(saved) { prompt in Button(line(prompt.name)) {store.insert(prompt.text)} }
             Divider()
             Button("Save this message") {store.savePrompt(store.draft)}.disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             Menu("Recent messages") {ForEach(store.recentMessages,id:\.self) { text in Button(line(text)) {store.insert(text)} }}
             if !saved.isEmpty {Menu("Remove") {ForEach(saved) { prompt in Button(line(prompt.name)) {store.remove(prompt)} }}}
-        } label:{Image(systemName:"text.badge.plus").font(.system(size:13,weight:.medium)).foregroundStyle(muted).frame(width:26,height:26).contentShape(Rectangle())}
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Saved and recent messages").accessibilityLabel("Saved and recent messages")
+        } label:{Image(systemName:"plus.circle").font(.system(size:14,weight:.medium)).foregroundStyle(muted).frame(width:26,height:26).contentShape(Rectangle())}
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Pictures, saved messages and recent messages").accessibilityLabel("Add")
     }
 }

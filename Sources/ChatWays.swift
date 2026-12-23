@@ -52,6 +52,12 @@ extension Store {
     // Messages to a working agent
 
     func steering(_ session: Session?) -> Run? { runs.values.first { $0.session.id == session?.id && $0.steerable } }
+    func canSteer(_ session: Session?) -> Bool {
+        #if PERCH_PREVIEW
+        if session?.phase == .working {return true}
+        #endif
+        return steering(session) != nil
+    }
     /// Gives the agent a message during its turn. One it can't take any more waits for the next turn.
     func steer() {
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)

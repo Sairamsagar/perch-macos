@@ -151,7 +151,7 @@ struct ProjectList: View {
         HStack(spacing:10) {
             Button {store.projectFilter = project.folder;store.sessionsTab = .sessions} label:{
                 HStack(spacing:10) {
-                    HStack(spacing:-7) {ForEach(project.agents.prefix(3)) {AgentIcon(agent:$0,size:26).background(card,in:RoundedRectangle(cornerRadius:8))}}.frame(width:66,alignment:.leading)
+                    HStack(spacing:-7) {ForEach(project.agents.prefix(3)) {AgentIcon(agent:$0,size:26).background(card,in:RoundedRectangle(cornerRadius:8))}}.frame(minWidth:26,alignment:.leading)
                     VStack(alignment:.leading,spacing:3) {
                         HStack(spacing:6) {
                             Text(verbatim:project.name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
