@@ -362,9 +362,18 @@ func testPhone() throws {
     _ = waitUntil {took != nil}
     let next = Phone();next.resume(store)
     check(waitUntil {if case .on = next.state {return true};return false} && next.file.port != old && served().contains(":\(next.file.port)") && !served().contains(":\(old)\""),"after a crash the page never leads to the program that took the port")
-    check(next.file.devices.isEmpty,"phones pair again when another program had the port of a page left behind")
-    other.stop();next.quit()
-    check(!files.fileExists(atPath:base+"/served"),"quitting takes the page back")
+    check(next.file.devices.isEmpty && store.local.cards.first?.title == "Pair your phone again","phones pair again when another program had the port of a page left behind, and the user hears of it")
+    other.stop()
+    next.quit()
+    check(!files.fileExists(atPath:base+"/served") && PhoneFile.load().routes == nil,"quitting takes the page back")
+    file = PhoneFile.load();file.devices = [.init(name:"Mine",key:"x",added:Date())];file.save()
+    let calmed = Phone();calmed.resume(store);_ = waitUntil {if case .on = calmed.state {return true};return false}
+    calmed.quit()
+    let calm = PhoneServer();took = nil;calm.answer = { _ in .error(200,"") };calm.start(calmed.file.port) {took = $0}
+    _ = waitUntil {took != nil}
+    let later = Phone();later.resume(store)
+    check(waitUntil {if case .on = later.state {return true};return false} && later.file.devices.count == 1,"phones stay paired after a normal quit, even on another port")
+    calm.stop();later.quit()
     // Tailscale refuses every change for a while.
     file = PhoneFile.load();file.enabled = true;file.routes = [4321];file.save()
     try left.replacingOccurrences(of:String(old),with:"4321").write(toFile:base+"/served",atomically:true,encoding:.utf8)

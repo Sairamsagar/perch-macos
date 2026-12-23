@@ -337,7 +337,10 @@ final class PhoneServer {
             guard let found else {
                 self.server = nil
                 // Something else took the port since last time. If a page still led there, it may have seen a phone's key.
-                if port != 0,self.file.routes?.contains(port) == true {self.file.devices = [];self.file.save()}
+                if port != 0,self.file.routes?.contains(port) == true,!self.file.devices.isEmpty {
+                    self.file.devices = [];self.file.save()
+                    self.store?.card("Pair your phone again","Perch closed unexpectedly and another program took the phone page’s port. Perch removed your paired phones to be safe.",expand:false)
+                }
                 if port != 0 {self.listen(me,0)} else {self.state = .problem("Perch could not open a port on this Mac.",nil)}
                 return
             }
@@ -371,8 +374,10 @@ final class PhoneServer {
         guard let ports else {return}
         let done = DispatchSemaphore(value:0)
         // Waits for a change that is still on its way. The next start takes back what is left after that.
-        Tailnet.queue.async {_ = Tailnet.stop(ports,seconds:2);done.signal()}
-        _ = done.wait(timeout:.now()+5)
+        var gone = false
+        Tailnet.queue.async {gone = Tailnet.stop(ports,seconds:2);done.signal()}
+        // Read only after the signal, so the two never touch it at once.
+        if done.wait(timeout:.now()+5) == .success,gone {file.routes = nil;file.save()}
     }
     func newCode() {
         // No letters or digits that look alike.
