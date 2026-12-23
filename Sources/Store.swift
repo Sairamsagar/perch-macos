@@ -51,7 +51,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     private static func discover() -> [Agent:String] {
         Dictionary(uniqueKeysWithValues:Agent.allCases.compactMap { a in a.binary.map { (a,$0) } })
     }
-    #if PERCH_PREVIEW
+    #if QUINDEO_PREVIEW
     var sampleSteps: [TimelineStep]?
     var providerPaths = Store.discover()
     #else
@@ -101,7 +101,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @ObservationIgnored var remoteReads = [String:Date]()
     @ObservationIgnored var readingRemote = Set<String>()
     @ObservationIgnored var remoteTimer: Timer?
-    @ObservationIgnored let remoteQueue = DispatchQueue(label:"perch.remote",qos:.utility)
+    @ObservationIgnored let remoteQueue = DispatchQueue(label:"quindeo.remote",qos:.utility)
     /// Where the composer starts a chat. Nil is this Mac.
     var machine: String?
     var remoteFolder = "~/"
@@ -156,8 +156,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var askingReset = false
     /// The project whose agent setup is open. Nil means every project.
     var setupFolder: String?
-    #if PERCH_TEST
-    var setupHome = NSTemporaryDirectory()+"perch-setup-"+UUID().uuidString
+    #if QUINDEO_TEST
+    var setupHome = NSTemporaryDirectory()+"quindeo-setup-"+UUID().uuidString
     #else
     let setupHome = AgentSetup.userHome
     #endif
@@ -301,7 +301,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var quietWhenLooking = !UserDefaults.standard.bool(forKey:"soundWhenLooking") {
         didSet { UserDefaults.standard.set(!quietWhenLooking,forKey:"soundWhenLooking") }
     }
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     @ObservationIgnored var played = [AlertKind]()
     #endif
     @ObservationIgnored var panelOpen: ()->Bool = {false}
@@ -337,7 +337,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var disk = [Session]()
     var owned = [UUID:Session]()
     var runs = [UUID:Run]()
-    let queue = DispatchQueue(label:"perch.history",qos:.utility)
+    let queue = DispatchQueue(label:"quindeo.history",qos:.utility)
     private var monitoring = false
     private var polling = false
     private var historyEvents: HistoryEvents?

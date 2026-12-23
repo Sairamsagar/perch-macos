@@ -19,25 +19,25 @@ struct Workspace: Identifiable, Codable, Equatable {
 
 enum Workspaces {
     static let mostCopied = 2000
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     static var discard: (URL) throws->Void = {try FileManager.default.removeItem(at:$0)}
     #else
     static let discard: (URL) throws->Void = {try FileManager.default.trashItem(at:$0,resultingItemURL:nil)}
     #endif
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     /// Test parts run side by side and share the defaults, so each can have its own place.
     static var place: String?
     #endif
     static var home: String {
         get {
-            #if PERCH_TEST
+            #if QUINDEO_TEST
             if let place {return place}
             #endif
             return UserDefaults.standard.string(forKey:"workspaceFolder") ?? standard
         }
         set {UserDefaults.standard.set(newValue == standard ? nil:newValue,forKey:"workspaceFolder")}
     }
-    static let standard = FileManager.default.homeDirectoryForCurrentUser.path+"/.perch/workspaces"
+    static let standard = FileManager.default.homeDirectoryForCurrentUser.path+"/.quindeo/workspaces"
 
     struct State: Equatable {
         /// Files not committed in the copy.
@@ -76,28 +76,28 @@ enum Workspaces {
         Git.names(Git.read(folder,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all","--ignore-submodules=all"]))?.map { String($0.dropFirst(3)) }
     }
     static func unread(_ folder: String) -> ChangeFailure {
-        ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Perch left it alone. Run git status there to see why.")
+        ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Quindeo left it alone. Run git status there to see why.")
     }
 
     static func create(_ source: String,name: String,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
         func fail(_ text: String) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {.failure(ChangeFailure(message:text))}
         guard let root = Git.root(source) else {return fail("A separate copy needs a Git project. Turn the option off to work in this folder.")}
         guard let base = head(root) else {return fail("Make a first commit before you use a separate copy.")}
-        guard let common = Git.text(Git.read(root,["rev-parse","--path-format=absolute","--git-common-dir"])) else {return fail("Perch could not read this project.")}
+        guard let common = Git.text(Git.read(root,["rev-parse","--path-format=absolute","--git-common-dir"])) else {return fail("Quindeo could not read this project.")}
         let real = URL(fileURLWithPath:source).resolvingSymlinksInPath().path, top = URL(fileURLWithPath:root).resolvingSymlinksInPath().path
         let place = URL(fileURLWithPath:home).resolvingSymlinksInPath().path
         guard !(place+"/").hasPrefix(top+"/") else {return fail("Choose a workspace folder outside the project in Settings.")}
         // Copies of a copy still belong to the original project's folder.
         let project = common.hasSuffix("/.git") ? URL(fileURLWithPath:common).deletingLastPathComponent().lastPathComponent:URL(fileURLWithPath:root).lastPathComponent
         let parent = home+"/"+project, slug = slug(name)
-        guard (try? FileManager.default.createDirectory(atPath:parent,withIntermediateDirectories:true)) != nil else {return fail("Perch can’t write to \(home). Choose another workspace folder in Settings.")}
+        guard (try? FileManager.default.createDirectory(atPath:parent,withIntermediateDirectories:true)) != nil else {return fail("Quindeo can’t write to \(home). Choose another workspace folder in Settings.")}
         var label = slug, count = 1
-        while FileManager.default.fileExists(atPath:parent+"/"+label) || Git.read(root,["show-ref","--verify","--quiet","refs/heads/perch/"+label])?.status == 0 {
+        while FileManager.default.fileExists(atPath:parent+"/"+label) || Git.read(root,["show-ref","--verify","--quiet","refs/heads/quindeo/"+label])?.status == 0 {
             count += 1
             guard count < 1000 else {return fail("Choose another name for this copy.")}
             label = slug+"-\(count)"
         }
-        let path = parent+"/"+label, branch = "perch/"+label
+        let path = parent+"/"+label, branch = "quindeo/"+label
         let made = Git.act(root,["worktree","add","-b",branch,path,base])
         guard made?.status == 0,Git.root(path) != nil else {return .failure(Git.reason(made,"Git could not make a separate copy."))}
         let inner = real.hasPrefix(top+"/") ? String(real.dropFirst(top.count)):""
@@ -175,7 +175,7 @@ enum Workspaces {
 
     /// Commits everything in the copy to its own branch.
     static func commit(_ workspace: Workspace,_ message: String,hooks: Bool = true) -> ChangeFailure? {
-        guard Git.text(Git.read(workspace.path,["symbolic-ref","--short","--quiet","HEAD"])) == workspace.branch else {return ChangeFailure(message:"This copy is no longer on \(workspace.branch), so Perch left it alone.")}
+        guard Git.text(Git.read(workspace.path,["symbolic-ref","--short","--quiet","HEAD"])) == workspace.branch else {return ChangeFailure(message:"This copy is no longer on \(workspace.branch), so Quindeo left it alone.")}
         guard let files = dirty(workspace.path) else {return unread(workspace.path)}
         guard !files.isEmpty else {return nil}
         let added = Git.act(workspace.path,["add","--all"])
@@ -206,7 +206,7 @@ enum Workspaces {
         if FileManager.default.fileExists(atPath:workspace.path) {
             if let failure = commit(workspace,"Save work in progress",hooks:false) {return .failure(failure)}
             do {try discard(URL(fileURLWithPath:workspace.path))}
-            catch {return .failure(ChangeFailure(message:"Perch could not move the copy to the Trash. "+error.localizedDescription))}
+            catch {return .failure(ChangeFailure(message:"Quindeo could not move the copy to the Trash. "+error.localizedDescription))}
         }
         _ = Git.act(workspace.project,["worktree","prune"])
         // Lowercase -d refuses to delete a branch with work that isn't merged.

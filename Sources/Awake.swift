@@ -9,7 +9,7 @@ final class Awake {
         guard wanted != on else {return}
         if let held = assertion {IOPMAssertionRelease(held);assertion = nil;return}
         var id = IOPMAssertionID(0)
-        let made = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,IOPMAssertionLevel(kIOPMAssertionLevelOn),"Agents are working in Perch" as CFString,&id)
+        let made = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,IOPMAssertionLevel(kIOPMAssertionLevelOn),"Agents are working in Quindeo" as CFString,&id)
         if made == kIOReturnSuccess {assertion = id}
     }
     deinit {set(false)}

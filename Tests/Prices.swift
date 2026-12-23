@@ -8,7 +8,7 @@ func testCosts() throws {
         print("PASS",name)
     }
     func near(_ a: Double?,_ b: Double) -> Bool { a.map { abs($0-b) < 0.000_001 } ?? false }
-    let work = FileManager.default.temporaryDirectory.appendingPathComponent("perch-costs-"+UUID().uuidString)
+    let work = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-costs-"+UUID().uuidString)
     defer {try? FileManager.default.removeItem(at:work)}
     func save(_ path: String,_ text: String) throws {
         let file = work.appendingPathComponent(path)
@@ -74,7 +74,7 @@ func testCosts() throws {
     try save(log,said("z",1,"claude-opus-5",#""input_tokens":0,"output_tokens":4000"#)+start+total)
     check(near(session().0.cost,1.6),"models that total never covered are added")
 
-    // Perch's own chats
+    // Quindeo's own chats
     let run = Run(agent:.claude,folder:"/p",prompt:"test")
     run.send = { _ in };run.begin()
     run.handle(["type":"result","is_error":false,"total_cost_usd":0.5,"result":"done","modelUsage":["claude-opus-5-5":["inputTokens":1000,"outputTokens":500,"cacheCreationInputTokens":3000,"cacheReadInputTokens":0] as JSON] as JSON])
@@ -195,7 +195,7 @@ func testTrust() throws {
         while !done() && Date() < end {RunLoop.current.run(until:Date(timeIntervalSinceNow:0.02))}
         return done()
     }
-    let work = files.temporaryDirectory.appendingPathComponent("perch-trust-"+UUID().uuidString).resolvingSymlinksInPath().path
+    let work = files.temporaryDirectory.appendingPathComponent("quindeo-trust-"+UUID().uuidString).resolvingSymlinksInPath().path
     defer {try? files.removeItem(atPath:work)}
     try files.createDirectory(atPath:work+"/app/.claude",withIntermediateDirectories:true)
     try files.createDirectory(atPath:work+"/app-two",withIntermediateDirectories:true)
@@ -389,7 +389,7 @@ func testBatchFive() throws {
     check(LimitJump.find(now,sample(30,600,reset))?.points == 18 && LimitJump.find(now,sample(40,600,reset)) == nil && LimitJump.find(now,sample(30,7200,reset)) == nil && LimitJump.find(now,sample(30,600,reset.addingTimeInterval(-18000))) == nil,"notice a sudden rise in one window only")
 
     // The hours of one account, with helpers
-    let root = files.temporaryDirectory.appendingPathComponent("perch-hours-"+UUID().uuidString).resolvingSymlinksInPath()
+    let root = files.temporaryDirectory.appendingPathComponent("quindeo-hours-"+UUID().uuidString).resolvingSymlinksInPath()
     defer {try? files.removeItem(at:root)}
     let project = root.appendingPathComponent(".claude/projects/p"), stamp = ISO8601DateFormatter()
     func line(_ id:String,_ session:String,_ ago:Double,_ tokens:Int) -> String {

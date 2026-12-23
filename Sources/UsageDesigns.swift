@@ -104,7 +104,7 @@ struct UsageAccount: Identifiable {
     var tight: UsageLimit? { main.filter { $0.used != nil }.max { $0.used! < $1.used! } }
     var plan: String { report.plan.replacingOccurrences(of:"ChatGPT ",with:"") }
     var line: String { [plan,model].filter { !$0.isEmpty }.joined(separator:" · ") }
-    /// The main account's free reset has its own line, because Perch can spend that one.
+    /// The main account's free reset has its own line, because Quindeo can spend that one.
     var notes: [String] { report.notes.filter { account != nil || !$0.contains("free reset") } }
     var resets: Int { agent == .codex && account == nil ? report.resets ?? 0:0 }
 }

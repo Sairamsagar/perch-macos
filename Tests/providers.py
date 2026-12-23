@@ -1,10 +1,10 @@
 """Verify CLI discovery and ACP initialization in empty temporary homes. Never sends a prompt."""
 import json,os,subprocess,select,tempfile,shutil,time,sys,concurrent.futures
 from pathlib import Path
-search = [Path.home()/x for x in [".local/bin",".opencode/bin",".amp/bin",".droid/bin","Library/Application Support/Perch/Providers/bin"]]
+search = [Path.home()/x for x in [".local/bin",".opencode/bin",".amp/bin",".droid/bin","Library/Application Support/Quindeo/Providers/bin"]]
 path=os.pathsep.join(map(str,search))+':/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
 def verify(tool):
-    with tempfile.TemporaryDirectory(prefix='perch-check-') as root:
+    with tempfile.TemporaryDirectory(prefix='quindeo-check-') as root:
         env=dict(PATH=path,HOME=root,CODEX_HOME=root,CLAUDE_CONFIG_DIR=root,XDG_CONFIG_HOME=root+'/config',XDG_DATA_HOME=root+'/data',XDG_STATE_HOME=root+'/state',XDG_CACHE_HOME=root+'/cache',OPENCODE_DISABLE_AUTOUPDATE='1',KILO_DISABLE_AUTOUPDATE='1',DROID_DISABLE_AUTO_UPDATE='true',FACTORY_DROID_AUTO_UPDATE_ENABLED='false',DISABLE_AUTOUPDATER='1',GROK_HOME=root+'/.grok',DISABLE_TELEMETRY='1',CI='1',TERM='dumb')
         binary=shutil.which(tool,path=path)
         if not binary:return tool+" NOT FOUND"
@@ -16,7 +16,7 @@ def verify(tool):
         args={'agy':['acp','--disable-telemetry'],'droid':['exec','--output-format','acp'],'qwen':['--acp'],'copilot':['--acp'],'gemini':['--acp'],'grok':['agent','stdio']}.get(tool,['acp'])
         p=subprocess.Popen([binary,*args],env=env,cwd=root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,bufsize=0)
         try:
-            req={'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':1,'clientCapabilities':{},'clientInfo':{'name':'perch','version':'1.2'}}}
+            req={'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':1,'clientCapabilities':{},'clientInfo':{'name':'quindeo','version':'1.2'}}}
             p.stdin.write(json.dumps(req).encode()+b'\n')
             end=time.time()+13
             while time.time()<end and select.select([p.stdout],[],[],max(0,end-time.time()))[0]:

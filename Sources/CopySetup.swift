@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Gets a new separate copy ready before its agent starts. The command is typed in Perch and
+/// Gets a new separate copy ready before its agent starts. The command is typed in Quindeo and
 /// never read from the repository, so opening a project can't run anything.
 enum CopySetup {
     static let ports = 4100...4990
@@ -8,7 +8,7 @@ enum CopySetup {
     static func port(_ taken: Set<Int>) -> Int? { stride(from:ports.lowerBound,through:ports.upperBound,by:10).first { !taken.contains($0) } }
     static func environment(_ copy: Workspace?) -> [String:String] {
         guard let copy else {return [:]}
-        return ["PERCH_COPY":copy.path,"PERCH_PROJECT":copy.source].merging(copy.port.map { ["PERCH_PORT":String($0)] } ?? [:]) { $1 }
+        return ["QUINDEO_COPY":copy.path,"QUINDEO_PROJECT":copy.source].merging(copy.port.map { ["QUINDEO_PORT":String($0)] } ?? [:]) { $1 }
     }
     static func suggestions(_ folder: String) -> [String] {
         let files = [("pnpm-lock.yaml","pnpm install"),("yarn.lock","yarn install"),("bun.lock","bun install"),("package-lock.json","npm ci"),("uv.lock","uv sync"),("Gemfile.lock","bundle install"),("Cargo.lock","cargo fetch")]
@@ -66,7 +66,7 @@ struct SetupCommandField: View {
                         Button("Cancel") {editing = false}.buttonStyle(Press())
                         Button("Save",action:save).buttonStyle(Press(primary:true))
                     }
-                    Text("Runs in each new copy of this project before the agent starts, with your permissions. PERCH_PORT holds a port no other copy uses.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                    Text("Runs in each new copy of this project before the agent starts, with your permissions. QUINDEO_PORT holds a port no other copy uses.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                 }.padding(9).surface(10)
             } else {
                 HStack(spacing:7) {

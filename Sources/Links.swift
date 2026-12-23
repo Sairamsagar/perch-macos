@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A perch:// link from a script, a note or a web page. It can fill in a message but never send one.
-enum PerchLink: Equatable {
+/// A quindeo:// link from a script, a note or a web page. It can fill in a message but never send one.
+enum QuindeoLink: Equatable {
     case new(Agent?,folder: String?,text: String)
     case session(String)
     case page(Page)
@@ -17,7 +17,8 @@ enum PerchLink: Equatable {
         return String(close.prefix(longest)).trimmingCharacters(in:.whitespacesAndNewlines)
     }
     init?(_ url: URL) {
-        guard url.scheme?.lowercased() == "perch",let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else {return nil}
+        // Links made for Perch, the app's first name, still work.
+        guard ["quindeo","perch"].contains(url.scheme?.lowercased()),let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else {return nil}
         func value(_ name: String) -> String? { parts.queryItems?.first { $0.name == name }?.value }
         switch (parts.host ?? "").lowercased() {
         case "new":
@@ -28,7 +29,7 @@ enum PerchLink: Equatable {
                 guard given.hasPrefix("/"),!["net","network"].contains((given as NSString).standardizingPath.split(separator:"/").first?.lowercased() ?? ""),!given.unicodeScalars.contains(where:Remote.control),FileManager.default.fileExists(atPath:given,isDirectory:&directory),directory.boolValue else {return nil}
                 folder = URL(fileURLWithPath:given).standardizedFileURL.path
             }
-            self = .new(value("agent").flatMap { name in Agent.allCases.first { $0.cli == name.lowercased() } },folder:folder,text:PerchLink.clean(value("text") ?? ""))
+            self = .new(value("agent").flatMap { name in Agent.allCases.first { $0.cli == name.lowercased() } },folder:folder,text:QuindeoLink.clean(value("text") ?? ""))
         case "session":
             let id = parts.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
             guard !id.isEmpty,id.count < 200 else {return nil}
@@ -43,7 +44,7 @@ enum PerchLink: Equatable {
 
 extension Store {
     func open(_ url: URL) {
-        guard let link = PerchLink(url) else {notice = "Perch can’t open that link.";show(true);return}
+        guard let link = QuindeoLink(url) else {notice = "Quindeo can’t open that link.";show(true);return}
         // Never throw away what the user is writing.
         guard draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {notice = "A link was opened. Send or clear your message first, then open it again.";show(true);return}
         switch link {

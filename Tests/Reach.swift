@@ -110,9 +110,9 @@ func testRemote() throws {
 
     // Hostile answers
     func parsed(_ text:String) -> Int? { Remote.logs(Data(text.utf8))?.logs.count }
-    check(parsed("noise\nperch-logs 100\n+ 3 3 9 .claude/projects/a/b.jsonl\n{}\n\n= 5 9 .codex/sessions/c.jsonl\n") == 2 && parsed("perch-logs 100\n") == 0,"read the list of logs")
-    check(["../x.jsonl",".claude/projects/../../x.jsonl","/etc/x.jsonl",".claude/projects/a/b.txt",".claude/projects//b.jsonl",".ssh/a.jsonl"].allSatisfy{parsed("perch-logs 1\n+ 1 1 1 "+$0+"\na\n") == nil},"refuse files outside the log folders")
-    check(parsed("perch-logs 1\n+ 99999 1 1 .claude/projects/a/b.jsonl\nabc") == nil && parsed("perch-logs 1\n+ -4 1 1 .claude/projects/a/b.jsonl\nabc") == nil && parsed("hello") == nil,"refuse wrong lengths")
+    check(parsed("noise\nquindeo-logs 100\n+ 3 3 9 .claude/projects/a/b.jsonl\n{}\n\n= 5 9 .codex/sessions/c.jsonl\n") == 2 && parsed("quindeo-logs 100\n") == 0,"read the list of logs")
+    check(["../x.jsonl",".claude/projects/../../x.jsonl","/etc/x.jsonl",".claude/projects/a/b.txt",".claude/projects//b.jsonl",".ssh/a.jsonl"].allSatisfy{parsed("quindeo-logs 1\n+ 1 1 1 "+$0+"\na\n") == nil},"refuse files outside the log folders")
+    check(parsed("quindeo-logs 1\n+ 99999 1 1 .claude/projects/a/b.jsonl\nabc") == nil && parsed("quindeo-logs 1\n+ -4 1 1 .claude/projects/a/b.jsonl\nabc") == nil && parsed("hello") == nil,"refuse wrong lengths")
 
     // The stand-in runs the command here, with another home folder.
     let ssh = base+"/ssh-stand-in"
@@ -120,7 +120,7 @@ func testRemote() throws {
     #!/bin/sh
     while [ "$1" != -- ]; do shift; done; shift; host=$1; shift
     [ "$host" = devbox ] || { echo "ssh: Could not resolve hostname $host: nodename nor servname provided" >&2; exit 255; }
-    echo "$*" | grep -c PERCH_MANAGED_RUN >> '\(base)/calls'
+    echo "$*" | grep -c QUINDEO_MANAGED_RUN >> '\(base)/calls'
     HOME='\(there)' PATH=/usr/bin:/bin:/usr/sbin:/sbin exec /bin/sh -c "$*"
     """,run:true)
     try save(there+"/.local/bin/claude","""
@@ -276,10 +276,10 @@ func testPhone() throws {
     phone.newCode();let good = phone.code
     let paired = call("/api/pair",["code":good.prefix(4).lowercased()+" "+good.suffix(4),"name":"iPhone<b>"])
     let header = (paired.headers["Set-Cookie"] as? String) ?? ""
-    check(paired.status == 200 && ["__Host-perch=","Secure","HttpOnly","SameSite=Strict"].allSatisfy(header.contains) && phone.file.devices.first?.name == "iPhoneb" && phone.code.isEmpty,"pair with the code")
+    check(paired.status == 200 && ["__Host-quindeo=","Secure","HttpOnly","SameSite=Strict"].allSatisfy(header.contains) && phone.file.devices.first?.name == "iPhoneb" && phone.code.isEmpty,"pair with the code")
     cookie = header.components(separatedBy:";")[0]
-    try check(call("/api/pair",["code":good]).status == 403 && !(String(contentsOf:PhoneFile.file,encoding:.utf8)).contains(String(cookie.dropFirst(13))),"a code works once and the key isn't stored")
-    check(call("/api/state").status == 200 && call("/api/state",login:"other@example.com").status == 403 && call("/api/state",with:"__Host-perch="+String(repeating:"a",count:43)).status == 401,"the key works only for its owner")
+    try check(call("/api/pair",["code":good]).status == 403 && !(String(contentsOf:PhoneFile.file,encoding:.utf8)).contains(String(cookie.dropFirst("__Host-quindeo=".count))),"a code works once and the key isn't stored")
+    check(call("/api/state").status == 200 && call("/api/state",login:"other@example.com").status == 403 && call("/api/state",with:"__Host-quindeo="+String(repeating:"a",count:43)).status == 401,"the key works only for its owner")
 
     // Requests
     var said = [(Bool,[String:String])]()
@@ -358,7 +358,7 @@ func testPhone() throws {
     phone.turn(on:true);_ = waitUntil {if case .on = phone.state {return true};return false}
     let left = served(), old = phone.file.port
     phone.turn(on:false);_ = waitUntil {phone.file.routes == nil}
-    // As if Perch had crashed and another program took its port.
+    // As if Quindeo had crashed and another program took its port.
     var file = phone.file;file.enabled = true;file.routes = [old];file.devices = [.init(name:"Mine",key:"x",added:Date())];file.save()
     try left.write(toFile:base+"/served",atomically:true,encoding:.utf8)
     let other = PhoneServer();var took: Int?;other.answer = { _ in .error(200,"") };other.start(old) {took = $0}
@@ -394,7 +394,7 @@ func testPhone() throws {
     let key = Phone.random(32).web64
     file = PhoneFile();file.devices = [.init(name:"Old",key:Phone.hash(key),added:Date(timeIntervalSinceNow:-91*86400))];file.save()
     let aged = Phone();aged.turn(on:true);_ = waitUntil {if case .on = aged.state {return true};return false}
-    let call: PhoneServer.Call = {if case .call(let call) = PhoneServer.parse(Data("GET /api/state HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nCookie: __Host-perch=\(key)\r\n\r\n".utf8)) {return call};fatalError()}()
+    let call: PhoneServer.Call = {if case .call(let call) = PhoneServer.parse(Data("GET /api/state HTTP/1.1\r\nTailscale-User-Login: me@example.com\r\nCookie: __Host-quindeo=\(key)\r\n\r\n".utf8)) {return call};fatalError()}()
     check(aged.answer(call).status == 401,"a phone has to pair again after 90 days")
     aged.quit()
 }
@@ -412,7 +412,7 @@ func testHostile() throws {
     }
     func answer(_ text:String,clock:String = "$(date +%s)",time:String = "$(date +%s)",size:String? = nil) throws {
         try Data(text.utf8).write(to:URL(fileURLWithPath:base+"/log"))
-        try standIn("cat >/dev/null; echo \"perch-logs \(clock)\"; "+(text.isEmpty ? "":"echo \"+ \(text.utf8.count) \(size ?? String(text.utf8.count)) \(time) \(log)\"; cat '\(base)/log'; echo"))
+        try standIn("cat >/dev/null; echo \"quindeo-logs \(clock)\"; "+(text.isEmpty ? "":"echo \"+ \(text.utf8.count) \(size ?? String(text.utf8.count)) \(time) \(log)\"; cat '\(base)/log'; echo"))
     }
     func read() -> [Session]? { try? Remote.Mirror(Machine(host:"box")).read().get() }
     func user(_ id:String,_ folder:String = "/a") -> String { #"{"type":"user","cwd":"\#(folder)","sessionId":"\#(id)","message":{"role":"user","content":"hi"}}"#+"\n" }
@@ -464,7 +464,7 @@ func testHostile() throws {
     // Copies
     try answer(user("old-one"));_ = read()
     check(files.fileExists(atPath:base+"/Remote/box/"+log),"keep a copy while the log is recent")
-    try answer("");check(read()?.isEmpty == true && !files.fileExists(atPath:base+"/Remote/box/"+log),"a copy goes when the log went while Perch was closed")
+    try answer("");check(read()?.isEmpty == true && !files.fileExists(atPath:base+"/Remote/box/"+log),"a copy goes when the log went while Quindeo was closed")
     try answer(user("old-one"));_ = read()
     try files.setAttributes([.modificationDate:Date(timeIntervalSinceNow:-4*86400)],ofItemAtPath:base+"/Remote/box/"+log)
     try standIn("exit 255");_ = read()

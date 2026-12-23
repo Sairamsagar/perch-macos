@@ -67,13 +67,13 @@ final class CheckProcess {
         process.arguments = ["-lc",command]
         process.currentDirectoryURL = URL(fileURLWithPath:folder)
         // CI keeps test runners from waiting for changes or input.
-        process.environment = ProcessInfo.processInfo.environment.merging(Tool.environment.merging(["CI":"true","PERCH_CHECK":"1"]) { $1 }) { $1 }.merging(extra) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(Tool.environment.merging(["CI":"true","QUINDEO_CHECK":"1"]) { $1 }) { $1 }.merging(extra) { $1 }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = pipe
         do {try process.run()} catch {done(-1,error.localizedDescription,false);return}
         let timer = DispatchWorkItem { [weak self] in
-            self?.append("\nPerch stopped this check after \(Int(seconds/60)) minutes.\n")
+            self?.append("\nQuindeo stopped this check after \(Int(seconds/60)) minutes.\n")
             self?.end()
         }
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+seconds,execute:timer)
@@ -128,7 +128,7 @@ extension Store {
         runCheck(session,check,from:point,direct:direct)
     }
 
-    /// `direct` is a chat Perch runs, so a failure can go straight back.
+    /// `direct` is a chat Quindeo runs, so a failure can go straight back.
     func runCheck(_ session: Session,_ check: ProjectCheck,from point: RestorePoint?,direct: Bool) {
         let id = session.id, folder = session.folder
         checkProcesses[id]?.stop()

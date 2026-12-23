@@ -1,7 +1,7 @@
 import CoreServices
 import Foundation
 
-/// FSEvents batches writes from active providers without waking Perch to stat
+/// FSEvents batches writes from active providers without waking Quindeo to stat
 /// every transcript. A full refresh also repairs the index after dropped events.
 final class HistoryEvents {
     private var stream: FSEventStreamRef?

@@ -69,7 +69,7 @@ enum Issues {
 
     static let linearQuery = "query { viewer { assignedIssues(first: 50, filter: { state: { type: { nin: [\"completed\", \"canceled\", \"duplicate\"] } } }) { nodes { identifier title description url creator { name } } } } }"
     static func linear(_ data: Data) -> Result<[Issue],ChangeFailure> {
-        guard let answer = json(data) else {return .failure(ChangeFailure(message:"Linear gave no answer Perch understands."))}
+        guard let answer = json(data) else {return .failure(ChangeFailure(message:"Linear gave no answer Quindeo understands."))}
         // Linear can answer 200 and still report errors.
         if let error = answer.rows("errors").first {return .failure(ChangeFailure(message:"Linear answered: "+String(error.str("message").prefix(200))))}
         let rows = answer.obj("data").obj("viewer").obj("assignedIssues").rows("nodes")
@@ -88,13 +88,13 @@ enum Issues {
             let (data,response) = try await URLSession(configuration:.ephemeral).data(for:request)
             if let status = (response as? HTTPURLResponse)?.statusCode,status == 401 || status == 403 {return .failure(ChangeFailure(message:"Linear did not accept this key."))}
             return linear(data)
-        } catch {return .failure(ChangeFailure(message:"Perch could not reach Linear. "+error.localizedDescription))}
+        } catch {return .failure(ChangeFailure(message:"Quindeo could not reach Linear. "+error.localizedDescription))}
     }
 }
 
 /// The Linear key, which the user types. It is read only to list issues.
 enum LinearKey {
-    private static let query: [CFString:Any] = [kSecClass:kSecClassGenericPassword,kSecAttrService:"Perch Linear",kSecAttrAccount:"api-key"]
+    private static let query: [CFString:Any] = [kSecClass:kSecClassGenericPassword,kSecAttrService:"Quindeo Linear",kSecAttrAccount:"api-key"]
     static func read() -> String? {
         var item: CFTypeRef?
         guard SecItemCopyMatching(query.merging([kSecReturnData:true]) { $1 } as CFDictionary,&item) == errSecSuccess,let data = item as? Data else {return nil}
@@ -102,7 +102,7 @@ enum LinearKey {
     }
     static func save(_ key: String) -> Bool {
         delete()
-        return SecItemAdd(query.merging([kSecValueData:Data(key.utf8),kSecAttrLabel:"Perch: Linear API key"]) { $1 } as CFDictionary,nil) == errSecSuccess
+        return SecItemAdd(query.merging([kSecValueData:Data(key.utf8),kSecAttrLabel:"Quindeo: Linear API key"]) { $1 } as CFDictionary,nil) == errSecSuccess
     }
     static func delete() {SecItemDelete(query as CFDictionary)}
 }
@@ -198,7 +198,7 @@ struct IssuePicker: View {
     private var setup: some View {
         VStack(alignment:.leading,spacing:10) {
             Text("Connect Linear").font(.headline)
-            Text("Create a personal API key in Linear’s Security & access settings and paste it here. Perch keeps it in your Mac’s Keychain and uses it only to list the issues assigned to you.")
+            Text("Create a personal API key in Linear’s Security & access settings and paste it here. Quindeo keeps it in your Mac’s Keychain and uses it only to list the issues assigned to you.")
                 .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             SecureField("Personal API key",text:$key).textFieldStyle(.plain).padding(.horizontal,10).frame(height:32).surface(9)
             HStack {

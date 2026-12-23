@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Another sign-in for Claude Code or Codex, kept in its own settings folder. The CLI
-/// signs in and keeps its own credentials. Perch only names the folder.
+/// signs in and keeps its own credentials. Quindeo only names the folder.
 struct Account: Codable, Equatable, Identifiable {
     var agent: Agent
     var name: String
@@ -37,7 +37,7 @@ struct Account: Codable, Equatable, Identifiable {
         do {try FileManager.default.createDirectory(atPath:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             // One that was already there may be open to other accounts on this Mac.
             try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:folder)}
-        catch {return fail("Perch could not make \(folder).")}
+        catch {return fail("Quindeo could not make \(folder).")}
         return .success(Account(agent:agent,name:name,folder:folder))
     }
 
@@ -45,7 +45,7 @@ struct Account: Codable, Equatable, Identifiable {
     static func signIn(_ agent: Agent,_ folder: String?,binary: String) -> String {
         prefix(agent,folder)+quoteShell(binary)+(agent == .claude ? " auth login":" login")
     }
-    /// Asks the CLI, which answers with its exit status. Its text can hold an address, so Perch ignores it.
+    /// Asks the CLI, which answers with its exit status. Its text can hold an address, so Quindeo ignores it.
     static func signedIn(_ agent: Agent,_ folder: String?,binary: String) -> Bool? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath:binary)
@@ -60,7 +60,7 @@ struct Account: Codable, Equatable, Identifiable {
     }
 }
 
-/// One sign-in whose limits Perch follows. The key of the main one is the CLI's name.
+/// One sign-in whose limits Quindeo follows. The key of the main one is the CLI's name.
 struct PlanSource: Identifiable, Equatable {
     let agent: Agent
     var account: Account?
@@ -159,7 +159,7 @@ struct AccountsView: View {
                     Button("Cancel") {adding = false;name = ""}.buttonStyle(Press())
                     Button("Add",action:add).buttonStyle(Press(primary:true)).disabled(name.trimmingCharacters(in:.whitespaces).isEmpty)
                 }
-                Text(problem.isEmpty ? "The account gets its own settings folder, so your instructions, skills and connectors for \(agent.short) don’t carry over. Use accounts you are allowed to use. Perch never switches accounts to get around a limit.":problem)
+                Text(problem.isEmpty ? "The account gets its own settings folder, so your instructions, skills and connectors for \(agent.short) don’t carry over. Use accounts you are allowed to use. Quindeo never switches accounts to get around a limit.":problem)
                     .font(.caption).foregroundStyle(problem.isEmpty ? muted:amber).fixedSize(horizontal:false,vertical:true)
             }
         }.padding(13).frame(maxWidth:.infinity,alignment:.leading).surface(12)
@@ -178,7 +178,7 @@ struct AccountsView: View {
                 Spacer(minLength:4)
                 if signedIn == false {Button("Check again") {store.checkSignIn(account)}.buttonStyle(Press())}
                 Glyph("folder","Show \(account.folder.replacingOccurrences(of:home,with:"~"))") {NSWorkspace.shared.open(URL(fileURLWithPath:account.folder))}
-                Glyph("xmark","Remove this account from Perch") {removing = removing == account.id ? "":account.id}
+                Glyph("xmark","Remove this account from Quindeo") {removing = removing == account.id ? "":account.id}
             }
             if signedIn == false,let binary = store.providerPaths[agent] {
                 HStack(spacing:8) {
@@ -189,7 +189,7 @@ struct AccountsView: View {
             }
             if removing == account.id {
                 HStack(spacing:8) {
-                    Text("Perch forgets this account and its projects use the main one. The folder and its sign-in stay on your Mac.").font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Text("Quindeo forgets this account and its projects use the main one. The folder and its sign-in stay on your Mac.").font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:4)
                     Button("Remove") {store.removeAccount(account);removing = ""}.buttonStyle(Press())
                 }
@@ -218,7 +218,7 @@ struct AccountMenu: View {
                         Text((chosen?.name ?? agent.short+", main account").shortened(32)).fontWeight(.semibold).lineLimit(1)
                         Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                     }.contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Perch remembers this for the project")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Quindeo remembers this for the project")
             }
         }
     }

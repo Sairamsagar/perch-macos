@@ -61,14 +61,14 @@ enum Cleanup {
 }
 
 extension Store {
-    /// Sessions that something in Perch still needs.
+    /// Sessions that something in Quindeo still needs.
     var keptSessions: Set<String> {
         var kept = Set(local.queue.map(\.session.id)+(local.tasks ?? []).map(\.session)+owned.values.map(\.id)+requests.map(\.sessionID)+(local.pulls ?? []).map(\.session)+(local.pins ?? [])+(local.contests ?? []).flatMap(\.entries))
         for session in sessions where session.status == .working || stoppedAtLimit(session) {kept.insert(session.id)}
         return kept
     }
     func findOld(days: Int,_ done: @escaping ([OldSession])->Void) {
-        #if PERCH_PREVIEW
+        #if QUINDEO_PREVIEW
         return done([(Agent.claude,"Split the import job into smaller steps","/Projects/Harbor",OldSession.Reason.old,412.0,96.0),(.codex,"Find the flaky snapshot test","/Projects/Tide",.old,131,120),(.claude,"Try the new prompt","/private/tmp/try",.test,3.1,12),(.claude,"","/Projects/Orchard-copy",.gone,0.4,40)].enumerated().map { index,row in
             OldSession(id:"\(index)",agent:row.0,file:URL(fileURLWithPath:"/"),title:row.1,folder:row.2,time:Date(timeIntervalSinceNow:-row.5*86400),bytes:Int64(row.4*1_000_000),reason:row.3)
         })
@@ -119,7 +119,7 @@ struct CleanupView: View {
                 Text("Unused for").foregroundStyle(muted)
                 ForEach(Cleanup.ages,id:\.self) { age in Button("\(age) days") {days = age;load()}.buttonStyle(Press(primary:days == age)) }
             }
-            Text("Old, test and empty sessions of Claude Code and Codex. Sessions that Perch still needs aren’t listed.").font(.caption).foregroundStyle(muted)
+            Text("Old, test and empty sessions of Claude Code and Codex. Sessions that Quindeo still needs aren’t listed.").font(.caption).foregroundStyle(muted)
             if !result.isEmpty {Text(verbatim:result).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)}
             if found == nil || busy {ProgressView().controlSize(.small).frame(maxWidth:.infinity,maxHeight:.infinity)}
             else if list.isEmpty {Text("Nothing to clean up.").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)}

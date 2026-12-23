@@ -151,7 +151,7 @@ final class PanelMotion {
         }
         viewport.track = { [weak self] in
             guard let self,self.destination != .open,self.store.peekEnabled else {return}
-            #if PERCH_MOTION
+            #if QUINDEO_MOTION
             self.observeTracking?(self.window.frame.contains(NSEvent.mouseLocation))
             #endif
             self.hover.track()
@@ -201,14 +201,14 @@ final class PanelMotion {
     private func position(_ mode:Mode) {
         var rect:CGRect
         switch mode {case .open:rect = large.frame;case .peek:rect = peek.frame;case .compact:rect = small.frame}
-        #if PERCH_MOTION
+        #if QUINDEO_MOTION
         rect = rect.offsetBy(dx:testOffset.x,dy:testOffset.y)
         #endif
         if window.frame != rect {window.setFrame(rect,display:false)}
         // Keep every path in one coordinate system fixed to the open tray, even
         // when a rapid click promotes a half-open peek into the main panel.
         var tray = large.frame
-        #if PERCH_MOTION
+        #if QUINDEO_MOTION
         tray = tray.offsetBy(dx:testOffset.x,dy:testOffset.y)
         #endif
         stage.setFrameOrigin(CGPoint(x:tray.minX-rect.minX,y:rect.maxY-tray.maxY))
@@ -301,7 +301,7 @@ final class PanelMotion {
         animation.timingFunction = CAMediaTimingFunction(name:visible ? .easeInEaseOut:.easeOut)
         layer.add(animation,forKey:"reveal")
     }
-    #if PERCH_MOTION
+    #if QUINDEO_MOTION
     private var testOffset = CGPoint.zero
     var observeTracking:((Bool)->Void)?
     @discardableResult

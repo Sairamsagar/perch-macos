@@ -17,12 +17,12 @@ struct RestorePoint: Identifiable, Codable, Equatable {
     var tree = ""
 }
 
-/// Saves restore points in Perch's own Git store. The project's branch,
+/// Saves restore points in Quindeo's own Git store. The project's branch,
 /// staged files, history and object store are never written.
 enum RestorePoints {
     static let largestFile = 25_000_000, largestTotal = 500_000_000, mostFiles = 200_000
     static let kept = 60, keptDays = 14.0
-    static let queue = DispatchQueue(label:"perch.restore",qos:.userInitiated)
+    static let queue = DispatchQueue(label:"quindeo.restore",qos:.userInitiated)
     static var base: String {Bridge.directory+"/Restore"}
     static var enabled: Bool {
         get {!UserDefaults.standard.bool(forKey:"skipRestorePoints")}
@@ -117,7 +117,7 @@ enum RestorePoints {
 
     private static func save(_ shadow: Shadow,_ point: RestorePoint) -> Bool {
         guard let message = try? JSONEncoder().encode(point) else {return false}
-        let author = ["GIT_AUTHOR_NAME":"Perch","GIT_AUTHOR_EMAIL":"perch@localhost","GIT_COMMITTER_NAME":"Perch","GIT_COMMITTER_EMAIL":"perch@localhost"]
+        let author = ["GIT_AUTHOR_NAME":"Quindeo","GIT_AUTHOR_EMAIL":"quindeo@localhost","GIT_COMMITTER_NAME":"Quindeo","GIT_COMMITTER_EMAIL":"quindeo@localhost"]
         guard let commit = Git.text(shadow.git(["commit-tree",point.tree,"-F","-"],environment:author,input:message)),!commit.isEmpty else {return false}
         return shadow.git(["update-ref","refs/points/"+point.id,commit])?.status == 0
     }
@@ -134,10 +134,10 @@ enum RestorePoints {
 
     /// Saves the current files before a small undo, and says which new files were too large for it. Call on `queue`.
     static func safety(_ folder: String,session: String,agent: String,_ label: String) -> Result<[String],ChangeFailure> {
-        guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Perch could not read this project’s files."))}
+        guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Quindeo could not read this project’s files."))}
         var point = RestorePoint(session:session,agent:agent,prompt:String(label.prefix(300)),skipped:now.skipped,undo:true,tree:now.tree)
         point.head = Git.text(Git.read(shadow.root,["rev-parse","--verify","--quiet","HEAD"])) ?? ""
-        guard save(shadow,point) else {return .failure(ChangeFailure(message:"Perch could not save the current files, so nothing was changed."))}
+        guard save(shadow,point) else {return .failure(ChangeFailure(message:"Quindeo could not save the current files, so nothing was changed."))}
         prune(shadow)
         return .success(now.skipped)
     }
@@ -165,7 +165,7 @@ enum RestorePoints {
 
     static func preview(_ folder: String,_ point: RestorePoint) -> Result<Preview,ChangeFailure> {
         queue.sync {
-            guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Perch could not read this project’s files."))}
+            guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Quindeo could not read this project’s files."))}
             guard let diff = shadow.git(["diff","--no-ext-diff","--no-textconv","--no-color","--no-renames","--src-prefix=a/","--dst-prefix=b/","--unified=3",now.tree,point.tree,"--"],limit:GitReader.maximumOutput),
                   diff.status == 0 || diff.truncated else {return .failure(ChangeFailure(message:"This restore point can’t be read any more."))}
             let kept = Set(point.skipped)
@@ -180,7 +180,7 @@ enum RestorePoints {
     /// file that isn't in that save is never overwritten or deleted.
     static func restore(_ folder: String,_ point: RestorePoint,expecting tree: String) -> Result<Outcome,ChangeFailure> {
         queue.sync {
-            guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Perch could not read this project’s files."))}
+            guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Quindeo could not read this project’s files."))}
             guard now.tree == tree else {return .failure(ChangeFailure(message:"The files changed after this preview. Look at the new preview before you undo."))}
             guard let list = Git.names(shadow.git(["diff","--no-ext-diff","--no-renames","--name-status","-z",now.tree,point.tree,"--"])) else {
                 return .failure(ChangeFailure(message:"This restore point can’t be read any more."))
@@ -204,7 +204,7 @@ enum RestorePoints {
             }
             var safety = RestorePoint(session:point.session,agent:point.agent,prompt:"Before undo: "+point.prompt,skipped:now.skipped,undo:true,tree:now.tree)
             safety.head = Git.text(Git.read(shadow.root,["rev-parse","--verify","--quiet","HEAD"])) ?? ""
-            guard save(shadow,safety) else {return .failure(ChangeFailure(message:"Perch could not save the current files, so nothing was changed."))}
+            guard save(shadow,safety) else {return .failure(ChangeFailure(message:"Quindeo could not save the current files, so nothing was changed."))}
 
             var outcome = Outcome()
             let keep = Set(point.skipped)
@@ -273,7 +273,7 @@ struct RestoreView: View {
             }
             if let chosen {review(chosen)}
             else if points.isEmpty {
-                Text(loading ? "Reading restore points…":RestorePoints.enabled ? "No restore points yet. Perch saves one before each turn of a chat started here, and of a terminal agent connected in Settings. The folder must be a Git project.":"Restore points are off. Turn them on in Settings.")
+                Text(loading ? "Reading restore points…":RestorePoints.enabled ? "No restore points yet. Quindeo saves one before each turn of a chat started here, and of a terminal agent connected in Settings. The folder must be a Git project.":"Restore points are off. Turn them on in Settings.")
                     .foregroundStyle(muted).multilineTextAlignment(.center).padding(.horizontal,30).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {

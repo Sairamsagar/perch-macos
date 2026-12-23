@@ -12,7 +12,7 @@ struct Machine: Codable, Equatable, Identifiable {
 /// user's keys and settings. A folder there is written "host:/path", which no local
 /// file operation accepts, so a feature for local files can't touch the wrong project.
 enum Remote {
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     static var ssh = "/usr/bin/ssh"
     static var store = Bridge.directory+"/Remote"
     #else
@@ -58,7 +58,7 @@ enum Remote {
         command -v \(quoteShell(command[0])) >/dev/null || { echo "\(command[0]) is not installed on that computer." >&2; exit 1; }
         up() { [ -d "/proc/$1" ] || ps -p "$1" >/dev/null 2>&1; }
         p=$PPID; if up "$p"; then (while up "$p" && up $$; do sleep 1; done; kill $$) </dev/null >/dev/null 2>&1 & fi
-        PERCH_MANAGED_RUN=1 exec \(command.map(quoteShell).joined(separator:" "))
+        QUINDEO_MANAGED_RUN=1 exec \(command.map(quoteShell).joined(separator:" "))
         """
     }
     /// Continues a session in the user's own Terminal.
@@ -69,24 +69,24 @@ enum Remote {
     /// The real path of a folder, and whether the agent is there.
     static func check(_ host: String,_ path: String,_ agent: Agent) -> Result<String,ChangeFailure> {
         let script = paths+"""
-        cd \(place(path)) 2>/dev/null || { echo "perch: The folder is not there."; exit 0; }
-        command -v \(agent.cli) >/dev/null || { echo "perch: \(agent.rawValue) is not installed there."; exit 0; }
-        echo "perch-folder:$(pwd -P)"
+        cd \(place(path)) 2>/dev/null || { echo "quindeo: The folder is not there."; exit 0; }
+        command -v \(agent.cli) >/dev/null || { echo "quindeo: \(agent.rawValue) is not installed there."; exit 0; }
+        echo "quindeo-folder:$(pwd -P)"
         """
         return ask(host,script,seconds:25).flatMap { text in
             for line in text.components(separatedBy:"\n") {
-                if line.hasPrefix("perch: ") {return .failure(ChangeFailure(message:String(line.dropFirst(7))))}
-                if line.hasPrefix("perch-folder:/") {return .success(String(line.dropFirst(13)))}
+                if line.hasPrefix("quindeo: ") {return .failure(ChangeFailure(message:String(line.dropFirst("quindeo: ".count))))}
+                if line.hasPrefix("quindeo-folder:/") {return .success(String(line.dropFirst("quindeo-folder:".count)))}
             }
-            return .failure(ChangeFailure(message:"The other computer gave no answer Perch can read."))
+            return .failure(ChangeFailure(message:"The other computer gave no answer Quindeo can read."))
         }
     }
     /// The agents installed there.
     static func probe(_ host: String) -> Result<[Agent],ChangeFailure> {
-        ask(host,paths+"echo perch-ready; for a in claude codex; do command -v $a >/dev/null && echo \"perch-has:$a\"; done; exit 0",seconds:25).flatMap { text in
+        ask(host,paths+"echo quindeo-ready; for a in claude codex; do command -v $a >/dev/null && echo \"quindeo-has:$a\"; done; exit 0",seconds:25).flatMap { text in
             let lines = text.components(separatedBy:"\n")
-            guard lines.contains("perch-ready") else {return .failure(ChangeFailure(message:"The other computer gave no answer Perch can read."))}
-            return .success(agents.filter { lines.contains("perch-has:"+$0.cli) })
+            guard lines.contains("quindeo-ready") else {return .failure(ChangeFailure(message:"The other computer gave no answer Quindeo can read."))}
+            return .success(agents.filter { lines.contains("quindeo-has:"+$0.cli) })
         }
     }
     private static func ask(_ host: String,_ script: String,seconds: Double) -> Result<String,ChangeFailure> {
@@ -99,7 +99,7 @@ enum Remote {
     static func reason(_ text: String,_ host: String) -> String {
         let said = text.lowercased()
         if said.contains("host key verification failed") || said.contains("no matching host key") {return "This Mac doesn’t know \(host) yet, or its key changed. Run ssh \(host) in Terminal once and check its answer."}
-        if said.contains("permission denied") {return "\(host) refused the sign-in. Perch needs an SSH key that works without typing a password."}
+        if said.contains("permission denied") {return "\(host) refused the sign-in. Quindeo needs an SSH key that works without typing a password."}
         if said.contains("could not resolve") {return "No computer named \(host) was found."}
         if ["timed out","refused","unreachable","no route","closed by"].contains(where:said.contains) {return "\(host) can’t be reached right now."}
         let last = text.components(separatedBy:"\n").last { !$0.trimmingCharacters(in:.whitespaces).isEmpty } ?? ""
@@ -113,7 +113,7 @@ enum Remote {
     private static let list = """
     cd "$HOME" || exit 1
     known="$(cat)"
-    echo "perch-logs $(date +%s)"
+    echo "quindeo-logs $(date +%s)"
     files="$(find .codex/sessions .claude/projects -type f -name '*.jsonl' ! -path '*/subagents/*' -mtime -3 2>/dev/null)"
     [ -n "$files" ] || exit 0
     printf '%s\\n' "$files" | tr '\\n' '\\0' | xargs -0 ls -t 2>/dev/null | head -n \(mostFiles) | while IFS= read -r f; do
@@ -129,7 +129,7 @@ enum Remote {
 
     /// Reads the answer. The other computer is not trusted to name files outside its log folders.
     static func logs(_ data: Data) -> (clock: Int,logs: [Log])? {
-        guard let start = data.range(of:Data("perch-logs ".utf8)) else {return nil}
+        guard let start = data.range(of:Data("quindeo-logs ".utf8)) else {return nil}
         var place = start.upperBound, logs = [Log]()
         func line() -> String? {
             guard place < data.endIndex,let end = data[place...].firstIndex(of:10) else {return nil}
@@ -172,7 +172,7 @@ enum Remote {
             try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
             history = History(base:folder.path)
         }
-        /// Removes copies the list no longer has, or that are older than it goes back. Perch may have been closed since.
+        /// Removes copies the list no longer has, or that are older than it goes back. Quindeo may have been closed since.
         private func prune(_ keep: ([String:Log])? = nil) {
             let files = FileManager.default, oldest = Date(timeIntervalSinceNow:-3*86400)
             for name in files.enumerator(atPath:folder.path)?.allObjects as? [String] ?? [] where name.hasSuffix(".jsonl") {
@@ -190,7 +190,7 @@ enum Remote {
                 return .failure(ChangeFailure(message:"\(machine.host) took too long to answer."))
             }
             guard result.status == 0 else {return .failure(ChangeFailure(message:reason(String(decoding:result.output.suffix(4000),as:UTF8.self),machine.host)))}
-            guard let answer = logs(result.output) else {return .failure(ChangeFailure(message:"\(machine.host) gave no answer Perch can read."))}
+            guard let answer = logs(result.output) else {return .failure(ChangeFailure(message:"\(machine.host) gave no answer Quindeo can read."))}
             // Clocks differ. Whether an agent is working depends on how old its log is.
             let drift = Int(Date().timeIntervalSince1970)-answer.clock
             let files = FileManager.default
@@ -214,7 +214,7 @@ enum Remote {
                 return session
             })
         }
-        /// Deletes only the copies Perch made.
+        /// Deletes only the copies Quindeo made.
         func forget() {try? FileManager.default.removeItem(at:folder)}
     }
 }
@@ -403,7 +403,7 @@ struct MachinesView: View {
                     Button("Cancel") {adding = false;host = ""}.buttonStyle(Press())
                     Button("Add",action:add).buttonStyle(Press(primary:true)).disabled(host.trimmingCharacters(in:.whitespaces).isEmpty)
                 }
-                Text(problem.isEmpty ? "Perch uses your Mac’s SSH keys and settings, never a password. The agents must be installed and signed in there. Perch keeps private copies of session logs from the last 3 days on this Mac.":problem)
+                Text(problem.isEmpty ? "Quindeo uses your Mac’s SSH keys and settings, never a password. The agents must be installed and signed in there. Quindeo keeps private copies of session logs from the last 3 days on this Mac.":problem)
                     .font(.caption).foregroundStyle(problem.isEmpty ? muted:amber).fixedSize(horizontal:false,vertical:true)
             }
         }.onAppear {for machine in store.machines where store.machineStates[machine.host]?.agents == nil {store.checkMachine(machine)}}
@@ -426,7 +426,7 @@ struct MachinesView: View {
             }
             if removing == machine.id {
                 HStack(spacing:8) {
-                    Text("Perch forgets this computer and deletes its copies of the logs from this Mac. Nothing changes over there.").font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Text("Quindeo forgets this computer and deletes its copies of the logs from this Mac. Nothing changes over there.").font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:4)
                     Button("Remove") {store.removeMachine(machine);removing = ""}.buttonStyle(Press())
                 }

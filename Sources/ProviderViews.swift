@@ -149,7 +149,7 @@ struct ProviderDetails:View {
                 if path != nil,Account.agents.contains(agent) {AccountsView(store:store,agent:agent)}
                 Caption("Connection")
                 if let path {
-                    Text("Run the CLI in Terminal to sign in if needed. Perch uses its current account unless you choose another for a project.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                    Text("Run the CLI in Terminal to sign in if needed. Quindeo uses its current account unless you choose another for a project.").font(.callout).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                     HStack {
                         Text(path.replacingOccurrences(of:home,with:"~")).font(.system(size:11.5,design:.monospaced)).lineLimit(1).truncationMode(.middle).help(path)
                         Spacer()
@@ -251,7 +251,7 @@ extension Panel {
                     Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())
                 }
             }
-            if store.machine != nil {Text("The agent runs there with that account’s permissions, and its requests come to Perch. Changes, undo, tests and pull requests work only for projects on this Mac.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
+            if store.machine != nil {Text("The agent runs there with that account’s permissions, and its requests come to Quindeo. Changes, undo, tests and pull requests work only for projects on this Mac.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)}
             else if !store.installed.contains(store.agent) {
                 Button("Set up "+store.agent.rawValue){store.choose(store.agent)}.buttonStyle(Press())
             } else {

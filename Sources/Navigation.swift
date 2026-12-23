@@ -111,7 +111,7 @@ struct Crown:View {
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
                 if !layout.expanded && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
-                    Text("Perch").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
+                    Text("Quindeo").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
                     Spacer(minLength:0)
                 }
             }.font(layout.expanded ? nil:.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)

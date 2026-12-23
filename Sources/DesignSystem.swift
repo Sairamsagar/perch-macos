@@ -13,7 +13,7 @@ let canvas = Color(red:0.046,green:0.050,blue:0.062)
 enum Artwork {
     static let all:[String:NSImage] = {
         let root = Bundle.main.resourceURL!.appendingPathComponent("Assets")
-        let names = Agent.allCases.map{"Providers/"+$0.cli} + ["Perch"]
+        let names = Agent.allCases.map{"Providers/"+$0.cli} + ["Quindeo"]
         var result = [String:NSImage]()
         for name in names {
             // CoreSVG renders the Antigravity filter mask at low resolution.
@@ -26,7 +26,7 @@ enum Artwork {
     }()
 }
 struct Mark:View {
-    var name:String = "Perch"
+    var name:String = "Quindeo"
     var size:CGFloat = 22
     var body:some View {
         Group {
@@ -107,7 +107,7 @@ extension View {
 /// Gives a page exactly the room there is. A page that needs more can't widen the panel, so nothing else moves or gets cut off.
 struct Fitted: Layout {
     var name = ""
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     /// Pages that asked for more width than they got, with the difference.
     nonisolated(unsafe) static var wide = [String:CGFloat]()
     #endif
@@ -120,7 +120,7 @@ struct Fitted: Layout {
     }
     func placeSubviews(in bounds: CGRect,proposal: ProposedViewSize,subviews: Subviews,cache: inout ()) {
         for view in subviews {
-            #if PERCH_TEST
+            #if QUINDEO_TEST
             let more = view.sizeThatFits(ProposedViewSize(bounds.size)).width-bounds.width
             if more > 0.5,bounds.width > 0 {Self.wide[name] = max(more,Self.wide[name] ?? 0)}
             #endif

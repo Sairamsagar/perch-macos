@@ -1,6 +1,6 @@
 import Foundation
 
-/// Installer used only after a user confirms the settings change in Perch.
+/// Installer used only after a user confirms the settings change in Quindeo.
 struct Connections {
     let base: String
     init(base: String = home) { self.base = base }
@@ -8,7 +8,7 @@ struct Connections {
         var errorDescription: String? { "Unsupported settings file. Use Copy to merge the hook manually." }
     }
     func path(_ agent:Agent)->URL {
-        URL(fileURLWithPath:base).appendingPathComponent(agent.settings ?? ".perch-unsupported")
+        URL(fileURLWithPath:base).appendingPathComponent(agent.settings ?? ".quindeo-unsupported")
     }
     func read(_ agent:Agent) throws -> (Data?,JSON) {
         guard agent.settings != nil else { throw Invalid() }
@@ -73,11 +73,11 @@ struct Connections {
         let fm = FileManager.default, url = path(agent)
         let data = try JSONSerialization.data(withJSONObject:settings,options:[.sortedKeys,.prettyPrinted,.withoutEscapingSlashes]) + Data([10])
         try fm.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        let staging = url.deletingLastPathComponent().appendingPathComponent(".perch-\(UUID().uuidString).tmp")
+        let staging = url.deletingLastPathComponent().appendingPathComponent(".quindeo-\(UUID().uuidString).tmp")
         guard fm.createFile(atPath:staging.path,contents:data,attributes:[.posixPermissions:0o600]) else { throw Invalid() }
         defer { if fm.fileExists(atPath:staging.path) { try? fm.removeItem(at:staging) } }
         if let before {
-            let backup = url.appendingPathExtension("perch-\(UUID().uuidString).bak")
+            let backup = url.appendingPathExtension("quindeo-\(UUID().uuidString).bak")
             guard fm.createFile(atPath:backup.path,contents:before,attributes:[.posixPermissions:0o600]), try Data(contentsOf:backup) == before else { throw Invalid() }
         }
         guard try read(agent).0 == before else { throw Invalid() }

@@ -50,7 +50,7 @@ extension Store {
     func play(_ kind: AlertKind) {
         guard let name = sounds[kind] else {return}
         NSSound(named:NSSound.Name(name))?.play()
-        #if PERCH_TEST
+        #if QUINDEO_TEST
         played.append(kind)
         #endif
     }
@@ -106,7 +106,7 @@ struct SoundSettings: View {
                 Spacer()
                 Toggle("Stay quiet when you’re already looking at that agent",isOn:$store.quietWhenLooking).labelsHidden()
             }
-            Text("A question from Terminal waits two minutes. Perch counts down and plays its sound again for the last 30 seconds.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            Text("A question from Terminal waits two minutes. Quindeo counts down and plays its sound again for the last 30 seconds.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
         }
     }
 }

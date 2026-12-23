@@ -2,11 +2,11 @@ import SwiftUI
 
 /// Agents such as Claude Code run a project's own hooks and tools as soon as a
 /// chat starts. In Terminal they ask about a new folder first. Started by an app
-/// they don't, so Perch asks.
+/// they don't, so Quindeo asks.
 struct TrustAsk {
     /// Where a link leads, so the answer is for the folder that was shown.
     let folder: String
-    /// The project's own agent settings, as far as Perch can see them.
+    /// The project's own agent settings, as far as Quindeo can see them.
     var found = [String]()
     let then: ()->Void
 
@@ -99,7 +99,7 @@ struct TrustView: View {
                 Label("This project has its own agent settings: "+ask.found.joined(separator:", "),systemImage:"exclamationmark.triangle")
                     .font(.callout).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
             }
-            Text("Perch asks once for each folder. You can take it back in Settings.").font(.caption).foregroundStyle(muted)
+            Text("Quindeo asks once for each folder. You can take it back in Settings.").font(.caption).foregroundStyle(muted)
             Spacer(minLength:1)
             HStack {
                 Button("Don’t start") {store.answerTrust(false)}.buttonStyle(Press())

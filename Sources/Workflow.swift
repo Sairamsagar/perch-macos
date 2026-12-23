@@ -18,7 +18,7 @@ struct Turn:Identifiable,Codable {
     /// Waits for a plan limit to open again. Optional, so older queues decode.
     var resume: Bool?
     static let goOn = "Continue where you left off."
-    /// Perch wrote this one, to go on after a limit. Words the user changed are theirs.
+    /// Quindeo wrote this one, to go on after a limit. Words the user changed are theirs.
     var automatic: Bool { (resume == true || at != nil) && text == Self.goOn && image == nil }
     enum Action {case wait,hold,deliver}
     func action(_ s:Session,at now:Date) -> Action {
@@ -93,7 +93,7 @@ struct LocalStateFile:Codable {
     var contests: [Contest]?
     /// Sessions whose latest turn only planned.
     var planned: [String]?
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
     static var file:URL {URL(fileURLWithPath:Bridge.directory+"/activity.json")}
@@ -232,7 +232,7 @@ extension Store {
         local.queue.append(Turn(session:s,text:Turn.goOn,at:limit.reset.addingTimeInterval(60)))
         local.save();notice = "Autopilot armed";scheduleQueueCheck()
     }
-    /// A chat that went on by itself, or that the user continued elsewhere, needs no push from Perch.
+    /// A chat that went on by itself, or that the user continued elsewhere, needs no push from Quindeo.
     func dropContinued() {
         let before = local.queue.count
         local.queue.removeAll { turn in

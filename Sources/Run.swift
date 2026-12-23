@@ -18,7 +18,7 @@ struct Request: Identifiable {
     var edits = [ChangedFile]()
     /// A plan the agent wants to carry out.
     var plan = ""
-    /// When the agent stops waiting for Perch and asks in its own window.
+    /// When the agent stops waiting for Quindeo and asks in its own window.
     var expires: Date?
     static let lastCall = 30.0
     var decide: (Bool,[String:String])->Void
@@ -107,7 +107,7 @@ final class Run {
         p.standardInput = input; p.standardOutput = output; p.standardError = err
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = ([Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS").path]+searchPaths).joined(separator:":") + ":" + (env["PATH"] ?? "")
-        env["PERCH_MANAGED_RUN"] = "1"
+        env["QUINDEO_MANAGED_RUN"] = "1"
         if session.agent == .droid {env["DROID_DISABLE_AUTO_UPDATE"] = "true";env["FACTORY_DROID_AUTO_UPDATE_ENABLED"] = "false"}
         env.merge(extra) { _, new in new }
         env.merge(Account.environment(session.agent,session.account)) { _, new in new }
@@ -135,7 +135,7 @@ final class Run {
         }
         if let resume = resume ?? fork?.session.id,resume.hasPrefix("-") || resume.isEmpty {finish(.failed,"Invalid session identifier.");return}
         if let remote {p.arguments = Remote.arguments(remote.host,Remote.launch(remote.path,[session.agent.cli]+(p.arguments ?? [])))}
-        let writer = DispatchQueue(label:"perch.input")
+        let writer = DispatchQueue(label:"quindeo.input")
         send = { [weak self] message in
             guard let bytes = try? JSONSerialization.data(withJSONObject:message,options:[.withoutEscapingSlashes]) else { return }
             writer.async {
@@ -173,11 +173,11 @@ final class Run {
     }
     func begin() {
         if session.agent.acp != nil {
-            send(["jsonrpc":"2.0","id":1,"method":"initialize","params":["protocolVersion":1,"clientCapabilities":JSON(),"clientInfo":["name":"perch","version":appVersion]] as JSON])
+            send(["jsonrpc":"2.0","id":1,"method":"initialize","params":["protocolVersion":1,"clientCapabilities":JSON(),"clientInfo":["name":"quindeo","version":appVersion]] as JSON])
             return
         }
         if session.agent == .codex {
-            send(["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion],"capabilities":["experimentalApi":true]] as JSON])
+            send(["id":1,"method":"initialize","params":["clientInfo":["name":"quindeo","title":"Quindeo","version":appVersion],"capabilities":["experimentalApi":true]] as JSON])
         } else {
             guard let content = content(prompt+places,image) else { finish(.failed,"Choose a readable image under 5 MB."); return }
             send(["type":"user","message":["role":"user","content":content] as JSON,"parent_tool_use_id":NSNull(),"session_id":resume ?? ""])
@@ -406,7 +406,7 @@ final class Run {
         guard session.host != nil,id != session.id else {session.id = id;return true}
         guard Remote.validID(id),!taken(id) else {
             session.resumable = false
-            finish(.failed,"The other computer answered with a session ID Perch can’t use.")
+            finish(.failed,"The other computer answered with a session ID Quindeo can’t use.")
             return false
         }
         session.id = id
@@ -435,7 +435,7 @@ final class Run {
                 var updated = input
                 if allow && name == "ExitPlanMode" { self?.planning = false }
                 if !qs.isEmpty { updated["answers"] = values }
-                let verdict: JSON = allow ? ["behavior":"allow","updatedInput":updated] : ["behavior":"deny","message":values["__denial"] ?? "Declined in Perch"]
+                let verdict: JSON = allow ? ["behavior":"allow","updatedInput":updated] : ["behavior":"deny","message":values["__denial"] ?? "Declined in Quindeo"]
                 return ["type":"control_response","response":["subtype":"success","request_id":id,"response":verdict] as JSON]
             }
         case "system": if !msg.str("model").isEmpty { session.model = msg.str("model") }

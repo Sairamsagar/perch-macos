@@ -4,7 +4,9 @@ import UniformTypeIdentifiers
 /// The user's preferences as a file, for a new Mac or a reset. It never holds anything that gives permission or runs by itself:
 /// no trusted folders, always-allow rules, accounts, computers, checks, setup commands, jobs or automatic continuing.
 struct SettingsFile: Codable, Equatable {
-    var perch = 1
+    var quindeo: Int? = 1
+    /// What the app wrote here when it was called Perch.
+    var perch: Int?
     var peek: Bool?
     var hoverDelay: Double?
     var trackPlans: Bool?
@@ -26,7 +28,7 @@ struct SettingsFile: Codable, Equatable {
     var spaces: [Space]?
 
     static func read(_ data: Data) -> SettingsFile? {
-        guard data.count < 2_000_000,let file = try? JSONDecoder().decode(Self.self,from:data),file.perch == 1 else {return nil}
+        guard data.count < 2_000_000,let file = try? JSONDecoder().decode(Self.self,from:data),(file.quindeo ?? file.perch) == 1 else {return nil}
         return file
     }
     var data: Data {
@@ -110,13 +112,13 @@ struct BackupSetting: View {
     }
     private func save() {
         let chooser = NSSavePanel()
-        chooser.nameFieldStringValue = "Perch settings.json"
+        chooser.nameFieldStringValue = "Quindeo settings.json"
         guard let url = panel(chooser) else {return}
         do {try store.settingsFile.data.write(to:url,options:.atomic);message = "Saved."} catch {message = "Couldn’t save it there."}
     }
     private func load() {
         guard let url = panel(NSOpenPanel()) else {return}
-        guard let size = (try? url.resourceValues(forKeys:[.fileSizeKey]))?.fileSize,size < 2_000_000,let file = (try? Data(contentsOf:url)).flatMap(SettingsFile.read) else {message = "That isn’t a Perch settings file.";return}
+        guard let size = (try? url.resourceValues(forKeys:[.fileSizeKey]))?.fileSize,size < 2_000_000,let file = (try? Data(contentsOf:url)).flatMap(SettingsFile.read) else {message = "That isn’t a Quindeo settings file.";return}
         before = store.settingsFile
         store.apply(file)
         message = "Loaded."

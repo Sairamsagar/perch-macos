@@ -42,7 +42,7 @@ struct NextSteps {
         }
         let held = store.local.queue.filter(\.held)
         for turn in held {
-            // Name the chat. Several can share a project, and Perch's own message says the same in each.
+            // Name the chat. Several can share a project, and Quindeo's own message says the same in each.
             let name = store.chatName(turn.session)
             steps.append(NextStep(kind:.paused,target:.turn(turn.id),agent:turn.session.agent,
                 title:turn.automatic ? "Continue "+(name.isEmpty ? turn.session.project:"“\(name)”"):"Send or drop your paused message",

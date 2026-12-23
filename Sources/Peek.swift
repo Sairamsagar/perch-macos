@@ -55,8 +55,8 @@ struct PeekSummary {
             agent = nil
             let n = store.installed.count, total = store.sessions.count
             title = n == 0 ? "Set up a provider":"\(n) provider"+(n == 1 ? "":"s")+" ready"
-            detail = store.planLine ?? (total == 0 ? "Click to open Perch":"\(total) local session"+(total == 1 ? "":"s"))
-            status = "Perch"
+            detail = store.planLine ?? (total == 0 ? "Click to open Quindeo":"\(total) local session"+(total == 1 ? "":"s"))
+            status = "Quindeo"
         }
     }
 }
@@ -141,7 +141,7 @@ struct Peek:View {
             HStack(spacing:0) {
                 HStack(spacing:5){
                     Mark(size:21)
-                    Text("Perch").font(.system(size:13,weight:.semibold,design:.rounded))
+                    Text("Quindeo").font(.system(size:13,weight:.semibold,design:.rounded))
                     Spacer(minLength:0)
                 }.padding(.leading,12).frame(width:layout.wing)
                 Color.clear.frame(width:layout.gap)
@@ -188,7 +188,7 @@ struct Peek:View {
         .clipShape(IslandShape(shoulder:layout.shoulder,radius:layout.radius))
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .accessibilityElement(children:.ignore)
-        .accessibilityLabel("\(summary.title), \(summary.detail). Open Perch")
+        .accessibilityLabel("\(summary.title), \(summary.detail). Open Quindeo")
         .accessibilityAddTraits(.isButton).accessibilityAction {store.show(true)}
     }
 }

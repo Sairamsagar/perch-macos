@@ -168,7 +168,7 @@ final class MotionProbe:NSObject {
         for idx in [5,10,15,10,5,0] {
             after(t){
                 self.section = "scroll"
-                NotificationCenter.default.post(name:Notification.Name("PerchScrollProbe"),object:idx)
+                NotificationCenter.default.post(name:Notification.Name("QuindeoScrollProbe"),object:idx)
             }
             t += 0.51
         }

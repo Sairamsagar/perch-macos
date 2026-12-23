@@ -4,7 +4,7 @@ import Network
 import SwiftUI
 
 /// Answers agents from a phone. The page is served on this Mac only, and Tailscale's
-/// `serve` carries it to the user's own devices. Nothing goes through a Perch server.
+/// `serve` carries it to the user's own devices. Nothing goes through a Quindeo server.
 struct PhoneFile: Codable {
     struct Device: Codable, Identifiable {
         var id = UUID().uuidString
@@ -17,7 +17,7 @@ struct PhoneFile: Codable {
     }
     var enabled = false
     var port = 0
-    /// Every local port Perch asked Tailscale to serve and hasn't seen taken back.
+    /// Every local port Quindeo asked Tailscale to serve and hasn't seen taken back.
     var routes: [Int]?
     var devices = [Device]()
     /// Signs alerts, so a phone's alert service knows they come from this Mac.
@@ -40,7 +40,7 @@ struct PhoneFile: Codable {
 
 /// The user's own Tailscale app or CLI.
 enum Tailnet {
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     static var program: String?
     #else
     static let program: String? = nil
@@ -76,7 +76,7 @@ enum Tailnet {
         return .success(Me(host:host,login:login.lowercased()))
     }
     /// One at a time, so turning off always comes after the turning on it follows.
-    static let queue = DispatchQueue(label:"perch.tailscale",qos:.userInitiated)
+    static let queue = DispatchQueue(label:"quindeo.tailscale",qos:.userInitiated)
     private static func ours(_ config: JSON,_ locals: [Int]) -> Bool? {
         let sites = config.obj("Web").filter { $0.key.hasSuffix(":\(port)") }
         guard !sites.isEmpty else {return nil}
@@ -114,7 +114,7 @@ enum Tailnet {
 /// Alerts through the phone's own browser service, encrypted so only that phone can read them.
 enum WebPush {
     struct Target: Codable, Equatable { var endpoint: String;var key: String;var auth: String }
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     static var deliver: (URLRequest,@escaping (Int)->Void)->Void = send
     #else
     static let deliver: (URLRequest,@escaping (Int)->Void)->Void = send
@@ -144,7 +144,7 @@ enum WebPush {
         guard let url = trusted(target.endpoint),let host = url.host,let key = try? P256.Signing.PrivateKey(rawRepresentation:signing),
               let text = try? JSONSerialization.data(withJSONObject:message),text.count < 3000,let body = try? encrypt(text,for:target) else {return nil}
         let head = Data(#"{"typ":"JWT","alg":"ES256"}"#.utf8).web64
-        let claims: JSON = ["aud":"https://"+host,"exp":Int(Date().timeIntervalSince1970)+12*3600,"sub":"https://github.com/Sairamsagar/perch-macos"]
+        let claims: JSON = ["aud":"https://"+host,"exp":Int(Date().timeIntervalSince1970)+12*3600,"sub":"https://github.com/Sairamsagar/quindeo"]
         guard let claim = try? JSONSerialization.data(withJSONObject:claims,options:.withoutEscapingSlashes),
               let signature = try? key.signature(for:Data((head+"."+claim.web64).utf8)) else {return nil}
         var request = URLRequest(url:url,timeoutInterval:20)
@@ -172,7 +172,7 @@ final class PhoneServer {
         static func error(_ status: Int,_ text: String) -> Answer { json(["error":text],status) }
     }
     static let largest = 64*1024, busiest = 24
-    private let queue = DispatchQueue(label:"perch.phone")
+    private let queue = DispatchQueue(label:"quindeo.phone")
     private var listener: NWListener?
     private var open = [ObjectIdentifier:NWConnection]()
     /// Runs on the main thread.
@@ -268,7 +268,7 @@ final class PhoneServer {
     @ObservationIgnored weak var store: Store?
     @ObservationIgnored private var waiting = [UUID]()
     @ObservationIgnored private var retry: Timer?
-    #if PERCH_TEST
+    #if QUINDEO_TEST
     @ObservationIgnored var idle: ()->TimeInterval = { 0 }
     #else
     @ObservationIgnored let idle: ()->TimeInterval = { CGEventSource.secondsSinceLastEventType(.combinedSessionState,eventType:CGEventType(rawValue:~0)!) }
@@ -281,7 +281,7 @@ final class PhoneServer {
     /// The part after # never leaves the phone's browser on its own.
     var link: String { origin+"/#"+code }
 
-    #if PERCH_PREVIEW
+    #if QUINDEO_PREVIEW
     func show(_ on: Bool) {
         me = on ? Tailnet.Me(host:"mac.tail1234.ts.net",login:""):nil;code = on ? "8PNQEH6D":""
         state = on ? .on(origin):.off
@@ -330,7 +330,7 @@ final class PhoneServer {
     }
     private func listen(_ me: Tailnet.Me,_ port: Int) {
         let server = PhoneServer()
-        server.answer = { [weak self] in self?.answer($0) ?? .error(503,"Perch is closing") }
+        server.answer = { [weak self] in self?.answer($0) ?? .error(503,"Quindeo is closing") }
         self.server = server
         server.start(port) { [weak self] found in
             guard let self,self.server === server else {return}
@@ -339,9 +339,9 @@ final class PhoneServer {
                 // Something else took the port since last time. If a page still led there, it may have seen a phone's key.
                 if port != 0,self.file.routes?.contains(port) == true,!self.file.devices.isEmpty {
                     self.file.devices = [];self.file.save()
-                    self.store?.card("Pair your phone again","Perch closed unexpectedly and another program took the phone page’s port. Perch removed your paired phones to be safe.",expand:false)
+                    self.store?.card("Pair your phone again","Quindeo closed unexpectedly and another program took the phone page’s port. Quindeo removed your paired phones to be safe.",expand:false)
                 }
-                if port != 0 {self.listen(me,0)} else {self.state = .problem("Perch could not open a port on this Mac.",nil)}
+                if port != 0 {self.listen(me,0)} else {self.state = .problem("Quindeo could not open a port on this Mac.",nil)}
                 return
             }
             self.me = me
@@ -404,7 +404,7 @@ final class PhoneServer {
         // It is missing for the public internet and for shared or tagged devices.
         guard let me,let login = call.headers["tailscale-user-login"]?.lowercased(),login == me.login else {return .error(403,"Open this page on a device signed in to your own Tailscale account.")}
         if call.method == "POST" {
-            guard call.headers["origin"]?.lowercased() == origin,call.headers["content-type"]?.hasPrefix("application/json") == true else {return .error(403,"This request did not come from the Perch page.")}
+            guard call.headers["origin"]?.lowercased() == origin,call.headers["content-type"]?.hasPrefix("application/json") == true else {return .error(403,"This request did not come from the Quindeo page.")}
         }
         let body = call.method == "POST" ? ((try? JSONSerialization.jsonObject(with:call.body)) as? JSON) ?? [:]:[:]
         if call.method == "POST",path == "/api/pair" {return pair(body)}
@@ -425,15 +425,15 @@ final class PhoneServer {
         default: return .error(404,"Not found")
         }
     }
-    static func cookie(_ value: String,_ age: Int) -> String { "__Host-perch=\(value); Path=/; Max-Age=\(age); Secure; HttpOnly; SameSite=Strict" }
+    static func cookie(_ value: String,_ age: Int) -> String { "__Host-quindeo=\(value); Path=/; Max-Age=\(age); Secure; HttpOnly; SameSite=Strict" }
     private func device(_ call: PhoneServer.Call) -> Int? {
         let cookies = (call.headers["cookie"] ?? "").components(separatedBy:";").map { $0.trimmingCharacters(in:.whitespaces) }
-        guard let value = cookies.first(where:{ $0.hasPrefix("__Host-perch=") })?.dropFirst(13),value.count > 30 else {return nil}
+        guard let value = cookies.first(where:{ $0.hasPrefix("__Host-quindeo=") })?.dropFirst("__Host-quindeo=".count),value.count > 30 else {return nil}
         let key = Self.hash(String(value))
         return file.devices.firstIndex { $0.key == key && Date().timeIntervalSince($0.added) < Self.pairing }
     }
     private func pair(_ body: JSON) -> PhoneServer.Answer {
-        guard !code.isEmpty,expires > .now else {return .error(403,"Show a new code in Perch’s settings on your Mac.")}
+        guard !code.isEmpty,expires > .now else {return .error(403,"Show a new code in Quindeo’s settings on your Mac.")}
         guard body.str("code").uppercased().filter({ $0.isLetter || $0.isNumber }) == code else {
             wrong += 1
             if wrong >= 5 {code = ""}
@@ -501,7 +501,7 @@ final class PhoneServer {
         let target = WebPush.Target(endpoint:body.str("endpoint"),key:body.str("key"),auth:body.str("auth"))
         guard WebPush.trusted(target.endpoint) != nil,Data(web64:target.key)?.count == 65,Data(web64:target.auth)?.count == 16 else {return .error(400,"This browser’s alerts aren’t supported.")}
         file.devices[index].push = target;file.save()
-        push("Alerts are on","Perch tells this phone when an agent needs you.",tag:"perch",only:file.devices[index].id)
+        push("Alerts are on","Quindeo tells this phone when an agent needs you.",tag:"quindeo",only:file.devices[index].id)
         return .json([:])
     }
 

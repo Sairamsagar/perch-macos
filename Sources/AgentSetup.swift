@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Something Perch changed, and how to put it back.
+/// Something Quindeo changed, and how to put it back.
 struct SetupChange {
     let message: String
     let undo: ()->String
@@ -47,7 +47,7 @@ struct AgentSetup {
         if Self.isLink(claudeFile),claudeFile.resolvingSymlinksInPath().path == codexFile.resolvingSymlinksInPath().path {return .shared}
         if let claude,claude.components(separatedBy:"\n").contains(where:{ $0.trimmingCharacters(in:.whitespaces) == importLine }),codex != nil {return .shared}
         for (url,text) in [(claudeFile,claude),(codexFile,codex)] where text == nil && Self.exists(url) {
-            return .blocked("Perch can’t read \(url.lastPathComponent).")
+            return .blocked("Quindeo can’t read \(url.lastPathComponent).")
         }
         if project == nil,Self.exists(codexFile.deletingLastPathComponent().appendingPathComponent("AGENTS.override.md")) {
             return .blocked("Codex uses AGENTS.override.md here, so it ignores AGENTS.md.")
@@ -98,7 +98,7 @@ struct AgentSetup {
             return .failure(ChangeFailure(message:"Nothing changed. "+error.localizedDescription))
         }
         return .success(SetupChange(message:message) {
-            guard files.allSatisfy({ (try? Data(contentsOf:$0.0)) == Data($0.1.utf8) }) else {return "These files changed since, so Perch left them alone."}
+            guard files.allSatisfy({ (try? Data(contentsOf:$0.0)) == Data($0.1.utf8) }) else {return "These files changed since, so Quindeo left them alone."}
             for (url,data) in before {Self.put(url,data)}
             return "Put the files back as they were."
         })
@@ -146,7 +146,7 @@ struct AgentSetup {
             try FileManager.default.createSymbolicLink(atPath:link.path,withDestinationPath:target)
         } catch {return .failure(ChangeFailure(message:"Nothing changed. "+error.localizedDescription))}
         return .success(SetupChange(message:"\(skill.claude == nil ? "Claude Code":"Codex") can use \(skill.name) now. New chats pick it up.") {
-            guard Self.isLink(link) else {return "That link changed since, so Perch left it alone."}
+            guard Self.isLink(link) else {return "That link changed since, so Quindeo left it alone."}
             try? FileManager.default.removeItem(at:link)
             return "Removed the link. The skill itself is untouched."
         })
@@ -205,7 +205,7 @@ struct AgentSetup {
         var item = item
         if item.blocked == nil {
             if item.name.range(of:#"^[A-Za-z0-9_-]{1,64}$"#,options:.regularExpression) == nil {item.blocked = "Its name can’t be used in both agents."}
-            else if item.command.isEmpty == item.url.isEmpty {item.blocked = "Perch doesn’t recognize this connection."}
+            else if item.command.isEmpty == item.url.isEmpty {item.blocked = "Quindeo doesn’t recognize this connection."}
             else if !item.url.isEmpty,URL(string:item.url).map({ $0.user != nil || $0.query != nil }) ?? true {item.blocked = "Its address may contain a key. Set it up by hand."}
             else if item.command.hasPrefix(".") {item.blocked = "It starts from a folder that only one agent knows."}
         }
@@ -253,14 +253,14 @@ struct AgentSetup {
         return lines.joined(separator:"\n")+"\n"
     }
     /// Codex's own command would put values where other programs can see them, so
-    /// Perch adds the lines to its settings and asks Codex to read them back.
+    /// Quindeo adds the lines to its settings and asks Codex to read them back.
     func copyToCodex(_ item: Connector) -> SetupResult {
         guard item.blocked == nil,codexBinary != nil else {return .failure(ChangeFailure(message:item.blocked ?? "Codex isn’t installed."))}
         guard !codexConnectors().contains(where:{ $0.name == item.name }) else {return .failure(ChangeFailure(message:"Codex already has a connector named \(item.name)."))}
         // Settings can be a link into a folder of dotfiles.
         let file = URL(fileURLWithPath:home+"/.codex/config.toml").resolvingSymlinksInPath()
         let before = try? Data(contentsOf:file)
-        guard before != nil || !Self.exists(file) else {return .failure(ChangeFailure(message:"Perch can’t read Codex’s settings."))}
+        guard before != nil || !Self.exists(file) else {return .failure(ChangeFailure(message:"Quindeo can’t read Codex’s settings."))}
         let addition = Data(((before?.isEmpty ?? true) || before?.last == 10 ? "":"\n").utf8)+Data(Self.block(item).utf8), after = (before ?? Data())+addition
         func save(_ data: Data?) -> Bool {
             guard let data else {return (try? FileManager.default.removeItem(at:file)) != nil}
@@ -269,14 +269,14 @@ struct AgentSetup {
             try? FileManager.default.setAttributes([.posixPermissions:mode],ofItemAtPath:file.path)
             return true
         }
-        guard save(after) else {return .failure(ChangeFailure(message:"Perch can’t change Codex’s settings."))}
+        guard save(after) else {return .failure(ChangeFailure(message:"Quindeo can’t change Codex’s settings."))}
         guard let found = codexConnectors().first(where:{ $0.name == item.name }),found.command == item.command,found.arguments == item.arguments,found.url == item.url,found.variables == item.variables else {
             if (try? Data(contentsOf:file)) == after {_ = save(before)}
-            return .failure(ChangeFailure(message:"Codex didn’t accept \(item.name), so Perch put its settings back."))
+            return .failure(ChangeFailure(message:"Codex didn’t accept \(item.name), so Quindeo put its settings back."))
         }
         return .success(SetupChange(message:"Codex can use \(item.name) in new chats. If it needs a sign-in, run “codex mcp login \(item.name)”.") {
-            guard let now = try? Data(contentsOf:file),let range = now.range(of:addition) else {return "Codex’s settings changed since, so Perch left them alone."}
-            return save(now.subdata(in:0..<range.lowerBound)+now.subdata(in:range.upperBound..<now.count)) ? "Removed \(item.name) from Codex.":"Perch can’t change Codex’s settings."
+            guard let now = try? Data(contentsOf:file),let range = now.range(of:addition) else {return "Codex’s settings changed since, so Quindeo left them alone."}
+            return save(now.subdata(in:0..<range.lowerBound)+now.subdata(in:range.upperBound..<now.count)) ? "Removed \(item.name) from Codex.":"Quindeo can’t change Codex’s settings."
         })
     }
 }
@@ -331,7 +331,7 @@ struct SetupView: View {
                 instructions
                 skillList
                 if store.setupFolder == nil {connectorList}
-                Text("Changes apply to chats you start after this. Perch keeps a private copy of any instructions it changes.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                Text("Changes apply to chats you start after this. Quindeo keeps a private copy of any instructions it changes.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             }.font(.system(size:12)).padding(.trailing,4)
         }.task(id:store.setupFolder) {message = "";undo = nil;asking = nil;await load()}
     }
@@ -342,7 +342,7 @@ struct SetupView: View {
             switch sharing {
             case .none: return ("No instructions yet","Write them once and both agents follow them.","Create AGENTS.md")
             case .shared: return ("Shared","Both agents read AGENTS.md.",nil)
-            case .claudeOnly: return ("Only Claude Code has instructions","Perch moves them to AGENTS.md, and CLAUDE.md includes that file.","Share with Codex")
+            case .claudeOnly: return ("Only Claude Code has instructions","Quindeo moves them to AGENTS.md, and CLAUDE.md includes that file.","Share with Codex")
             case .codexOnly: return ("Only Codex has instructions","Claude Code gets a CLAUDE.md that includes AGENTS.md.","Share with Claude Code")
             case .separate: return ("Two separate files","CLAUDE.md would include AGENTS.md and keep its own text. Codex keeps reading AGENTS.md only.","Join them")
             case .blocked(let reason): return ("Not shared",reason,nil)

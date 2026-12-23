@@ -68,7 +68,7 @@ struct SettingsView:View {
                 WorkspaceSetting()
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
-                Text("Turning this off deletes Perch’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
+                Text("Turning this off deletes Quindeo’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
                 Divider()
                 HStack {
                     VStack(alignment:.leading,spacing:2) {
@@ -84,12 +84,12 @@ struct SettingsView:View {
                 PhoneSettings(store:store)
                 Divider()
                 Text("Terminal connections").font(.headline)
-                Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)
+                Text(store.ready ? "Optional for external CLI sessions. Keep Quindeo in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)
                 if !connectionMessage.isEmpty { Text(connectionMessage).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true) }
                 if let target = pendingConnection {
                     VStack(alignment:.leading,spacing:8) {
-                        Text(enabling ? "Enable Perch hooks for \(target.rawValue)?" : "Remove this Perch hook from \(target.rawValue)?").bold()
-                        Text("Perch will back up the existing file beside it, then update \(connections.path(target).path).").foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                        Text(enabling ? "Enable Quindeo hooks for \(target.rawValue)?" : "Remove this Quindeo hook from \(target.rawValue)?").bold()
+                        Text("Quindeo will back up the existing file beside it, then update \(connections.path(target).path).").foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                         HStack {
                             Button("Cancel") { pendingConnection = nil }.buttonStyle(Press())
                             Button(enabling ? "Confirm connection":"Remove hook") {
@@ -127,13 +127,13 @@ struct SettingsView:View {
                 ForEach(Agent.allCases.filter{$0.settings == nil},id:\.self){a in
                     Button {store.choose(a)} label:{HStack { AgentIcon(agent:a,size:28);Text(a.rawValue);Spacer();Text(!store.installed.contains(a) ? "CLI not found":"Installed").foregroundStyle(!store.installed.contains(a) ? muted:mint);Image(systemName:"chevron.right").font(.caption).foregroundStyle(muted) }.contentShape(Rectangle())}.buttonStyle(.plain)
                 }
-                Button("Copy perch shell alias"){store.copy("alias perch="+quoteShell(Bundle.main.executableURL!.path))}.buttonStyle(Press())
+                Button("Copy quindeo shell alias"){store.copy("alias quindeo="+quoteShell(Bundle.main.executableURL!.path))}.buttonStyle(Press())
                 ForEach(store.local.rules){ rule in
                     HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
                 }
                 Divider()
                 BackupSetting(store:store)
-                Text("Perch \(appVersion)  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
+                Text("Quindeo \(appVersion)  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
             }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
         }
         .task(id:store.screen == .settings ? revision:nil) {
@@ -189,7 +189,7 @@ private struct RestoreSetting:View {
                 if !confirming {Button("Delete all…"){confirming = true}.buttonStyle(Press())}
                 Toggle("Save a restore point before each turn",isOn:$store.restorePoints).labelsHidden()
             }
-            Text("Copies changed and new files, except ignored ones, to Perch’s own folder on this Mac. Your Git history isn’t touched. Perch keeps the last 60 per project, for 14 days.")
+            Text("Copies changed and new files, except ignored ones, to Quindeo’s own folder on this Mac. Your Git history isn’t touched. Quindeo keeps the last 60 per project, for 14 days.")
                 .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             if confirming {
                 HStack {
@@ -266,7 +266,7 @@ private struct DisplaySettings:View {
         VStack(alignment:.leading,spacing:8) {
             Text("Displays").font(.headline)
             if store.displays.contains(where:\.movable) {
-                Text("Drag the small Perch strip anywhere on a display without a notch. Each display remembers its own spot.")
+                Text("Drag the small Quindeo strip anywhere on a display without a notch. Each display remembers its own spot.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
             }
             ForEach(store.displays) { display in row(display) }

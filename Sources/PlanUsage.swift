@@ -33,7 +33,7 @@ struct PlanReport: Codable, Equatable {
 struct PlanFailure: Error, Equatable { let message: String }
 
 /// Asks each installed CLI for the account's plan and limits. The CLI uses its
-/// own sign-in. Perch reads no token, cookie or Keychain item, starts no
+/// own sign-in. Quindeo reads no token, cookie or Keychain item, starts no
 /// session and sends no prompt, so a check uses none of the plan.
 enum PlanReader {
     static let agents: [Agent] = [.claude,.codex,.agy,.grok]
@@ -54,7 +54,7 @@ enum PlanReader {
         case .claude:
             return [["type":"control_request","request_id":"2","request":["subtype":"get_usage","skip_behaviors":true] as JSON]]
         case .codex:
-            return [["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion]] as JSON],
+            return [["id":1,"method":"initialize","params":["clientInfo":["name":"quindeo","title":"Quindeo","version":appVersion]] as JSON],
                     ["method":"initialized"],["id":2,"method":"account/rateLimits/read"]]
         case .grok:
             return [["jsonrpc":"2.0","id":1,"method":"initialize","params":["protocolVersion":1,"clientCapabilities":JSON()] as JSON],
@@ -146,7 +146,7 @@ enum PlanReader {
     static func exchange(_ agent: Agent,binary: String,account: String? = nil,messages: [JSON],seconds: Double) -> Result<JSON,PlanFailure> {
         let process = Process(), input = Pipe(), output = Pipe()
         // An empty folder keeps project settings and instructions out of the check.
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-usage")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("quindeo-usage")
         try? FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         process.executableURL = URL(fileURLWithPath:binary)
         process.arguments = arguments(agent)
@@ -154,7 +154,7 @@ enum PlanReader {
         process.standardInput = input;process.standardOutput = output;process.standardError = FileHandle.nullDevice
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = searchPaths.joined(separator:":")+":"+(environment["PATH"] ?? "")
-        environment["PERCH_MANAGED_RUN"] = "1"
+        environment["QUINDEO_MANAGED_RUN"] = "1"
         environment["NO_COLOR"] = "1"
         environment.merge(Account.environment(agent,account)) { _, new in new }
         process.environment = environment

@@ -9,12 +9,12 @@ if CommandLine.arguments.dropFirst().first == "--test-hook" {
 setvbuf(stdout,nil,_IOLBF,0)
 if CommandLine.arguments.dropFirst().first == "--measure",let folder = CommandLine.arguments.last {
     for turn in ["first","unchanged","one file changed"] {
-        if turn == "one file changed" {try Data("changed\n".utf8).write(to:URL(fileURLWithPath:folder+"/perch-measure.txt"))}
+        if turn == "one file changed" {try Data("changed\n".utf8).write(to:URL(fileURLWithPath:folder+"/quindeo-measure.txt"))}
         let begun = Date()
         let saved = RestorePoints.queue.sync {RestorePoints.capture(folder,session:"",agent:"",prompt:turn)} != nil
         print("Restore point",turn,saved,String(format:"%.0f ms",Date().timeIntervalSince(begun)*1000))
     }
-    try? FileManager.default.removeItem(atPath:folder+"/perch-measure.txt")
+    try? FileManager.default.removeItem(atPath:folder+"/quindeo-measure.txt")
     exit(0)
 }
 // Asks a real reviewer about a project's changes. This uses the account's own plan.
@@ -109,7 +109,7 @@ if !optional.isEmpty {print("NOTE not run, add to the command to include: "+opti
 if CommandLine.arguments.contains("--history") || CommandLine.arguments.contains("--file-events") {
     // macOS excludes some temporary directories from FSEvents.
     let fixture = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
-        .appendingPathComponent(".perch-events-"+UUID().uuidString).resolvingSymlinksInPath()
+        .appendingPathComponent(".quindeo-events-"+UUID().uuidString).resolvingSymlinksInPath()
     let logs = fixture.appendingPathComponent(".codex/sessions")
     try FileManager.default.createDirectory(at:logs,withIntermediateDirectories:true)
     defer { try? FileManager.default.removeItem(at:fixture) }
@@ -188,7 +188,7 @@ if CommandLine.arguments.contains("--bridge") {
     let child = Process(), writer = Pipe(), reader = Pipe()
     child.executableURL = URL(fileURLWithPath:CommandLine.arguments[0])
     child.arguments = ["--test-hook"]
-    child.environment = ProcessInfo.processInfo.environment.merging(["PERCH_TEST_SOCKET_ROOT":Bridge.directory]) { _, test in test }
+    child.environment = ProcessInfo.processInfo.environment.merging(["QUINDEO_TEST_SOCKET_ROOT":Bridge.directory]) { _, test in test }
     child.standardInput = writer; child.standardOutput = reader
     try child.run()
     try writer.fileHandleForWriting.write(contentsOf:JSONSerialization.data(withJSONObject:["hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":["command":"echo test"]] as JSON))
@@ -491,7 +491,7 @@ for (w,h) in [(2560,1440),(1280,720)] {
 check(NotchLayout.fixture(1512,982,185,32,expanded:false,anchor:corner) == .fixture(1512,982,185,32,expanded:false),"camera display ignores a saved position")
 check(StripAnchor(x:.nan,y:7) == StripAnchor(x:0.5,y:1),"unsafe saved position is clamped")
 
-let suite = "perch.tests."+UUID().uuidString
+let suite = "quindeo.tests."+UUID().uuidString
 let defaults = UserDefaults(suiteName:suite)!
 var wanted = DisplayPreferences()
 wanted["left"].anchor = corner

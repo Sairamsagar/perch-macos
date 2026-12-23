@@ -158,7 +158,7 @@ struct Panel:View {
                 Heading(title:title)
                 if !store.notice.isEmpty {Text(store.notice).lineLimit(2).foregroundStyle(mint).font(.caption).help(store.notice)}
                 if store.screen == .settings {
-                    Button("Quit Perch"){NSApp.terminate(nil)}.buttonStyle(Press())
+                    Button("Quit Quindeo"){NSApp.terminate(nil)}.buttonStyle(Press())
                 }
             }
         }.fitted("Heading").frame(height:30)
