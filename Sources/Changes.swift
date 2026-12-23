@@ -5,6 +5,8 @@ struct DiffLine: Equatable {
     let kind: Kind
     var number: Int?
     let text: String
+    /// The text was shortened.
+    var cut = false
 }
 
 struct ChangedFile: Identifiable, Equatable {
@@ -16,6 +18,8 @@ struct ChangedFile: Identifiable, Equatable {
     var id: String { path }
     var added: Int { lines.lazy.filter { $0.kind == .added }.count }
     var removed: Int { lines.lazy.filter { $0.kind == .removed }.count }
+    /// A line was too long to show in full.
+    var cut: Bool { lines.contains(where:\.cut) }
 }
 
 struct ChangeFailure: Error, Equatable { let message: String }
@@ -38,10 +42,10 @@ enum Diff {
             if old > 0 || new > 0 {
                 let mark = line.first ?? " "
                 switch mark {
-                case "+": files[files.count-1].lines.append(DiffLine(kind:.added,number:number,text:clip(line.dropFirst())));new -= 1;number += 1;continue
-                case "-": files[files.count-1].lines.append(DiffLine(kind:.removed,number:nil,text:clip(line.dropFirst())));old -= 1;continue
+                case "+": files[files.count-1].lines.append(clip(.added,number,line.dropFirst()));new -= 1;number += 1;continue
+                case "-": files[files.count-1].lines.append(clip(.removed,nil,line.dropFirst()));old -= 1;continue
                 case "\\": continue
-                default: files[files.count-1].lines.append(DiffLine(kind:.context,number:number,text:clip(line.dropFirst())));old -= 1;new -= 1;number += 1;continue
+                default: files[files.count-1].lines.append(clip(.context,number,line.dropFirst()));old -= 1;new -= 1;number += 1;continue
                 }
             }
             if line.hasPrefix("diff --git ") {
@@ -72,12 +76,13 @@ enum Diff {
             guard let start = numbers.first ?? nil else {return nil}
             return (start,numbers.count > 1 ? numbers[1] ?? 1:1)
         }
-        guard let a = range(parts[1]),let b = range(parts[2]) else {return nil}
+        guard let a = range(parts[1]),let b = range(parts[2]),[a.0,a.1,b.0,b.1].allSatisfy((0...1_000_000_000).contains) else {return nil}
         return (a.1,b.1,b.0)
     }
 
-    private static func clip(_ text: Substring) -> String {
-        text.count > longestLine ? String(text.prefix(longestLine))+"…":String(text)
+    static func clip(_ kind: DiffLine.Kind,_ number: Int?,_ text: Substring) -> DiffLine {
+        guard text.count > longestLine else {return DiffLine(kind:kind,number:number,text:String(text))}
+        return DiffLine(kind:kind,number:number,text:String(text.prefix(longestLine))+"…",cut:true)
     }
     private static func header(_ line: Substring) -> String {
         // Replaced by the ---, +++ or rename line when the file has one.
@@ -104,7 +109,7 @@ enum Diff {
         var head = 0, tail = 0
         while head < min(a.count,b.count),a[head] == b[head] {head += 1}
         while tail < min(a.count,b.count)-head,a[a.count-1-tail] == b[b.count-1-tail] {tail += 1}
-        func lines(_ values: ArraySlice<String>,_ kind: DiffLine.Kind) -> [DiffLine] { values.map { DiffLine(kind:kind,text:clip($0[...])) } }
+        func lines(_ values: ArraySlice<String>,_ kind: DiffLine.Kind) -> [DiffLine] { values.map { clip(kind,nil,$0[...]) } }
         let after = a.count-tail
         return lines(a[max(0,head-3)..<head],.context) + lines(a[head..<after],.removed) +
             lines(b[head..<(b.count-tail)],.added) + lines(a[after..<min(a.count,after+3)],.context)
@@ -159,18 +164,23 @@ enum GitReader {
     }
     private static func text(_ output: Command.Output?) -> String? { Git.text(output) }
 
+    static let options = ["--no-ext-diff","--no-textconv","--no-color","--find-renames","--ignore-submodules=all","--src-prefix=a/","--dst-prefix=b/","--unified=3"]
+    /// The commit that changes are counted from.
+    static func base(_ root: String,_ since: Date?) -> String? {
+        guard let binary else {return nil}
+        let head = text(git(binary,root,["rev-parse","--verify","--quiet","HEAD"])) ?? emptyTree
+        guard let since,head != emptyTree else {return head}
+        let earlier = text(git(binary,root,["rev-list","-1","--before=\(Int(since.timeIntervalSince1970))","HEAD"])) ?? ""
+        return earlier.isEmpty ? emptyTree:earlier
+    }
+
     static func read(_ folder: String,since: Date? = nil) -> Result<ChangeSet,ChangeFailure> {
         guard let binary else {return .failure(ChangeFailure(message:"Install Git to see changes."))}
         guard let root = text(git(binary,folder,["rev-parse","--show-toplevel"])),!root.isEmpty else {
             return .failure(ChangeFailure(message:"This folder is not a Git repository, so Perch can’t list its changes."))
         }
-        var base = text(git(binary,root,["rev-parse","--verify","--quiet","HEAD"])) ?? emptyTree
-        if let since,base != emptyTree {
-            let earlier = text(git(binary,root,["rev-list","-1","--before=\(Int(since.timeIntervalSince1970))","HEAD"])) ?? ""
-            base = earlier.isEmpty ? emptyTree:earlier
-        }
-        guard let diff = git(binary,root,["diff","--no-ext-diff","--no-textconv","--no-color","--find-renames","--ignore-submodules=all",
-                                          "--src-prefix=a/","--dst-prefix=b/","--unified=3",base,"--"]),diff.status == 0 || diff.truncated else {
+        guard let base = base(root,since) else {return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))}
+        guard let diff = git(binary,root,["diff"]+options+[base,"--"]),diff.status == 0 || diff.truncated else {
             return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))
         }
         var result = ChangeSet(files:Diff.parse(String(decoding:diff.output,as:UTF8.self)),truncated:diff.truncated)
@@ -183,7 +193,7 @@ enum GitReader {
         return .success(result)
     }
 
-    private static func untracked(_ name: String,root: String) -> ChangedFile {
+    static func untracked(_ name: String,root: String) -> ChangedFile {
         let url = URL(fileURLWithPath:root).appendingPathComponent(name)
         var file = ChangedFile(path:name,state:.added)
         guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
@@ -192,7 +202,7 @@ enum GitReader {
         guard !data.contains(0) else {file.note = "Binary file";return file}
         var lines = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
         if lines.last == "" {lines.removeLast()}
-        file.lines = lines.enumerated().map { DiffLine(kind:.added,number:$0.offset+1,text:$0.element.count > Diff.longestLine ? String($0.element.prefix(Diff.longestLine))+"…":$0.element) }
+        file.lines = lines.enumerated().map { Diff.clip(.added,$0.offset+1,$0.element[...]) }
         return file
     }
 }
@@ -207,10 +217,12 @@ struct ChangeComment: Identifiable, Equatable {
     /// The reviewing agent, or empty for the user's own notes.
     var author = ""
     var included = true
+    /// Set when it is not the session's own folder.
+    var folder: String?
 
     static func message(_ comments: [ChangeComment]) -> String {
         "I reviewed your changes. Please address these comments:\n\n"+comments.map { comment in
-            let place = comment.path+(comment.line.map { ":\($0)" } ?? "")
+            let place = (comment.folder.map { $0+"/" } ?? "")+comment.path+(comment.line.map { ":\($0)" } ?? "")
             let code = comment.code.trimmingCharacters(in:.whitespaces)
             return "- "+place+(code.isEmpty ? "":" (`"+code.replacingOccurrences(of:"`",with:"'")+"`)")+": "+comment.text
         }.joined(separator:"\n")
@@ -222,6 +234,7 @@ extension Store {
         selected = session.id
         notice = ""
         changesTab = .uncommitted
+        changesFolder = nil
         screen = .changes
     }
 
@@ -286,14 +299,22 @@ struct ChangesView: View {
     @LocalState private var opened = Set<String>()
     @LocalState private var spot: Spot?
     @LocalState private var text = ""
+    @LocalState private var undoing = ""
+    @LocalState private var outcome = ""
+    @LocalState private var refused = false
+    /// Kept parts that were opened again.
+    @LocalState private var shown = Set<String>()
     @FocusState private var writing: Bool
     private static let shownLines = 500
 
+    /// Another folder of this session, instead of its own.
+    private var extra: String? { store.sessions.first { $0.id == session.id }.flatMap { $0.folder == session.folder ? nil:session.folder } }
+    private var place: String { session.id+(extra ?? "") }
     private var wholeSession: Bool { store.changesTab == .session }
     private struct Load: Equatable { let session: String;let whole: Bool;let revision: Int;let time: Date }
 
     var body: some View {
-        let comments = store.changeComments[session.id] ?? []
+        let comments = (store.changeComments[session.id] ?? []).filter { $0.folder == extra }
         VStack(alignment:.leading,spacing:10) {
             HStack(spacing:5) {
                 choice("Files",.uncommitted)
@@ -326,6 +347,7 @@ struct ChangesView: View {
                     else {Glyph("xmark","Hide") {store.reviews[session.id] = nil}}
                 }.padding(.horizontal,10).padding(.vertical,6).surface(11)
             }
+            if !outcome.isEmpty {Text(outcome).font(.system(size:12)).foregroundStyle(refused ? amber:mint).fixedSize(horizontal:false,vertical:true)}
             if !error.isEmpty {
                 Text(error).foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if changes.files.isEmpty {
@@ -362,7 +384,7 @@ struct ChangesView: View {
     private var summary: String {
         let count = changes.files.count
         let added = changes.files.reduce(0) { $0+$1.added }, removed = changes.files.reduce(0) { $0+$1.removed }
-        return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
+        return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Keep or undo each part, or click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
     }
 
     private func choice(_ title: String,_ tab: ChangesTab) -> some View {
@@ -396,11 +418,17 @@ struct ChangesView: View {
             if open {
                 if !file.note.isEmpty {Text(file.note).font(.caption).foregroundStyle(muted).padding(.horizontal,12).padding(.bottom,8)}
                 LazyVStack(alignment:.leading,spacing:0) {
-                    ForEach(file.lines.indices.prefix(Self.shownLines),id:\.self) { index in
-                        let line = file.lines[index]
-                        DiffRow(line:line) {begin(Spot(path:file.path,index:index))}
-                        if spot == Spot(path:file.path,index:index) {editor(file,line)}
-                        ForEach(own.filter { ($0.line != nil || !$0.code.isEmpty) && $0.line == line.number && $0.code == line.text }) {note($0)}
+                    ForEach(file.blocks.filter { $0.start < Self.shownLines }) { block in
+                        let key = block.key, kept = keptBlocks.contains(key)
+                        bar(block,key:key,kept:kept)
+                        if !kept || shown.contains(key) {
+                            ForEach(block.lines.indices.prefix(Self.shownLines-block.start),id:\.self) { offset in
+                                let line = block.lines[offset], index = block.start+offset
+                                DiffRow(line:line) {begin(Spot(path:file.path,index:index))}
+                                if spot == Spot(path:file.path,index:index) {editor(file,line)}
+                                ForEach(own.filter { ($0.line != nil || !$0.code.isEmpty) && $0.line == line.number && $0.code == line.text }) {note($0)}
+                            }
+                        }
                     }
                     if file.lines.count > Self.shownLines {
                         Text("\(file.lines.count-Self.shownLines) more lines. Open the file to see them.").font(.caption).foregroundStyle(muted).padding(10)
@@ -408,6 +436,43 @@ struct ChangesView: View {
                 }.padding(.bottom,file.lines.isEmpty ? 0:6)
             }
         }.padding(.bottom,open ? 4:0).surface(11)
+    }
+
+    private var keptBlocks: Set<String> { store.keptBlocks[place] ?? [] }
+    private func bar(_ block: ChangeBlock,key: String,kept: Bool) -> some View {
+        HStack(spacing:6) {
+            if kept {
+                Button {if shown.remove(key) == nil {shown.insert(key)}} label:{
+                    HStack(spacing:5) {
+                        Image(systemName:"checkmark").foregroundStyle(mint)
+                        Text("Kept, \(block.lines.lazy.filter { $0.kind == .added || $0.kind == .removed }.count) lines").foregroundStyle(muted)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help(shown.contains(key) ? "Hide this part":"Show this part")
+            } else {Text(block.start == 0 ? "":"⋯").foregroundStyle(secondaryInk)}
+            Spacer(minLength:0)
+            if undoing == block.id {ProgressView().controlSize(.mini)}
+            else {
+                small(kept ? "Not yet":"Keep",mint) {if kept {store.keptBlocks[place]?.remove(key)} else {store.keptBlocks[place,default:[]].insert(key)}}
+                if !kept && block.state != .renamed {small("Undo",danger) {undo(block)}.disabled(!undoing.isEmpty || store.working(in:session.folder) != nil).help(store.working(in:session.folder) == nil ? "Return this part to how it was":"Wait until the agent in this folder is done")}
+            }
+        }.font(.system(size:11)).padding(.leading,38).padding(.trailing,8).frame(height:24)
+    }
+    private func small(_ title: String,_ color: Color,_ action: @escaping ()->Void) -> some View {
+        Button(action:action) {Text(title).font(.system(size:11,weight:.semibold)).foregroundStyle(color).padding(.horizontal,8).frame(height:19).background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())}.buttonStyle(.plain)
+    }
+    private func undo(_ block: ChangeBlock) {
+        undoing = block.id;outcome = ""
+        let folder = session.folder, since = wholeSession ? session.started:nil, id = session.id, agent = session.agent.rawValue
+        Task {
+            let failure = await Task.detached(priority:.userInitiated) {Blocks.undo(block,in:folder,since:since,session:id,agent:agent)}.value
+            undoing = "";refused = failure != nil
+            outcome = failure?.message ?? "Undone. Your files from just before are at the top of the Undo list."
+            revision += 1
+            // The agent still remembers the lines that are now gone.
+            if failure == nil,session.agent.canReply,session.resumable,store.draft.isEmpty {
+                store.draft = "I undid part of your change in "+(extra.map { $0+"/" } ?? "")+block.path+". Read the file again before you edit it."
+            }
+        }
     }
 
     private func begin(_ next: Spot) {
@@ -420,7 +485,7 @@ struct ChangesView: View {
         func save() {
             let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !value.isEmpty else {return}
-            store.changeComments[session.id,default:[]].append(ChangeComment(path:file.path,line:line?.number,code:line?.text ?? "",text:value))
+            store.changeComments[session.id,default:[]].append(ChangeComment(path:file.path,line:line?.number,code:line?.text ?? "",text:value,folder:extra))
             text = "";spot = nil
         }
         return HStack(spacing:8) {

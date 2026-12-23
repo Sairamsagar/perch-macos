@@ -11,6 +11,8 @@ struct PlanWindow: Codable, Equatable {
 
 struct PlanReport: Codable, Equatable {
     var agent: Agent
+    /// The settings folder of a second account. Nil for the main one.
+    var account: String?
     var plan: String
     var windows = [PlanWindow]()
     var notes = [String]()
@@ -135,12 +137,13 @@ enum PlanReader {
         return .success(report)
     }
 
-    static func read(_ agent: Agent,binary: String,seconds: Double = 30) -> Result<PlanReport,PlanFailure> {
-        exchange(agent,binary:binary,messages:messages(agent),seconds:seconds).flatMap { parse(agent,$0) }
+    static func read(_ agent: Agent,binary: String,account: String? = nil,seconds: Double = 30) -> Result<PlanReport,PlanFailure> {
+        exchange(agent,binary:binary,account:account,messages:messages(agent),seconds:seconds).flatMap { parse(agent,$0) }
+            .map { var report = $0;report.account = account;return report }
     }
 
     /// Starts the CLI, sends the messages and returns the matching answer.
-    static func exchange(_ agent: Agent,binary: String,messages: [JSON],seconds: Double) -> Result<JSON,PlanFailure> {
+    static func exchange(_ agent: Agent,binary: String,account: String? = nil,messages: [JSON],seconds: Double) -> Result<JSON,PlanFailure> {
         let process = Process(), input = Pipe(), output = Pipe()
         // An empty folder keeps project settings and instructions out of the check.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("perch-usage")
@@ -153,6 +156,7 @@ enum PlanReader {
         environment["PATH"] = searchPaths.joined(separator:":")+":"+(environment["PATH"] ?? "")
         environment["PERCH_MANAGED_RUN"] = "1"
         environment["NO_COLOR"] = "1"
+        environment.merge(Account.environment(agent,account)) { _, new in new }
         process.environment = environment
         do {try process.run()} catch {return .failure(PlanFailure(message:"The CLI could not start."))}
         defer {
@@ -227,9 +231,9 @@ extension Store {
     var planAgents: [Agent] { PlanReader.agents.filter(installed.contains) }
 
     /// The CLI's last answer, brought up to date by a newer session log.
-    func plan(_ agent: Agent) -> PlanReport? {
-        guard var report = local.plans?[agent.cli] else {return nil}
-        guard let live = agent == .codex ? limits:agent == .claude ? claudeLimits:nil,live.limitsDate > report.updated else {return report}
+    func plan(_ agent: Agent,_ account: Account? = nil) -> PlanReport? {
+        guard var report = local.plans?[PlanSource(agent:agent,account:account).key] else {return nil}
+        guard let live = liveLimits(agent,account),live.limitsDate > report.updated else {return report}
         for limit in live.limits {
             guard let index = report.windows.firstIndex(where:{ $0.minutes == limit.minutes }) else {continue}
             report.windows[index].used = limit.used
@@ -239,33 +243,49 @@ extension Store {
         return report
     }
 
-    func planSession(_ agent: Agent) -> Session? {
-        guard let report = local.plans?[agent.cli],!report.limits.isEmpty else {return nil}
-        var session = Session(agent:agent)
+    func planSession(_ agent: Agent,_ account: Account? = nil) -> Session? {
+        guard let report = local.plans?[PlanSource(agent:agent,account:account).key],!report.limits.isEmpty else {return nil}
+        var session = Session(agent:agent,account:account?.folder)
         session.limits = report.limits
         session.limitsDate = report.updated
         return session
     }
 
+    /// The newest limits any source reported for one sign-in.
+    func liveLimits(_ agent: Agent,_ account: Account? = nil) -> Session? {
+        guard Account.agents.contains(agent) else {return nil}
+        // Claude's status line reports only the main account.
+        let more = [agent == .claude && account == nil ? local.claudeUsage:nil,planSession(agent,account)].compactMap { $0 }
+        return (sessions.filter { $0.agent == agent && $0.account == account?.folder && !$0.limits.isEmpty }+more).max { $0.limitsDate < $1.limitsDate }
+    }
+
     /// Short text for the hover preview, such as "Claude 15% · Codex 99% used".
     var planLine: String? {
         let now = Date()
-        let parts = planAgents.compactMap { agent -> String? in
-            guard let window = plan(agent)?.windows.filter({ ($0.reset ?? .distantPast) > now && $0.used != nil }).max(by:{ $0.used! < $1.used! }) else {return nil}
-            return "\(agent.short) \(Int(window.used!))%"
+        let parts = planSources.compactMap { source -> String? in
+            guard let window = plan(source.agent,source.account)?.windows.filter({ ($0.reset ?? .distantPast) > now && $0.used != nil }).max(by:{ $0.used! < $1.used! }) else {return nil}
+            return "\(source.fullTitle) \(Int(window.used!))%"
         }
         return parts.isEmpty ? nil:parts.prefix(3).joined(separator:"  ·  ")+" used"
     }
 
     /// The limit shown in the strip: the working agent's, else the one closest to running out.
-    var stripLimit: (agent: Agent,window: PlanWindow)? {
+    var stripLimit: (source: PlanSource,window: PlanWindow)? {
         guard stripUsage != "off" else {return nil}
+        let all = stripLimits
+        if stripUsage != "auto" {return all.first { $0.source.key == stripUsage }}
+        return tightest(all)
+    }
+    func stripLimit(for agent: Agent) -> (source: PlanSource,window: PlanWindow)? { tightest(stripLimits.filter { $0.source.agent == agent }) }
+    private var stripLimits: [(source: PlanSource,window: PlanWindow)] {
         let now = Date()
-        let all = planAgents.compactMap { agent -> (agent: Agent,window: PlanWindow)? in
-            plan(agent)?.windows.filter { $0.used != nil && ($0.reset ?? .distantFuture) > now }.max(by:{ $0.used! < $1.used! }).map { (agent,$0) }
+        return planSources.compactMap { source -> (source: PlanSource,window: PlanWindow)? in
+            plan(source.agent,source.account)?.windows.filter { $0.used != nil && ($0.reset ?? .distantFuture) > now }.max(by:{ $0.used! < $1.used! }).map { (source,$0) }
         }
-        if stripUsage != "auto" {return all.first { $0.agent.cli == stripUsage }}
-        if let live = sessions.first(where:{ $0.status == .working })?.agent,let match = all.first(where:{ $0.agent == live }) {return match}
+    }
+    private func tightest(_ all: [(source: PlanSource,window: PlanWindow)]) -> (source: PlanSource,window: PlanWindow)? {
+        if let live = sessions.first(where:{ $0.status == .working }),
+           let match = all.first(where:{ $0.source.agent == live.agent && $0.source.account?.folder == live.account }) {return match}
         return all.max { $0.window.used! < $1.window.used! }
     }
     var stripIsWide: Bool { stripUsage != "off" && !planAgents.isEmpty }
@@ -273,27 +293,30 @@ extension Store {
     /// Checks run side by side. Opening Usage twice does not repeat a fresh one.
     func refreshPlans(olderThan age: TimeInterval = 0) {
         guard !quitting else {return}
-        for agent in planAgents {
-            guard let binary = providerPaths[agent],!checkingPlans.contains(agent) else {continue}
-            if age > 0,let date = planChecks[agent],Date().timeIntervalSince(date) < age {continue}
-            checkingPlans.insert(agent)
-            planChecks[agent] = Date()
+        for source in planSources {
+            let key = source.key
+            guard let binary = providerPaths[source.agent],!checkingPlans.contains(key) else {continue}
+            if age > 0,let date = planChecks[key],Date().timeIntervalSince(date) < age {continue}
+            checkingPlans.insert(key)
+            planChecks[key] = Date()
             DispatchQueue.global(qos:.utility).async { [weak self] in
-                let result = PlanReader.read(agent,binary:binary)
+                let result = PlanReader.read(source.agent,binary:binary,account:source.account?.folder)
                 DispatchQueue.main.async {
                     guard let self else {return}
-                    self.checkingPlans.remove(agent)
+                    self.checkingPlans.remove(key)
+                    // The account may have been removed while its CLI was answering.
+                    guard source.account.map(self.accounts.contains) ?? true else {return}
                     switch result {
                     case .success(let report):
-                        self.planErrors[agent] = nil
-                        self.local.plans = (self.local.plans ?? [:]).merging([agent.cli:report]) { _, new in new }
+                        self.planErrors[key] = nil
+                        self.local.plans = (self.local.plans ?? [:]).merging([key:report]) { _, new in new }
                         self.local.save()
                         self.record(report)
                         self.checkLimits()
                         self.checkBudgets()
                         self.continueStopped()
                     case .failure(let failure):
-                        self.planErrors[agent] = failure.message
+                        self.planErrors[key] = failure.message
                     }
                 }
             }

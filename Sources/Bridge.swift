@@ -139,10 +139,15 @@ enum Bridge {
             _ = publish(["kind":"notify","text":"\(command) exited with status \(task.terminationStatus)","folder":cwd])
             return task.terminationStatus
         }
-        print("perch notify MESSAGE | proof BEFORE AFTER | photos IMAGE… | watch PROGRAM [ARGS…]")
+        if cmd == "usage" {
+            guard let text = post(["kind":"report"],wait:30)?.str("text"),!text.isEmpty else {fputs("Open Perch first.\n",stderr);return 1}
+            print(text);return 0
+        }
+        print("perch usage | notify MESSAGE | proof BEFORE AFTER | photos IMAGE… | watch PROGRAM [ARGS…]")
         return cmd == "--help" ? 0:2
     }
-    static func listenForRequests(ask:@escaping(Request)->Void, expired:@escaping(UUID)->Void, event:@escaping(JSON)->JSON = { _ in [:] }) -> Bool {
+    static func listenForRequests(ask:@escaping(Request)->Void, expired:@escaping(UUID)->Void, event:@escaping(JSON)->JSON = { _ in [:] },
+                                  report:@escaping(@escaping(String)->Void)->Void = { $0("") }) -> Bool {
         guard let listener = socketFor(true) else { return false }
         let slots = DispatchSemaphore(value:maximumConnections)
         DispatchQueue.global(qos:.utility).async {
@@ -162,6 +167,12 @@ enum Bridge {
                             RestorePoints.capture(msg.str("folder"),session:msg.str("session"),agent:agent.rawValue,prompt:msg.str("text"))
                         }?.tree
                     }
+                    if msg.str("kind") == "report" {
+                        let gate = DispatchSemaphore(value:0), reply = Reply()
+                        DispatchQueue.main.async { report { text in reply.value = ["ok":true,"text":text];gate.signal() } }
+                        if gate.wait(timeout:.now()+25) == .success {writeMessage(fd,reply.value)}
+                        return
+                    }
                     if msg.str("kind") != "ask" {
                         let result = DispatchQueue.main.sync { event(msg) }
                         writeMessage(fd,result);return
@@ -177,7 +188,7 @@ enum Bridge {
                         if yes && !qs.isEmpty { var changed = input; changed["answers"] = answers; reply.value["updatedInput"] = changed }
                         gate.signal()
                     }
-                    DispatchQueue.main.async { ask(r) }
+                    DispatchQueue.main.async { var r = r;r.expires = Date(timeIntervalSinceNow:115);ask(r) }
                     for _ in 0..<115 {
                         if gate.wait(timeout:.now()+1) == .success { writeMessage(fd,reply.value); break }
                         var byte:UInt8 = 0

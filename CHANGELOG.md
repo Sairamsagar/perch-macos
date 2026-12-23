@@ -20,7 +20,13 @@
 - **Search inside conversations** finds words in past Codex and Claude Code sessions.
 - **Usage** has eight layouts: Headline, Rings, Pace, Agenda, Columns, Batteries, Focus and Grid. The strip follows the one you choose. Pace estimates when a limit will run out.
 - **Tokens and budgets** shows tokens by day, project and model. Set a daily share of a weekly limit or weekly tokens for a project, and Perch warns you once and can hold tasks and jobs.
+- **Cost** shows what each session, project and model would cost through the API, split into input, cache write, cache read and output. Perch uses the agent’s own figure when it records one. Otherwise it estimates from the tokens and the provider’s prices, and marks the figure with ≈.
+- On a display without a camera, the strip shows the four agents you use most, each with its tightest limit. The list follows your use from day to day.
+- Perch asks once before an agent first starts in a folder, and names the project’s own agent settings if it has any. Settings lists the folders you trust.
 - **Agent setup** shares one set of instructions, skills and connectors between Claude Code and Codex, and can undo its last change.
+- **Second accounts** keep another Claude Code or Codex account signed in beside the first. Choose one per project and see the usage of both.
+- **Other computers** starts, follows and answers Claude Code and Codex on a server or another Mac over SSH, with your own keys.
+- **Phone** opens a page where you allow, deny and reply from your phone. Tailscale carries it to your own devices, and it is off until you turn it on. Alerts can wait until you leave your Mac.
 - A session shows how full its context is when the provider reports it.
 - **Recurring jobs** send a message to a new chat on the days and time you choose, in the project folder or in a separate copy.
 - Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.
@@ -28,7 +34,29 @@
 - The compact strip shows your tightest plan limit without hovering. Choose one provider or turn it off in Settings.
 - Alerts when a limit passes 75% and 90%, and when it resets. Type your own percentages in Settings.
 - Choose how long to hover before the preview opens, from 0.1 to 3600 seconds. The default is now 0.5 seconds instead of 2.5.
-- Added an optional sound when an agent needs you.
+- **What used it** on the Usage page lists the sessions, projects, models and helper agents behind each Claude Code or Codex limit. The parts are an estimate. Perch also warns when a limit rises unusually fast, and `perch usage` prints the same in Terminal.
+- Choose a sound for each kind of event: an agent needs you, finishes, fails, or a plan limit is close. Perch stays quiet when you are already looking at that agent, counts down while a question waits, and calls again for the last 30 seconds.
+- A request to run a command is split into its steps. Each says what it does in plain words, and risky ones stand out.
+- **Clean up** on the Sessions page finds old, test and empty Claude Code and Codex sessions, shows their size and puts them away in a way you can undo.
+- Copy a reply, its plain words or only its code without stray spaces and prompt signs, or have it read aloud by your Mac.
+- **Activity** lists every step of a Claude Code or Codex session with its time, length, command or file, including what helper agents did. **Conversation** shows the whole chat, laid out, with search, and saves it as a Markdown file.
+- **Keep** or **Undo** each part of a change on its own. Perch saves the project first and leaves a file alone if it changed after you looked.
+- **Projects** groups sessions by folder, with their cost for 30 days, and **spaces** group projects.
+- Choose the model and effort for a chat, or a usual one for each agent. The list comes from the agent's own CLI.
+- **Plan first** asks Claude Code or Codex for a plan and changes nothing until you choose **Carry out the plan**.
+- **Send now** reaches a working agent during its turn. **Fork** starts another chat from any reply and leaves the first one as it is.
+- Let an agent change more than one folder. Perch asks if you trust each one.
+- **Give it to several agents** sends one task to up to four agents, each in its own copy, and compares the results.
+- Type **@** for a file or **/** for a skill, drop files on a message, dictate it, or use a saved or recent message.
+- **Set up each copy** with a command of your own. Every separate copy also gets its own port number in `PERCH_PORT`.
+- Name and pin sessions, and start fresh with a summary when a chat fills its context.
+- **Recap** sums up today, yesterday or this week: tasks, your commits, tokens and API value.
+- Perch opens merge requests on GitLab and pull requests on Azure DevOps, follows their checks and merges when you confirm. It can start from a GitLab issue.
+- Keep the Mac awake while an agent works, if you turn it on. The display can still sleep.
+- **Check connections** in Agent setup shows which connectors answer.
+- `perch://` links open a session or a page, or fill in a new message. A link never sends one.
+- Save your settings to a file and load them on another Mac. Trusted folders, rules, accounts and commands are left out.
+- The companion shows when an agent failed or everything is quiet.
 - A finished subagent no longer opens the tray or adds an Inbox card. The parent session reports the result.
 - A paused message whose session is gone now opens in a new chat instead of being lost.
 - The build leaves only the ZIP in the source folder, so Spotlight no longer lists extra copies of Perch.

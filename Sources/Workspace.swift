@@ -11,6 +11,8 @@ struct Workspace: Identifiable, Codable, Equatable {
     var branch: String
     /// The commit the copy started from.
     var base: String
+    /// The first of ten ports for servers in this copy. Optional, so saved copies still decode.
+    var port: Int?
     var time = Date()
     var name: String { URL(fileURLWithPath:path).lastPathComponent }
 }
@@ -22,8 +24,17 @@ enum Workspaces {
     #else
     static let discard: (URL) throws->Void = {try FileManager.default.trashItem(at:$0,resultingItemURL:nil)}
     #endif
+    #if PERCH_TEST
+    /// Test parts run side by side and share the defaults, so each can have its own place.
+    static var place: String?
+    #endif
     static var home: String {
-        get {UserDefaults.standard.string(forKey:"workspaceFolder") ?? standard}
+        get {
+            #if PERCH_TEST
+            if let place {return place}
+            #endif
+            return UserDefaults.standard.string(forKey:"workspaceFolder") ?? standard
+        }
         set {UserDefaults.standard.set(newValue == standard ? nil:newValue,forKey:"workspaceFolder")}
     }
     static let standard = FileManager.default.homeDirectoryForCurrentUser.path+"/.perch/workspaces"
@@ -60,8 +71,12 @@ enum Workspaces {
         guard let head = Git.text(Git.read(folder,["rev-parse","--verify","--quiet","HEAD"])),!head.isEmpty else {return nil}
         return head
     }
-    static func dirty(_ folder: String) -> [String] {
-        (Git.names(Git.read(folder,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all","--ignore-submodules=all"])) ?? []).map { String($0.dropFirst(3)) }
+    /// Nil when Git couldn't say. That is not the same as nothing to save.
+    static func dirty(_ folder: String) -> [String]? {
+        Git.names(Git.read(folder,["status","--porcelain=v1","-z","--no-renames","--untracked-files=all","--ignore-submodules=all"]))?.map { String($0.dropFirst(3)) }
+    }
+    static func unread(_ folder: String) -> ChangeFailure {
+        ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Perch left it alone. Run git status there to see why.")
     }
 
     static func create(_ source: String,name: String,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
@@ -90,6 +105,25 @@ enum Workspaces {
         return .success((Workspace(project:root,source:source,path:path,folder:folder,branch:branch,base:base),include(root,path)))
     }
 
+    /// A copy of each project one chat works in. It looks at all of them before it makes the first.
+    static func create(_ sources: [String],name: String,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
+        if sources.count > 1 {
+            for source in sources where Git.root(source).flatMap(head) == nil {
+                return .failure(ChangeFailure(message:"\(URL(fileURLWithPath:source).lastPathComponent) needs Git and a first commit for a separate copy. Turn the option off to work in the folders themselves."))
+            }
+        }
+        var made = [(workspace: Workspace,copied: Int)]()
+        for source in sources {
+            switch create(source,name:name,in:home) {
+            case .success(let one): made.append(one)
+            case .failure(let failure):
+                let left = made.isEmpty ? "":" The copy in "+made.map(\.workspace.path).joined(separator:", ")+" was already made."
+                return .failure(ChangeFailure(message:failure.message+left))
+            }
+        }
+        return .success(made)
+    }
+
     /// Copies ignored files, such as .env, that the project lists in .worktreeinclude.
     static func include(_ root: String,_ path: String) -> Int {
         let list = root+"/.worktreeinclude"
@@ -111,13 +145,15 @@ enum Workspaces {
     }
 
     private static func touched(_ folder: String,since base: String) -> Set<String> {
-        Set(Git.names(Git.read(folder,["diff","--no-ext-diff","--no-textconv","--no-renames","--ignore-submodules=all","--name-only","-z",base,"--"])) ?? []).union(dirty(folder))
+        // Only for the note about files that two copies change.
+        Set(Git.names(Git.read(folder,["diff","--no-ext-diff","--no-textconv","--no-renames","--ignore-submodules=all","--name-only","-z",base,"--"])) ?? []).union(dirty(folder) ?? [])
     }
 
     static func state(_ workspace: Workspace,others: [Workspace]) -> Result<State,ChangeFailure> {
         guard FileManager.default.fileExists(atPath:workspace.path),Git.root(workspace.path) != nil else {return .failure(ChangeFailure(message:"This copy was removed. Its branch \(workspace.branch) may still be in the project."))}
         var state = State()
-        state.dirty = dirty(workspace.path)
+        guard let files = dirty(workspace.path) else {return .failure(unread(workspace.path))}
+        state.dirty = files
         state.target = Git.text(Git.read(workspace.project,["symbolic-ref","--short","--quiet","HEAD"])) ?? ""
         state.ahead = Int(Git.text(Git.read(workspace.project,["rev-list","--count","HEAD.."+workspace.branch])) ?? "") ?? 0
         state.conflicts = conflicts(workspace)
@@ -126,7 +162,7 @@ enum Workspaces {
             let both = mine.intersection(touched(other.path,since:other.base)).sorted()
             if !both.isEmpty {state.shared.append((other.name,both))}
         }
-        let project = mine.intersection(dirty(workspace.project)).sorted()
+        let project = mine.intersection(dirty(workspace.project) ?? []).sorted()
         if !project.isEmpty {state.shared.append(("your project folder",project))}
         return .success(state)
     }
@@ -140,7 +176,8 @@ enum Workspaces {
     /// Commits everything in the copy to its own branch.
     static func commit(_ workspace: Workspace,_ message: String,hooks: Bool = true) -> ChangeFailure? {
         guard Git.text(Git.read(workspace.path,["symbolic-ref","--short","--quiet","HEAD"])) == workspace.branch else {return ChangeFailure(message:"This copy is no longer on \(workspace.branch), so Perch left it alone.")}
-        guard !dirty(workspace.path).isEmpty else {return nil}
+        guard let files = dirty(workspace.path) else {return unread(workspace.path)}
+        guard !files.isEmpty else {return nil}
         let added = Git.act(workspace.path,["add","--all"])
         guard added?.status == 0 else {return Git.reason(added,"Git could not add the files.")}
         let made = Git.act(workspace.path,["commit","--quiet","-F","-"]+(hooks ? []:["--no-verify"]),input:Data(message.utf8),seconds:300)
@@ -151,6 +188,11 @@ enum Workspaces {
         let project = workspace.project
         guard !target.isEmpty,Git.text(Git.read(project,["symbolic-ref","--short","--quiet","HEAD"])) == target else {return ChangeFailure(message:"The project changed branch. Look again before you merge.")}
         guard Git.read(project,["rev-parse","--verify","--quiet","MERGE_HEAD"])?.status != 0 else {return ChangeFailure(message:"Finish the merge that is already open in the project first.")}
+        // The merge takes commits only, so anything unsaved would stay behind unnoticed.
+        if FileManager.default.fileExists(atPath:workspace.path) {
+            guard let left = dirty(workspace.path) else {return unread(workspace.path)}
+            guard left.isEmpty else {return ChangeFailure(message:"This copy has files that aren’t committed. Commit them before you merge.")}
+        }
         guard conflicts(workspace).isEmpty else {return ChangeFailure(message:"This work conflicts with \(target).")}
         let merged = Git.act(project,["merge","--no-edit","--no-autostash",workspace.branch],seconds:300)
         if merged?.status == 0 {return nil}
@@ -180,30 +222,51 @@ extension Store {
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
     /// With `started`, the chat begins without taking over the screen and reports back.
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,copied: (()->Void)? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+        // Making a copy already runs the project's own Git hooks.
+        guard ([project]+(options?.also ?? [])).allSatisfy(trusts) else {
+            let text = "Trust every folder before you start a chat in it."
+            copied?()
+            if let started {started(.failure(ChangeFailure(message:text)))} else {notice = text}
+            return
+        }
         if started == nil {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"
         }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let result = Workspaces.create(project,name:name)
+            let result = Workspaces.create([project]+(options?.also ?? []),name:name)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
-                if started == nil {self.preparing = false}
+                copied?()
                 switch result {
                 case .failure(let failure):
-                    if let started {started(.failure(failure))} else {self.notice = failure.message}
-                case .success(let made):
-                    self.local.workspaces = [made.workspace]+(self.local.workspaces ?? [])
-                    self.local.save()
-                    if let started {
-                        started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false)))
-                        return
+                    if let started {started(.failure(failure))} else {self.preparing = false;self.notice = failure.message}
+                case .success(let all):
+                    let made = all[0], copied = all.reduce(0) { $0+$1.copied }
+                    var places = [Workspace]()
+                    for one in all {
+                        let place = self.givePort(one.workspace)
+                        places.append(place);self.local.workspaces = [place]+(self.local.workspaces ?? [])
                     }
-                    self.workspaceName = ""
-                    self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer)
-                    UserDefaults.standard.set(project,forKey:"project")
-                    if made.copied > 0 {self.notice = "Copied \(made.copied) file"+(made.copied == 1 ? "":"s")+" from .worktreeinclude"}
+                    var options = options ?? self.usualOptions(kind)
+                    if all.count > 1 {options?.also = all.dropFirst().map(\.workspace.folder)}
+                    self.local.save()
+                    let chosen = options
+                    self.prepare(places[...]) { [weak self] in
+                        guard let self else {return}
+                        if let started {
+                            started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false,options:chosen)))
+                            return
+                        }
+                        self.preparing = false
+                        self.workspaceName = ""
+                        let failed = self.notice
+                        self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer,options:chosen)
+                        UserDefaults.standard.set(project,forKey:"project")
+                        if !failed.isEmpty {self.notice = failed}
+                        else if copied > 0 {self.notice = "Copied \(copied) file"+(copied == 1 ? "":"s")+" from .worktreeinclude"}
+                    }
                 }
             }
         }
@@ -211,11 +274,13 @@ extension Store {
 
     /// Sends now, or queues behind the turn that is running.
     func deliver(_ text: String,to session: Session) {
+        // Changes may be showing another of its folders.
+        let session = sessions.first { $0.id == session.id } ?? session
         if session.phase == .working {
             local.queue.append(Turn(session:session,text:text))
             local.save();scheduleQueueCheck()
             screen = .detail;notice = "Queued"
-        } else {launch(session.agent,session.folder,text,nil,session,foreground:true)}
+        } else {launch(session.agent,session.folder,text,nil,session,foreground:true,options:nextOptions(session))}
     }
 }
 

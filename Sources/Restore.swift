@@ -132,6 +132,16 @@ enum RestorePoints {
         return point
     }
 
+    /// Saves the current files before a small undo, and says which new files were too large for it. Call on `queue`.
+    static func safety(_ folder: String,session: String,agent: String,_ label: String) -> Result<[String],ChangeFailure> {
+        guard let shadow = open(folder,create:true),let now = snapshot(shadow) else {return .failure(ChangeFailure(message:"Perch could not read this project’s files."))}
+        var point = RestorePoint(session:session,agent:agent,prompt:String(label.prefix(300)),skipped:now.skipped,undo:true,tree:now.tree)
+        point.head = Git.text(Git.read(shadow.root,["rev-parse","--verify","--quiet","HEAD"])) ?? ""
+        guard save(shadow,point) else {return .failure(ChangeFailure(message:"Perch could not save the current files, so nothing was changed."))}
+        prune(shadow)
+        return .success(now.skipped)
+    }
+
     private static func points(_ shadow: Shadow) -> [RestorePoint] {
         let lines = Git.text(shadow.git(["for-each-ref","--format=%(contents:subject)","refs/points"]))?.split(separator:"\n") ?? []
         return lines.compactMap { try? JSONDecoder().decode(RestorePoint.self,from:Data($0.utf8)) }.sorted { $0.time > $1.time }
@@ -238,7 +248,9 @@ extension Store {
         var root = URL(fileURLWithPath:folder).standardizedFileURL
         while root.path != "/",!FileManager.default.fileExists(atPath:root.path+"/.git") {root.deleteLastPathComponent()}
         let place = root.path == "/" ? folder:root.path
-        return sessions.first { $0.status == .working && ($0.folder == place || $0.folder.hasPrefix(place+"/")) }
+        return sessions.first { session in
+            session.status == .working && folders(of:session).contains { $0 == place || $0.hasPrefix(place+"/") }
+        }
     }
 }
 

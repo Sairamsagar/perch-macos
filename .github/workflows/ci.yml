@@ -18,16 +18,93 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos:
-    name: Build and test on Apple silicon
-    runs-on: macos-26
-    timeout-minutes: 20
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether code checks are needed
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          code=true
+          reason=""
+          range=""
+          if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            reason="tag push"
+          elif [[ "$EVENT" == "pull_request" ]]; then
+            range="$PR_BASE...$PR_HEAD"
+          elif [[ "$EVENT" == "push" ]]; then
+            if [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then
+              reason="push without a previous commit"
+            else
+              range="$BEFORE..$AFTER"
+            fi
+          else
+            reason="$EVENT event"
+          fi
+
+          if [[ -z "$reason" ]]; then
+            echo "Comparing $range"
+            if ! files=$(git diff --name-only "$range"); then
+              reason="git diff failed for $range"
+            elif [[ -z "$files" ]]; then
+              reason="no changed files in $range"
+            else
+              echo "Changed files:"
+              printf '%s\n' "$files"
+              code=false
+              while IFS= read -r path; do
+                if [[ "$path" != *.md && "$path" != LICENSE ]]; then
+                  code=true
+                  reason="non-documentation file: $path"
+                  break
+                fi
+              done <<< "$files"
+              if [[ -z "$reason" ]]; then
+                reason="documentation only"
+              fi
+            fi
+          fi
+
+          echo "Decision: code=$code ($reason)"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  lint:
+    name: Public tree and web demo checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check public source and workflow configuration
         run: python3 Tests/public_tree.py
+      - name: Check web demo syntax
+        run: node --check Site/demo.js
+
+  macos:
+    name: Build and test on Apple silicon
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build and verify
         run: ./build.sh
       - name: Test with synthetic fixtures
@@ -35,7 +112,6 @@ jobs:
       - name: Verify packaged artwork and web demo
         run: |
           python3 Tests/assets.py
-          node --check Site/demo.js
           shasum -a 256 Site/Perch.zip > Site/Perch.zip.sha256
       - name: Stage a test build for maintainers
         if: github.event_name != 'pull_request'
@@ -47,3 +123,24 @@ jobs:
             Site/Perch.zip.sha256
           if-no-files-found: error
           retention-days: 14
+
+  result:
+    name: macOS checks result
+    needs: [changes, lint, macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require passing checks
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.lint.result }}
+          MACOS: ${{ needs.macos.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          if [[ "$CHANGES" == "success" && "$LINT" == "success" && ( "$MACOS" == "success" || ( "$MACOS" == "skipped" && "$CODE" == "false" ) ) ]]; then
+            echo "Required checks passed (changes=$CHANGES lint=$LINT macos=$MACOS code=$CODE)."
+            exit 0
+          fi
+          echo "::error::Required checks did not pass (changes=$CHANGES lint=$LINT macos=$MACOS code=$CODE)."
+          exit 1

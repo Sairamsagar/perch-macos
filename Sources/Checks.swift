@@ -60,14 +60,14 @@ final class CheckProcess {
     private var stopped = false
     private var ended = false
 
-    func start(_ command: String,in folder: String,seconds: Double = Checks.seconds,done: @escaping (Int32,String,Bool)->Void) {
+    func start(_ command: String,in folder: String,seconds: Double = Checks.seconds,extra: [String:String] = [:],done: @escaping (Int32,String,Bool)->Void) {
         guard !stopped else {done(-1,"",true);return}
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath:"/bin/zsh")
         process.arguments = ["-lc",command]
         process.currentDirectoryURL = URL(fileURLWithPath:folder)
         // CI keeps test runners from waiting for changes or input.
-        process.environment = ProcessInfo.processInfo.environment.merging(Tool.environment.merging(["CI":"true","PERCH_CHECK":"1"]) { $1 }) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(Tool.environment.merging(["CI":"true","PERCH_CHECK":"1"]) { $1 }) { $1 }.merging(extra) { $1 }
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = pipe
@@ -147,7 +147,7 @@ extension Store {
                     self.drain()
                     return
                 }
-                runner.start(check.command,in:folder) { [weak self] status,output,stopped in
+                runner.start(check.command,in:folder,extra:CopySetup.environment(self.workspace(for:folder))) { [weak self] status,output,stopped in
                     guard let self,!self.quitting,self.checkProcesses[id] === runner else {return}
                     self.checkProcesses[id] = nil
                     self.checked(session,check,status:status,output:output,stopped:stopped,direct:direct)
@@ -165,14 +165,16 @@ extension Store {
             if direct {finished(session)}
         } else if status == 0 {
             checksSent[id] = nil
-            card(session.project+" · Check passed","`\(check.command)` passed"+(sent > 0 ? " after \(sent) correction"+(sent == 1 ? "":"s"):"")+".\n\n"+session.last,id:id)
-        } else if direct,sent < check.tries,session.agent.canReply,session.resumable,blocked(session.agent) == nil {
+            card(session.project+" · Check passed","`\(check.command)` passed"+(sent > 0 ? " after \(sent) correction"+(sent == 1 ? "":"s"):"")+".\n\n"+session.last,id:id,expand:false)
+            announce(session,.finished)
+        } else if direct,sent < check.tries,session.agent.canReply,session.resumable,blocked(session.agent,account(session.account)) == nil {
             checksSent[id] = sent+1
             checkRuns[id]?.sent = sent+1
             launch(session.agent,session.folder,Checks.message(check.command,output),nil,session,foreground:false,correction:true)
             return
         } else {
-            card(session.project+" · Check failed","`\(check.command)` failed"+(sent > 0 ? " after \(sent) correction"+(sent == 1 ? "":"s"):"")+".\n\n"+Checks.tail(output,1200),id:id)
+            card(session.project+" · Check failed","`\(check.command)` failed"+(sent > 0 ? " after \(sent) correction"+(sent == 1 ? "":"s"):"")+".\n\n"+Checks.tail(output,1200),id:id,expand:false)
+            announce(session,.failed)
         }
         drain()
     }

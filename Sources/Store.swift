@@ -33,7 +33,7 @@ struct Listener: Identifiable {
 enum Page: String, CaseIterable {
     case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Tasks", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider, changes, setup }
+enum Screen { case home, settings, composer, detail, approval, provider, changes, setup, contest, recap }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
@@ -52,6 +52,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         Dictionary(uniqueKeysWithValues:Agent.allCases.compactMap { a in a.binary.map { (a,$0) } })
     }
     #if PERCH_PREVIEW
+    var sampleSteps: [TimelineStep]?
     var providerPaths = Store.discover()
     #else
     private(set) var providerPaths = Store.discover()
@@ -88,11 +89,41 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             configurePlanChecks()
         }
     }
-    var checkingPlans = Set<Agent>()
-    var planErrors = [Agent:String]()
-    @ObservationIgnored var planChecks = [Agent:Date]()
+    /// Keyed by `PlanSource.key`.
+    var checkingPlans = Set<String>()
+    var planErrors = [String:String]()
+    @ObservationIgnored var planChecks = [String:Date]()
+    let phone = Phone()
+    // Other computers, by host.
+    var machineStates = [String:MachineState]()
+    var remoteSessions = [String:[Session]]()
+    @ObservationIgnored var mirrors = [String:Remote.Mirror]()
+    @ObservationIgnored var remoteReads = [String:Date]()
+    @ObservationIgnored var readingRemote = Set<String>()
+    @ObservationIgnored var remoteTimer: Timer?
+    @ObservationIgnored let remoteQueue = DispatchQueue(label:"perch.remote",qos:.utility)
+    /// Where the composer starts a chat. Nil is this Mac.
+    var machine: String?
+    var remoteFolder = "~/"
+    /// Whether a session's agent can be asked to go on.
+    func reachable(_ agent: Agent,_ host: String?) -> Bool {
+        host.map { host in machines.contains { $0.host == host } } ?? installed.contains(agent)
+    }
+    /// Whether each second account is signed in, by its folder. Missing while asking.
+    var signIns = [String:Bool]()
     @ObservationIgnored var planTimer: Timer?
     @ObservationIgnored var limitTimer: Timer?
+    /// The agents used most lately, for the strip on displays without a camera.
+    var topAgents = [Agent]()
+    @ObservationIgnored var tracedUse = [(Agent,Date)]()
+    @ObservationIgnored var tracedAt = Date.distantPast
+    var showTopAgents = !UserDefaults.standard.bool(forKey:"hideTopAgents") {
+        didSet {
+            guard showTopAgents != oldValue else {return}
+            UserDefaults.standard.set(!showTopAgents,forKey:"hideTopAgents")
+            displaysChanged()
+        }
+    }
     /// "auto", "off" or the command name of one agent.
     var stripUsage = UserDefaults.standard.string(forKey:"stripUsage") ?? "auto" {
         didSet {
@@ -134,6 +165,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var redeemMessage = ""
     var jumping = false
     var changeComments = [String:[ChangeComment]]()
+    /// The parts of each session's changes the user already agreed to.
+    var keptBlocks = [String:Set<String>]()
     var changesTab = ChangesTab.uncommitted
     var restorePoints = RestorePoints.enabled {didSet {RestorePoints.enabled = restorePoints}}
     /// New chats work in a copy of the project.
@@ -155,7 +188,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @ObservationIgnored var reviewRuns = [String:Run]()
     @ObservationIgnored var planSamples = PlanLog.read()
     var usageRows = [UsageRow]()
+    @ObservationIgnored var subagentCosts = [String:Cost]()
     var usageLoaded: Date?
+    @ObservationIgnored var usageWanted = false
+    /// Waits for the user to trust a folder.
+    var trustAsk: TrustAsk?
     var loadingUsage = false
     /// The Usage page shows tokens and budgets instead of limits.
     var usageDetails = false
@@ -174,6 +211,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var jobDraft: Job?
     @ObservationIgnored var jobRuns = [UUID:UUID]()
     @ObservationIgnored var jobTimer: Timer?
+    /// Stops the Mac from sleeping by itself while agents work.
+    var keepAwake = UserDefaults.standard.bool(forKey:"keepAwake") {
+        didSet {UserDefaults.standard.set(keepAwake,forKey:"keepAwake");updateAwake()}
+    }
+    @ObservationIgnored let awake = Awake()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -191,7 +233,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func refreshProviders() {
         discoveryID += 1
         let found = Store.discover()
-        if providerPaths != found {providerPaths = found;displaysChanged()}
+        if providerPaths != found {providerPaths = found;rankAgents();displaysChanged()}
     }
     func detectChanges() {
         discoveryID += 1
@@ -201,6 +243,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             DispatchQueue.main.async { [weak self] in
                 guard let self,self.discoveryID == id,self.providerPaths != found else {return}
                 self.providerPaths = found
+                self.rankAgents()
                 self.displaysChanged()
             }
         }
@@ -209,10 +252,12 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if screen != .home {goHome()}
         if providerFilter != nil {providerFilter = nil}
         if !query.isEmpty {query = ""}
+        if projectFilter != nil {projectFilter = nil}
         if !notice.isEmpty {notice = ""}
         page = target
         if target == .ports {scan()}
         if target == .providers {detectChanges()}
+        if target == .sessions && monitoring {refreshRemotes(olderThan:20)}
         if target == .usage && monitoring {refreshPlans(olderThan:60)}
     }
     func choose(_ a:Agent) {
@@ -224,7 +269,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var sessions = [Session]()
     var requests = [Request]()
     var listeners = [Listener]()
-    var selected = ""
+    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {detailTab = .latest}}}
+    var detailTab = DetailTab.latest
+    /// Agents that get the same new task. Empty for a normal chat.
+    var rivals = [Agent]()
+    var contestID: UUID?
     var folder = ""
     var agent = Agent.codex
     var draft = ""
@@ -246,18 +295,49 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if monitoring { configureHistory() }
         }
     }
-    var sounds = UserDefaults.standard.bool(forKey:"attentionSound") {
-        didSet { UserDefaults.standard.set(sounds,forKey:"attentionSound") }
+    var sounds = AlertKind.saved() {
+        didSet { UserDefaults.standard.set(sounds.reduce(into:[String:String]()) { $0[$1.key.rawValue] = $1.value },forKey:"alertSounds") }
     }
+    var quietWhenLooking = !UserDefaults.standard.bool(forKey:"soundWhenLooking") {
+        didSet { UserDefaults.standard.set(!quietWhenLooking,forKey:"soundWhenLooking") }
+    }
+    #if PERCH_TEST
+    @ObservationIgnored var played = [AlertKind]()
+    #endif
+    @ObservationIgnored var panelOpen: ()->Bool = {false}
+    @ObservationIgnored var frontApp: ()->String? = {NSWorkspace.shared.frontmostApplication?.bundleIdentifier}
+    let speaker = Speaker()
+    var sessionsTab = SessionsTab.sessions
+    var projectFilter: String?
+    var spaceID = UserDefaults.standard.string(forKey:"space").flatMap(UUID.init) {
+        didSet {UserDefaults.standard.set(spaceID?.uuidString,forKey:"space")}
+    }
+    /// Completions for the word being typed.
+    var suggested = [Suggestion]()
+    /// A message that came from a link, until the user leaves the page.
+    var linked: String?
+    /// More folders for the new chat.
+    var also = [String]()
+    /// The next message only asks for a plan.
+    var planFirst = false
+    /// The new chat goes on from an earlier one.
+    var fork: Fork?
+    /// The folder shown in Changes, for a session with several.
+    var changesFolder: String?
+    /// The models each CLI offers, asked once.
+    var models = [Agent:[ModelChoice]]()
+    var loadingModels = Set<Agent>()
+    /// The list of old sessions to put away.
+    var cleaning = false
     var show: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var choosing = false
     var quitting = false
-    private let history = History()
-    private var disk = [Session]()
-    private var owned = [UUID:Session]()
+    let history = History()
+    var disk = [Session]()
+    var owned = [UUID:Session]()
     var runs = [UUID:Run]()
-    private let queue = DispatchQueue(label:"perch.history",qos:.utility)
+    let queue = DispatchQueue(label:"perch.history",qos:.utility)
     private var monitoring = false
     private var polling = false
     private var historyEvents: HistoryEvents?
@@ -274,11 +354,13 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         _ = activityRevision
         return sessions.lazy.filter { $0.status == .working }.count
     }
-    var limits:Session? {
-        (sessions.filter { $0.agent == .codex && !$0.limits.isEmpty }+[planSession(.codex)].compactMap { $0 }).max { $0.limitsDate < $1.limitsDate }
+    var limits:Session? { liveLimits(.codex) }
+    /// Watches the logs of accounts that were just added or removed.
+    func followAccounts() {
+        if monitoring {configureHistory()}
     }
     func monitor() {
-        ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
+        ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive,report:usageReport)
         monitoring = true
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName:NSWorkspace.didWakeNotification, object:nil, queue:.main
@@ -308,11 +390,17 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             reading = false
             disk.removeAll()
             queue.async { [history] in history.clear() }
+            // Nothing will be counted now, so stop waiting for it.
+            if monitoring {runDueJobs();startTasks()}
+            remoteSessions = [:]
             merge()
+            scheduleRemote()
             return
         }
         reading = disk.isEmpty
-        historyEvents = HistoryEvents { [weak self] paths in
+        let accounts = accounts
+        queue.async { [history] in if history.accounts != accounts {history.accounts = accounts} }
+        historyEvents = HistoryEvents(accounts:accounts) { [weak self] paths in
             self?.refreshHistory(paths)
         }
         // Recover from missing roots, unsupported mounts or missed events.
@@ -323,12 +411,16 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         timer.tolerance = interval * 0.2
         historyTimer = timer
         refreshHistory(nil)
+        refreshRemotes()
+        scheduleRemote()
     }
 
+    func refreshAll() {refreshHistory(nil)}
     private func refreshHistory(_ paths: [String]?) {
         guard watch, !quitting else { return }
         if let paths {
-            changedHistory.formUnion(paths.filter { History.affectsHistory($0) })
+            let accounts = accounts
+            changedHistory.formUnion(paths.filter { History.affectsHistory($0,accounts:accounts) })
         } else {
             fullRefresh = true
         }
@@ -354,10 +446,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                         for item in completed { finished(item) }
                         checkLimits()
                         continueStopped()
-                        // Token budgets need the totals even when Usage is closed.
-                        if (local.budgets ?? []).contains(where:{ $0.agent == nil }) {loadUsage(olderThan:300)}
                     }
                     if reading { reading = false }
+                    // Token budgets need the totals even when Usage is closed.
+                    if usageWanted || (local.budgets ?? []).contains(where:{ $0.agent == nil }) {loadUsage(olderThan:300)}
                     drain()
                 }
                 // Writes received while reading are still pending.
@@ -369,15 +461,20 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     /// Reads tokens by day for the last month. Repeats within a minute use the same answer.
     func loadUsage(olderThan age: TimeInterval = 60) {
         guard watch,!quitting,!loadingUsage,Date().timeIntervalSince(usageLoaded ?? .distantPast) > age else {return}
-        loadingUsage = true
+        // Before the first read there is nothing to count, and zero would look like an answer.
+        guard !reading else {usageWanted = true;return}
+        loadingUsage = true;usageWanted = false
         let since = Calendar.current.date(byAdding:.day,value:-31,to:Calendar.current.startOfDay(for:.now)) ?? .distantPast
         queue.async { [self] in
-            let rows = history.usage(since:since)
+            let rows = history.usage(since:since), subagents = history.subagents
             DispatchQueue.main.async { [self] in
+                let first = usageLoaded == nil
                 loadingUsage = false
                 usageLoaded = .now
                 if rows != usageRows {usageRows = rows}
+                if subagents != subagentCosts {subagentCosts = subagents;merge()}
                 checkBudgets()
+                if first && monitoring {runDueJobs();startTasks()}
             }
         }
     }
@@ -408,6 +505,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             guard let self else {return}
             self.activityRevision += 1
             self.scheduleStatusExpiry()
+            self.updateAwake()
         }
         timer.tolerance = 1
         RunLoop.main.add(timer,forMode:.common)
@@ -416,28 +514,43 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func merge() {
         var all = [String:Session]()
         for s in local.chats.reversed() {all[s.id] = s}
-        for s in Array(disk.reversed())+Array(external.values) {
+        for s in Array(disk.reversed())+Array(external.values)+remoteSessions.sorted(by:{ $0.key < $1.key }).flatMap({ $0.value.reversed() }) {
+            // Two computers can hold the same ID, for example when they sync a log folder. Neither may stand in for the other.
+            if let cached = all[s.id],cached.host != s.host {
+                if s.host == nil {all[s.id] = s}
+                continue
+            }
             if let cached = all[s.id],cached.time > s.time {continue}
             var s = s
             if let cached = all[s.id] {
                 if s.last.isEmpty && s.phase != .working {s.last = cached.last}
                 if s.title.isEmpty {s.title = cached.title}
-                if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost}
+                // Events from a terminal don't name the account.
+                if s.account == nil {s.account = cached.account}
+                if s.tokens == 0 {s.tokens = cached.tokens;s.cost = cached.cost;s.costs = cached.costs}
+                else if s.agent == .claude,s.costs?.reported == nil {s.setCosts(Cost.best(cached.costs,s.costs))}
                 if s.promptUsage == nil {s.promptUsage = cached.promptUsage}
                 if s.limits.isEmpty {s.limits = cached.limits;s.limitsDate = cached.limitsDate}
                 if s.subagents.isEmpty {s.subagents = cached.subagents}
                 if s.contextWindow == nil {s.contextWindow = cached.contextWindow}
                 if s.context == nil {s.context = cached.context}
             }
+            if s.agent == .claude,s.host == nil,let more = subagentCosts[s.id],var costs = s.costs {
+                costs += more
+                if costs.reported != nil {costs.later += more.later}
+                s.setCosts(costs)
+            }
             all[s.id] = s
         }
         for s in owned.values.sorted(by:{ $0.time < $1.time }) {
             var s = s
-            if let cached = all[s.id] {
+            if let cached = all[s.id],cached.host != s.host,s.host != nil {continue}
+            if let cached = all[s.id],cached.host == s.host {
                 if s.subagents.isEmpty {s.subagents = cached.subagents}
                 if s.activity.isEmpty {s.activity = cached.activity}
                 if cached.time.timeIntervalSince(s.time) > 3 && s.phase != .working { continue }
                 if s.limitsDate < cached.limitsDate { s.limits = cached.limits; s.limitsDate = cached.limitsDate }
+                if let costs = Cost.best(s.costs,cached.costs) {s.setCosts(costs)} else if s.cost == nil {s.cost = cached.cost}
                 if s.promptUsage == nil || cached.tokens > s.tokens {s.promptUsage = cached.promptUsage ?? s.promptUsage}
                 s.tokens = max(cached.tokens,s.tokens)
                 if s.context == nil || cached.time > s.time {s.context = cached.context ?? s.context}
@@ -454,7 +567,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if $0.1.time == $1.1.time {return $0.1.id < $1.1.id}
             return $0.1.time > $1.1.time
         }.map{$0.1}
-        if sessions != ranked { sessions = ranked; scheduleStatusExpiry() }
+        if sessions != ranked { sessions = ranked; scheduleStatusExpiry(); rankAgents() }
+        updateAwake()
+        traceUse()
     }
     func scan() {
         scanning = true
@@ -467,7 +582,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if local.rules.contains(where:{$0.matches(request)}) {request.decide(true,[:]);return}
         requests.append(request)
         merge()
-        if sounds { NSSound(named:"Glass")?.play() }
+        phone.asked(request)
+        call(for:request)
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }
@@ -478,6 +594,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
+        also = [];planFirst = false;fork = nil;rivals = [];linked = nil;suggested = []
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -491,6 +608,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func startNew(_ choice:Agent? = nil) {
         goHome()
         if let choice {agent = choice}
+        machine = nil
         detectChanges()
         screen = .composer
         if folder.isEmpty { folder = UserDefaults.standard.string(forKey:"project") ?? "" }
@@ -499,30 +617,46 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         let old = screen == .detail ? current : nil
         let project = old?.folder ?? folder, kind = old?.agent ?? agent
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !text.isEmpty, !project.isEmpty else {return}
+        guard !text.isEmpty else {return}
+        if old == nil,let machine {startRemote(kind,machine,remoteFolder,text);return}
+        guard !project.isEmpty else {return}
         guard kind.images || attachment == nil else {notice = "Remove the image for this CLI.";return}
         if let old,old.phase == .working {
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
-        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName);return}
-        launch(kind,project,text,attachment,old,foreground:true)
+        if old == nil,let place = ([project]+(rivals.count > 1 ? also:composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.send() };return}
+        if old == nil,let fork {
+            guard fork.session.folder == project,fork.session.agent == kind else {notice = "A fork stays with its agent and folder.";return}
+            launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return
+        }
+        if old == nil && rivals.count > 1 {startContest(text);return}
+        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,options:composed);return}
+        launch(kind,project,text,attachment,old,foreground:true,options:old.map(nextOptions) ?? composed)
     }
-    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) -> Run? {
-        guard FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
-        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id)
+    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil,fork:Fork? = nil) -> Run? {
+        let host = Remote.split(project)?.host
+        guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
+        // Every way in asks before this. A follow-up continues a chat that already ran here.
+        guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
+        let options = options ?? old.map { self.options(for:$0.id) } ?? usualOptions(kind) ?? ChatOptions()
+        let more = host == nil ? options.also ?? []:[]
+        guard old != nil || more.allSatisfy(trusts) else {notice = "Trust every folder before you start a chat in it.";return nil}
+        // A follow-up stays with the account that has the conversation.
+        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,options:options,fork:fork,account:old != nil ? old?.account:fork != nil ? fork?.session.account:host == nil ? account(kind,in:project)?.folder:nil)
         if let old,!correction {
             checkProcesses.removeValue(forKey:old.id)?.stop()
             checkRuns[old.id] = nil;checksSent[old.id] = nil
         }
-        if old == nil && foreground { UserDefaults.standard.set(project,forKey:"project") }
+        if old == nil && foreground && host == nil { UserDefaults.standard.set(project,forKey:"project") }
         let key = run.key
         runs[key] = run
+        if old == nil {setOptions(run.options,for:run.session.id)}
         if foreground {
             selected = run.session.id
             draft = ""; attachment = nil; notice = ""; screen = .detail
             if old == nil,let chosenIssue {link(chosenIssue,to:run.session.id)}
-            chosenIssue = nil; continuing = nil
+            chosenIssue = nil; continuing = nil; self.fork = nil; also = []; planFirst = false
             // Sent by hand instead of from the board.
             if let editingTask {local.tasks?.removeAll { $0.id == editingTask };local.save()}
             editingTask = nil
@@ -532,34 +666,41 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         let update = { [weak self,weak run] in
             guard let self,let run else { return }
             if let previous = self.owned[key]?.id,previous != run.session.id {
-                if self.selected == previous {self.selected = run.session.id}
-                if let issue = self.local.issues?.removeValue(forKey:previous) {self.link(issue,to:run.session.id)}
-                for i in (self.local.tasks ?? []).indices where self.local.tasks?[i].session == previous {self.local.tasks?[i].session = run.session.id;self.local.save()}
-                for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
+                self.move(previous,to:run.session)
             }
             self.owned[key] = run.session
             self.merge()
         }
+        if host == nil {run.extra = CopySetup.environment(workspace(for:project))}
         run.changed = update
+        run.taken = { [weak self] id in self?.sessions.contains { $0.id == id && $0.host != host } == true }
         run.ask = ask
         run.resolved = remove
+        run.bounced = { [weak self,weak run] text,image in
+            guard let self,let run,!self.quitting else {return}
+            self.local.queue.append(Turn(session:run.session,text:text,image:image));self.local.save()
+        }
         run.done = { [weak self,weak run] in
             update()
             guard let self,let latest = self.runs.removeValue(forKey:key)?.session else {return}
             if self.quitting {return}
             self.keep(latest)
+            self.local.planned = (self.local.planned ?? []).filter { $0 != latest.id }+(run?.planning == true ? [latest.id]:[])
+            self.local.save()
             self.owned.removeValue(forKey:key)
             self.merge()
             self.complete(latest,from:run?.point,direct:true)
             self.continueStopped()
             self.drain()
+            if let machine = self.machines.first(where:{ $0.host == host }) {self.refreshRemote(machine)}
         }
         update()
-        guard restorePoints else {run.start();return run}
+        guard restorePoints && host == nil else {run.start();return run}
         run.session.activity = "Saving a restore point…"
         let id = run.session.id
         RestorePoints.queue.async { [weak run] in
             let point = RestorePoints.capture(project,session:id,agent:kind.rawValue,prompt:text)
+            for folder in more {_ = RestorePoints.capture(folder,session:id,agent:kind.rawValue,prompt:text)}
             DispatchQueue.main.async {
                 guard let run else {return}
                 run.point = point
@@ -572,6 +713,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
         quitting = true
+        awake.set(false)
         historyEvents = nil
         historyTimer?.invalidate()
         queueTimer?.invalidate()
@@ -580,6 +722,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         pullTimer?.invalidate()
         jobTimer?.invalidate()
         taskTimer?.invalidate()
+        remoteTimer?.invalidate()
+        phone.quit()
         for run in Array(reviewRuns.values) { run.finish(.stopped) }
         for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()

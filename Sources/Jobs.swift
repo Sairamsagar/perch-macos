@@ -16,6 +16,7 @@ struct Job: Identifiable, Codable, Equatable {
     /// Runs due before this time are settled.
     var settled = Date()
     var note = ""
+    var options: ChatOptions?
 
     static let latest = 6*3600.0
 
@@ -43,10 +44,11 @@ struct Job: Identifiable, Codable, Equatable {
 extension Store {
     func saveJob() {
         guard var job = jobDraft else {return}
-        job.agent = agent;job.folder = folder;job.separate = separate
+        job.agent = agent;job.folder = folder;job.separate = separate;job.options = composed
         job.text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         job.settled = Date();job.note = "";job.enabled = true
         guard !job.text.isEmpty,!job.folder.isEmpty,!job.days.isEmpty else {return}
+        if let place = ([job.folder]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.saveJob() };return}
         var all = local.jobs ?? []
         if let index = all.firstIndex(where:{ $0.id == job.id }) {all[index] = job} else {all.insert(job,at:0)}
         local.jobs = all;local.save()
@@ -55,7 +57,7 @@ extension Store {
     }
     func edit(_ job: Job) {
         startNew(job.agent)
-        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job
+        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job;load(job.options)
     }
     func update(_ job: Job) {
         guard let index = local.jobs?.firstIndex(where:{ $0.id == job.id }) else {return}
@@ -68,7 +70,7 @@ extension Store {
     }
 
     func runDueJobs(now: Date = .now) {
-        guard !quitting else {return}
+        guard !quitting,!countingBudgets else {return}
         for var job in local.jobs ?? [] {
             switch job.due(now) {
             case .no: continue
@@ -86,6 +88,7 @@ extension Store {
         scheduleJobs()
     }
     func runNow(_ job: Job) {
+        if !trusts(job.folder),FileManager.default.fileExists(atPath:job.folder) {trusting(job.folder) { [weak self] in self?.runNow(job) };return}
         var job = job
         job.note = "";start(&job);update(job)
         notice = job.note
@@ -96,7 +99,8 @@ extension Store {
         if let key = jobRuns[job.id],runs[key] != nil {problem = "Skipped because the last run is still working."}
         else if job.agent.binary == nil {problem = "Skipped because \(job.agent.rawValue) isn’t installed."}
         else if !FileManager.default.fileExists(atPath:job.folder) {problem = "Skipped because its folder is gone."}
-        else if let open = blocked(job.agent) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
+        else if !trusts(job.folder) {problem = "Skipped because you haven’t said that you trust its folder. Press Run now to choose."}
+        else if let open = blocked(job.agent,account(job.agent,in:job.folder)) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
         else if let over = overBudget(job.agent,job.folder) {problem = "Skipped. "+over}
         guard problem.isEmpty else {
             job.note = problem
@@ -105,14 +109,14 @@ extension Store {
         }
         if job.separate {
             let id = job.id, title = job.title
-            startSeparate(job.agent,job.folder,job.text,nil,name:title) { [weak self] result in
+            startSeparate(job.agent,job.folder,job.text,nil,name:title,options:job.options,copied:nil) { [weak self] result in
                 switch result {
                 case .success(let run): self?.jobRuns[id] = run?.key
                 case .failure(let failure): self?.card("Recurring job skipped",title+"\n"+failure.message,expand:false)
                 }
             }
         }
-        else {jobRuns[job.id] = launch(job.agent,job.folder,job.text,nil,nil,foreground:false)?.key}
+        else {jobRuns[job.id] = launch(job.agent,job.folder,job.text,nil,nil,foreground:false,options:job.options)?.key}
     }
 
     func scheduleJobs() {

@@ -125,8 +125,9 @@ struct SessionBody:View {
     @LocalState private var expanded = false
     private var facts:[String] {
         var facts = [s.duration,s.tokenText]
+        if let account = store.account(s.account) {facts.insert(account.name,at:0)}
         if let context = s.contextText {facts.append(context)}
-        if let cost = s.cost {facts.append(cost.formatted(.currency(code:"USD")))}
+        if let cost = s.costText {facts.append(cost)}
         return facts
     }
     var body:some View {
@@ -136,23 +137,24 @@ struct SessionBody:View {
                     Text(facts.joined(separator:"  ·  ")).font(.caption).foregroundStyle(muted)
                     Spacer()
                     if s.resumable && s.agent.canReply {
-                        Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
+                        if !s.handoff.isEmpty {Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}}
                         if [.codex,.claude].contains(s.agent) && s.phase != .working {
                             Button("Autopilot"){showSchedule.toggle()}.buttonStyle(Press())
                         }
                     }
                 }
                 if showSchedule {
-                    let report = s.agent == .codex ? store.limits:store.claudeLimits
+                    let report = store.liveLimits(s.agent,store.account(s.account))
                     let future = (report?.limits ?? []).filter{$0.reset>Date()}
                     Text(future.isEmpty ? "No upcoming reset reported." : "Send “Continue where you left off.” once, one minute after reset. Choose a time only if the CLI won’t resume automatically. This uses your plan.").foregroundStyle(amber)
                     ForEach(future,id:\.minutes) { l in
                         Button("Schedule · "+l.reset.addingTimeInterval(60).formatted()) {store.schedule(s,limit:l);showSchedule = false}.buttonStyle(Press())
                     }
                 }
-                if let usage = s.promptUsage { PromptUsageView(usage:usage) }
-                QueueView(store:store,id:s.id)
                 let children = store.sessions.filter{$0.parent == s.id}
+                if let cost = s.costs { CostView(session:s,cost:cost,children:children) }
+                else if let usage = s.promptUsage { PromptUsageView(usage:usage) }
+                QueueView(store:store,id:s.id)
                 if !children.isEmpty || !s.subagents.isEmpty {
                     DisclosureGroup("Subagents") {
                         ForEach(children) { child in

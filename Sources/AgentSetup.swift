@@ -294,6 +294,9 @@ struct SetupView: View {
     @LocalState private var failed = false
     @LocalState private var undo: (()->String)?
     @LocalState private var asking: String?
+    @LocalState private var health = [Agent:[String:ConnectorHealth]]()
+    @LocalState private var checking = false
+    @LocalState private var unchecked = [Agent]()
 
     private var setup: AgentSetup {
         AgentSetup(home:store.setupHome,project:store.setupFolder,claudeBinary:store.providerPaths[.claude],codexBinary:store.providerPaths[.codex])
@@ -311,7 +314,7 @@ struct SetupView: View {
                     } label:{
                         HStack(spacing:6) {
                             Image(systemName:store.setupFolder == nil ? "square.stack":"folder").foregroundStyle(muted)
-                            Text(store.setupFolder.map { URL(fileURLWithPath:$0).lastPathComponent } ?? "Every project").lineLimit(1)
+                            Text(store.setupFolder.map { URL(fileURLWithPath:$0).lastPathComponent.shortened(26) } ?? "Every project").lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Where these settings apply")
@@ -379,11 +382,26 @@ struct SetupView: View {
         let names = Set(claude.map(\.name)).union(codex.map(\.name)).sorted()
         return group("Connectors",hint:"Tools and services that agents can use, also called MCP servers") {
             if names.isEmpty && !loading {Text("No connectors here yet.").foregroundStyle(muted)}
+            else {
+                HStack(spacing:8) {
+                    Text(unchecked.isEmpty ? "A check starts each connector once, as a new chat would.":unchecked.map(\.short).joined(separator:" and ")+" didn’t answer. Update it, then try again.").font(.caption).foregroundStyle(unchecked.isEmpty ? muted:amber).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button(checking ? "Checking…":"Check connections",action:checkHealth).buttonStyle(Press()).disabled(checking || loading)
+                }
+            }
             ForEach(names,id:\.self) { name in
                 let a = claude.first { $0.name == name }, b = codex.first { $0.name == name }, item = a ?? b!, both = a != nil && b != nil
                 row(name,a != nil,b != nil,note:both ? item.detail:item.blocked ?? item.detail) {
                     if !both && item.blocked == nil {
                         Button("Copy") {if item.variables.isEmpty {copy(item,toCodex:b == nil)} else {asking = name}}.buttonStyle(Press()).disabled(working || asking == name)
+                    }
+                }
+                ForEach([Agent.claude,.codex],id:\.self) { agent in
+                    if let state = health[agent]?[name] {
+                        HStack(alignment:.firstTextBaseline,spacing:6) {
+                            Image(systemName:state.works ? "checkmark.circle.fill":state == .off ? "minus.circle":"exclamationmark.triangle.fill").foregroundStyle(state.works ? mint:state == .off ? muted:amber)
+                            Text(agent.short+": ").foregroundStyle(muted)+Text(verbatim:state.text)
+                        }.font(.caption).fixedSize(horizontal:false,vertical:true)
                     }
                 }
                 if asking == name {
@@ -396,6 +414,19 @@ struct SetupView: View {
                     }.padding(.leading,4)
                 }
             }
+        }
+    }
+    private func checkHealth() {
+        let programs = [Agent.claude,.codex].compactMap { agent in store.providerPaths[agent].map { (agent,$0) } }
+        checking = true;unchecked = []
+        Task {
+            await withTaskGroup(of:(Agent,[String:ConnectorHealth]?).self) { group in
+                for (agent,binary) in programs {group.addTask(priority:.userInitiated) {(agent,ConnectorHealth.check(agent,binary))}}
+                for await (agent,found) in group {
+                    if let found {health[agent] = found} else {unchecked.append(agent)}
+                }
+            }
+            checking = false
         }
     }
     private func copy(_ item: AgentSetup.Connector,toCodex: Bool) {

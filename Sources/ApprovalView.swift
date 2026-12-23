@@ -20,7 +20,7 @@ struct ApprovalView:View {
                 if let session = store.sessions.first(where:{ $0.id == request.sessionID }) {
                     Glyph("macwindow","Go to the window running this session") {store.jump(session)}
                 }
-                Text("Needs you").foregroundStyle(amber).bold()
+                if let expires = request.expires {Countdown(until:expires)} else {Text("Needs you").foregroundStyle(amber).bold()}
             }
             Text(request.name).font(.title3.bold())
             ScrollView {
@@ -35,7 +35,9 @@ struct ApprovalView:View {
                             }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character(String((i+1)%10))),modifiers:i < 9 ? []:[.control,.shift])
                         }
                         TextField("Your answer",text:Binding(get:{values[q.id] ?? ""},set:{values[q.id] = $0}))
-                        DisclosureGroup("Request details"){Text(verbatim:request.details).textSelection(.enabled)}
+                        DisclosureGroup("Request details"){Text(verbatim:ShownText.exact(request.details)).textSelection(.enabled)}
+                    } else if !request.plan.isEmpty {
+                        RichText(request.plan)
                     } else if !request.edits.isEmpty {
                         ForEach(request.edits) { file in
                             VStack(alignment:.leading,spacing:5) {
@@ -49,13 +51,16 @@ struct ApprovalView:View {
                                 DiffLines(lines:file.lines)
                             }
                         }
-                        DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
+                        DisclosureGroup("Full request"){Text(verbatim:ShownText.exact(request.details)).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
+                    } else if !request.command.isEmpty {
+                        CommandPartsView(command:request.command,parts:CommandReader.parts(request.command,in:request.folder))
+                        DisclosureGroup("Full request"){Text(verbatim:ShownText.exact(request.details)).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
                     } else {
-                        Text(verbatim:request.details).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        Text(verbatim:ShownText.exact(request.details)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
             }.background(card,in:RoundedRectangle(cornerRadius:12))
-            if mode == "deny" {TextField("Note to the agent",text:$denial)}
+            if mode == "deny" {TextField(request.plan.isEmpty ? "Note to the agent":"What should the plan do differently?",text:$denial)}
             if mode == "rule" {
                 Text("Future matching commands in this folder will run without asking. End a prefix with :* to match additional arguments.").foregroundStyle(amber).font(.caption)
                 TextField("Command pattern",text:$pattern)
@@ -64,18 +69,18 @@ struct ApprovalView:View {
                 if !mode.isEmpty {
                     Button("Cancel"){mode = ""}.buttonStyle(Press())
                     Spacer()
-                    if mode == "deny" {Button("Deny with note"){values["__denial"] = denial;decide(false)}.buttonStyle(Press())}
+                    if mode == "deny" {Button(request.plan.isEmpty ? "Deny with note":"Send"){values["__denial"] = denial;decide(false)}.buttonStyle(Press())}
                     else {
                         let rule = Rule(agent:request.agent,folder:request.folder,pattern:pattern)
                         Button("Save and allow"){store.local.rules.append(rule);store.local.save();decide(true)}.buttonStyle(Press(primary:true)).disabled(!rule.matches(request))
                     }
                 } else {
-                    if request.canNote { Button("Deny with note"){mode = "deny"}.buttonStyle(Press()) }
+                    if request.canNote { Button(request.plan.isEmpty ? "Deny with note":"Ask for changes"){mode = "deny"}.buttonStyle(Press()) }
                     if let command = Rule.suggested(request) {Button("Always allow…"){mode = "rule";pattern = command}.buttonStyle(Press())}
                     Spacer()
                     Button("Deny"){decide(false)}.buttonStyle(Press())
                     if qs.isEmpty {
-                        Button(request.agent == .grok ? "Proceed":"Allow once"){decide(true)}.buttonStyle(Press(primary:true))
+                        Button(!request.plan.isEmpty ? "Carry out the plan":request.agent == .grok ? "Proceed":"Allow once"){decide(true)}.buttonStyle(Press(primary:true))
                     } else {
                         if index > 0 {Button("Back"){index -= 1}.buttonStyle(Press())}
                         Button(index+1 < qs.count ? "Next":"Send answer"){

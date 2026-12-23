@@ -21,6 +21,7 @@ func testShare() throws {
     Agent.standIns[.claude] = agent.path
     defer {Agent.standIns[.claude] = nil}
     let board = Store();board.local = LocalStateFile();board.alerts = false
+    for name in ["one","two","three"] {board.trust(work.path+"/"+name)}
     func order() -> [String] { (read("order") ?? "").split(separator:"\n").map(String.init) }
     func add(_ word:String,_ folder:String) {
         board.startNew(.claude);board.folder = work.path+"/"+folder;board.separate = false;board.draft = "Do word-"+word;board.addTask()

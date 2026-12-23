@@ -35,6 +35,8 @@ Copy the app to Applications before you connect any terminal sessions, because t
 
 The local signature is not an Apple Developer ID signature. It works for an app you built yourself. If you send your build to someone else, macOS will probably block it, so ask them to build their own copy.
 
+macOS remembers permissions, such as access to your Downloads folder, for one exact build of an ad hoc signed app, so it asks again after every build. To keep them, make a self-signed code signing certificate named **Perch Local Signing** in Keychain Access (Certificate Assistant, Create a Certificate, type Code Signing). `build.sh` uses it when it exists. Keep it on your own Mac.
+
 ### Try the next version
 
 The steps above build `main`. To try upcoming changes, switch to `develop` before you build:

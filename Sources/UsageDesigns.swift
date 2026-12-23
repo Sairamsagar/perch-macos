@@ -33,6 +33,8 @@ struct UsageLimit {
     let agent: Agent
     let window: PlanWindow
     var now = Date()
+    var account: Account?
+    var title: String { account?.name ?? agent.short }
 
     var over: Bool { window.reset.map { $0 <= now } ?? false }
     var used: Double? { over ? nil:window.used.map { min(100,max(0,$0)) } }
@@ -77,7 +79,7 @@ struct UsageLimit {
         return (elapsed > 0.05 ? "On track to last. ":"Too early to tell. ")+resets
     }
     var spoken: String {
-        "\(agent.short) \(window.label) limit, "+(used.map { "\(Int($0)) percent used" } ?? "no percentage")+", "+resets
+        "\(PlanSource(agent:agent,account:account).fullTitle) \(window.label) limit, "+(used.map { "\(Int($0)) percent used" } ?? "no percentage")+", "+resets
     }
 }
 
@@ -87,9 +89,11 @@ struct UsageAccount: Identifiable {
     let report: PlanReport
     let model: String
     var now = Date()
-    var id: String { agent.cli }
+    var account: Account?
+    var id: String { PlanSource(agent:agent,account:account).key }
+    var title: String { account?.name ?? agent.short }
 
-    var limits: [UsageLimit] { report.windows.map { UsageLimit(agent:agent,window:$0,now:now) } }
+    var limits: [UsageLimit] { report.windows.map { UsageLimit(agent:agent,window:$0,now:now,account:account) } }
     private var fiveIndex: Int? { limits.firstIndex(where:\.short) }
     private var longIndex: Int? { limits.firstIndex { !$0.short && $0.window.minutes > 0 } ?? limits.firstIndex { !$0.short } }
     var five: UsageLimit? { fiveIndex.map { limits[$0] } }
@@ -100,15 +104,18 @@ struct UsageAccount: Identifiable {
     var tight: UsageLimit? { main.filter { $0.used != nil }.max { $0.used! < $1.used! } }
     var plan: String { report.plan.replacingOccurrences(of:"ChatGPT ",with:"") }
     var line: String { [plan,model].filter { !$0.isEmpty }.joined(separator:" · ") }
-    /// The free reset has its own line.
-    var notes: [String] { report.notes.filter { !$0.contains("free reset") } }
-    var resets: Int { agent == .codex ? report.resets ?? 0:0 }
+    /// The main account's free reset has its own line, because Perch can spend that one.
+    var notes: [String] { report.notes.filter { account != nil || !$0.contains("free reset") } }
+    var resets: Int { agent == .codex && account == nil ? report.resets ?? 0:0 }
 }
 
 extension Store {
     func usageAccounts(now: Date = .now) -> [UsageAccount] {
-        planAgents.compactMap { agent in
-            plan(agent).map { UsageAccount(agent:agent,report:$0,model:sessions.first { $0.agent == agent && !$0.model.isEmpty }?.model ?? "",now:now) }
+        planSources.compactMap { source in
+            plan(source.agent,source.account).map { report in
+                let last = sessions.first { $0.agent == source.agent && $0.account == source.account?.folder && !$0.model.isEmpty }
+                return UsageAccount(agent:source.agent,report:report,model:last?.model ?? "",now:now,account:source.account)
+            }
         }
     }
 }
@@ -267,14 +274,14 @@ private struct UsageStatus: View {
     let accounts: [UsageAccount]
     var body: some View {
         VStack(alignment:.leading,spacing:3) {
-            ForEach(store.planAgents) { agent in
-                let account = accounts.first { $0.agent == agent }
-                if let error = store.planErrors[agent] {
-                    line(agent,(account == nil ? "":"Showing the last answer. ")+error,amber)
+            ForEach(store.planSources) { source in
+                let account = accounts.first { $0.id == source.key }
+                if let error = store.planErrors[source.key] {
+                    line(source,(account == nil ? "":"Showing the last answer. ")+error,amber)
                 } else if account == nil {
-                    line(agent,store.checkingPlans.contains(agent) ? "Checking…":"Not checked yet.",muted)
+                    line(source,store.checkingPlans.contains(source.key) ? "Checking…":"Not checked yet.",muted)
                 }
-                ForEach(account?.notes ?? [],id:\.self) { line(agent,$0,muted) }
+                ForEach(account?.notes ?? [],id:\.self) { line(source,$0,muted) }
             }
             HStack(spacing:4) {
                 if !store.checkingPlans.isEmpty {Text("Checking…")}
@@ -283,9 +290,9 @@ private struct UsageStatus: View {
             }.foregroundStyle(secondaryInk)
         }.font(.system(size:11)).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,3)
     }
-    private func line(_ agent: Agent,_ text: String,_ color: Color) -> some View {
+    private func line(_ source: PlanSource,_ text: String,_ color: Color) -> some View {
         HStack(alignment:.firstTextBaseline,spacing:4) {
-            Text(agent.short+":").fontWeight(.medium)
+            Text(source.fullTitle+":").fontWeight(.medium)
             Text(text).fixedSize(horizontal:false,vertical:true)
         }.foregroundStyle(color).accessibilityElement(children:.combine)
     }
@@ -347,7 +354,7 @@ private struct HeadlineDesign: View {
                     Text(room ? "Most room right now":"Every plan is used up").font(.system(size:12,weight:.medium)).foregroundStyle(room ? mint:amber)
                     HStack(spacing:9) {
                         AgentIcon(agent:best.agent,size:26,tile:false)
-                        Text(best.agent.short).font(.system(size:25,weight:.semibold)).tracking(-0.7)
+                        Text(best.title).font(.system(size:25,weight:.semibold)).tracking(-0.7)
                     }
                     Text("\(limit.name) limit: "+limit.resets.prefix(1).lowercased()+limit.resets.dropFirst()).font(.system(size:12)).foregroundStyle(muted).lineLimit(1)
                 }
@@ -368,7 +375,7 @@ private struct HeadlineDesign: View {
             HStack(spacing:10) {
                 Image(systemName:"exclamationmark.triangle.fill").font(.system(size:13)).foregroundStyle(tone(limit.used))
                 VStack(alignment:.leading,spacing:2) {
-                    Text(limit.used! >= 100 ? "\(account.agent.short) has used up its \(limit.name.lowercased()) limit":"\(account.agent.short) has \(percent(limit.left)) of its \(limit.name.lowercased()) limit left").font(.system(size:12.5,weight:.semibold))
+                    Text(limit.used! >= 100 ? "\(account.title) has used up its \(limit.name.lowercased()) limit":"\(account.title) has \(percent(limit.left)) of its \(limit.name.lowercased()) limit left").font(.system(size:12.5,weight:.semibold))
                     Text(limit.resets).font(.system(size:11.5)).foregroundStyle(muted)
                 }.lineLimit(1)
                 Spacer(minLength:0)
@@ -383,7 +390,7 @@ private struct HeadlineDesign: View {
                 Seam()
                 HStack(spacing:9) {
                     AgentIcon(agent:account.agent,size:17,tile:false)
-                    Text(account.agent.short).font(.system(size:13,weight:.medium)).fixedSize()
+                    Text(account.title).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                     Text(account.line).font(.system(size:11)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength:2)
                     value(account.five);value(account.long)
@@ -412,7 +419,7 @@ private struct RingsDesign: View {
     private func cell(_ account: UsageAccount) -> some View {
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:6) {
-                Text(account.agent.short).font(.system(size:14,weight:.semibold)).fixedSize()
+                Text(account.title).font(.system(size:14,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 PlanChip(text:account.plan)
                 Spacer(minLength:2)
                 Text(account.model).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
@@ -458,7 +465,7 @@ private struct PaceDesign: View {
                 VStack(spacing:5) {
                     HStack(spacing:8) {
                         AgentIcon(agent:account.agent,size:17,tile:false)
-                        Text(account.agent.short).font(.system(size:13.5,weight:.semibold)).fixedSize()
+                        Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                         Text(account.line).font(.system(size:11)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength:0)
                     }.frame(height:20)
@@ -510,7 +517,7 @@ private struct AgendaDesign: View {
         }.padding(.bottom,5).surface(13)
     }
     private func row(_ limit: UsageLimit) -> some View {
-        let line = accounts.first { $0.agent == limit.agent }?.line ?? ""
+        let line = accounts.first { $0.agent == limit.agent && $0.account == limit.account }?.line ?? ""
         return HStack(spacing:11) {
             VStack(alignment:.trailing,spacing:1) {
                 Text(limit.countdown).font(.system(size:13,weight:.semibold)).monospacedDigit()
@@ -523,7 +530,7 @@ private struct AgendaDesign: View {
                 AgentIcon(agent:limit.agent,size:13,tile:false)
             }.frame(width:27,height:41)
             VStack(alignment:.leading,spacing:1) {
-                Text(limit.agent.short+" "+limit.window.label.prefix(1).lowercased()+limit.window.label.dropFirst()).font(.system(size:12.5,weight:.medium))
+                Text(limit.title+" "+limit.window.label.prefix(1).lowercased()+limit.window.label.dropFirst()).font(.system(size:12.5,weight:.medium))
                 if !line.isEmpty {Text(line).font(.system(size:10.5)).foregroundStyle(muted)}
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength:0)
@@ -540,6 +547,8 @@ private struct AgendaDesign: View {
 private struct ColumnsDesign: View {
     let accounts: [UsageAccount]
     private let tall: CGFloat = 150
+    /// Second accounts leave less room for each one.
+    private var tight: Bool { accounts.count > 4 }
     var body: some View {
         VStack(spacing:8) {
             HStack {
@@ -558,24 +567,25 @@ private struct ColumnsDesign: View {
                 }.frame(height:tall).accessibilityHidden(true)
                 HStack(alignment:.bottom,spacing:0) {
                     ForEach(accounts) { account in
-                        HStack(alignment:.bottom,spacing:6) { ForEach(account.main.indices,id:\.self) { column(account.main[$0]) } }.frame(maxWidth:.infinity)
+                        HStack(alignment:.bottom,spacing:tight ? 2:6) { ForEach(account.main.indices,id:\.self) { column(account.main[$0]) } }.frame(maxWidth:.infinity)
                     }
                 }.padding(.leading,32)
             }.padding(.top,14)
             HStack(alignment:.top,spacing:0) {
                 ForEach(accounts) { account in
                     VStack(spacing:3) {
-                        HStack(spacing:4) {AgentIcon(agent:account.agent,size:14,tile:false);Text(account.agent.short).font(.system(size:12.5,weight:.semibold))}
+                        let parts = tight ? AnyLayout(VStackLayout(spacing:3)):AnyLayout(HStackLayout(spacing:4))
+                        parts {AgentIcon(agent:account.agent,size:14,tile:false);Text(account.title).font(.system(size:tight ? 11.5:12.5,weight:.semibold))}
                         Text(account.plan.isEmpty ? " ":account.plan).font(.system(size:11)).foregroundStyle(muted)
                         VStack(spacing:1) {
                             ForEach(account.main.indices,id:\.self) { index in
-                                Text(account.main[index].moment).foregroundStyle(tone(account.main[index].used) == mint ? muted:tone(account.main[index].used))
+                                Text(tight ? account.main[index].countdown:account.main[index].moment).foregroundStyle(tone(account.main[index].used) == mint ? muted:tone(account.main[index].used))
                             }
                         }.font(.system(size:10.5,weight:.medium)).monospacedDigit().padding(.top,3)
                     }.lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth:.infinity)
                 }
             }.padding(.leading,32).overlay(alignment:.topLeading) {
-                Text("Resets").font(.system(size:9.5)).foregroundStyle(secondaryInk).fixedSize().offset(y:43).accessibilityHidden(true)
+                Text(tight ? "Left":"Resets").font(.system(size:9.5)).foregroundStyle(secondaryInk).fixedSize().offset(y:tight ? 60:43).accessibilityHidden(true)
             }
         }.padding(12).surface(13)
     }
@@ -583,9 +593,9 @@ private struct ColumnsDesign: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius:4,topTrailingRadius:4)
         return VStack(spacing:4) {
             Text(percent(limit.used)).font(.system(size:12,weight:.semibold)).monospacedDigit().foregroundStyle(toneInk(limit.used)).fixedSize()
-            if let used = limit.used {shape.fill(tone(used).opacity(limit.short ? 1:0.62)).frame(width:24,height:max(2,tall*used/100))}
-            else {shape.strokeBorder(.white.opacity(0.28),style:StrokeStyle(lineWidth:1.1,dash:[3,3])).frame(width:24,height:tall*0.5)}
-        }.frame(width:34).accessibilityElement(children:.ignore).accessibilityLabel(limit.spoken)
+            if let used = limit.used {shape.fill(tone(used).opacity(limit.short ? 1:0.62)).frame(width:tight ? 20:24,height:max(2,tall*used/100))}
+            else {shape.strokeBorder(.white.opacity(0.28),style:StrokeStyle(lineWidth:1.1,dash:[3,3])).frame(width:tight ? 20:24,height:tall*0.5)}
+        }.frame(width:tight ? 30:34).accessibilityElement(children:.ignore).accessibilityLabel(limit.spoken)
     }
 }
 
@@ -603,7 +613,7 @@ private struct BatteryDesign: View {
                     VStack(alignment:.leading,spacing:3) {
                         HStack(spacing:6) {
                             AgentIcon(agent:account.agent,size:15,tile:false)
-                            Text(account.agent.short).font(.system(size:13.5,weight:.semibold)).fixedSize()
+                            Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                             Text(account.line).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)
                         }
                         ForEach(account.main.indices,id:\.self) { index in
@@ -632,15 +642,15 @@ private struct FocusDesign: View {
     @LocalState private var chosen: String?
     var body: some View {
         // Start with the working agent, else the one closest to running out.
-        let live = store.sessions.first { $0.status == .working }?.agent
-        let account = accounts.first { $0.id == chosen } ?? accounts.first { $0.agent == live } ?? accounts.max { ($0.tight?.used ?? -1) < ($1.tight?.used ?? -1) }
+        let live = store.sessions.first { $0.status == .working }
+        let account = accounts.first { $0.id == chosen } ?? accounts.first { $0.agent == live?.agent && $0.account?.folder == live?.account } ?? accounts.max { ($0.tight?.used ?? -1) < ($1.tight?.used ?? -1) }
         HStack(spacing:7) {
             ForEach(accounts) { item in
                 let on = item.id == account?.id
                 Button {chosen = item.id} label:{
                     VStack(spacing:5) {
                         ZStack {Ring(used:item.tight?.used,size:38,width:3.5);AgentIcon(agent:item.agent,size:18,tile:false)}
-                        Text(item.agent.short).font(.system(size:12,weight:on ? .semibold:.medium)).foregroundStyle(on ? .white:muted).lineLimit(1)
+                        Text(item.title).font(.system(size:12,weight:on ? .semibold:.medium)).foregroundStyle(on ? .white:muted).lineLimit(1)
                     }.frame(maxWidth:.infinity).frame(height:71).background(on ? Color.white.opacity(0.1):card,in:RoundedRectangle(cornerRadius:12))
                         .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(on ? 0.24:0.06),lineWidth:0.8)).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected:[])
@@ -701,7 +711,7 @@ private struct GridDesign: View {
                     HStack(spacing:9) {
                         AgentIcon(agent:account.agent,size:22,tile:false)
                         VStack(alignment:.leading,spacing:1) {
-                            HStack(spacing:5) {Text(account.agent.short).font(.system(size:13.5,weight:.semibold)).fixedSize();PlanChip(text:account.plan)}
+                            HStack(spacing:5) {Text(account.title).font(.system(size:13.5,weight:.semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(1);PlanChip(text:account.plan)}
                             if !account.model.isEmpty {Text(account.model).font(.system(size:10.5)).foregroundStyle(muted).lineLimit(1).truncationMode(.middle)}
                         }
                         Spacer(minLength:0)
@@ -735,10 +745,11 @@ private struct GridDesign: View {
 /// The strip's usage slot, matched to the chosen design.
 struct StripUsage: View {
     let store: Store
-    let agent: Agent
+    let source: PlanSource
     let window: PlanWindow
+    private var agent: Agent { source.agent }
     var body: some View {
-        let limit = UsageLimit(agent:agent,window:window), color = tone(limit.used)
+        let limit = UsageLimit(agent:agent,window:window,account:source.account), color = tone(limit.used)
         HStack(spacing:3) {
             switch store.usageDesign {
             case .headline:
@@ -765,7 +776,7 @@ struct StripUsage: View {
                 Text(limit.countdown.replacingOccurrences(of:" ",with:"")).font(.system(size:10,weight:.semibold)).fixedSize().foregroundStyle(toneInk(limit.used))
             case .columns:
                 AgentIcon(agent:agent,size:13,tile:false)
-                let main = store.usageAccounts().first { $0.agent == agent }?.main ?? [limit]
+                let main = store.usageAccounts().first { $0.id == source.key }?.main ?? [limit]
                 HStack(alignment:.bottom,spacing:2) {
                     ForEach(main.indices,id:\.self) { index in
                         RoundedRectangle(cornerRadius:1).fill(.white.opacity(0.18)).frame(width:5,height:17).overlay(alignment:.bottom) {

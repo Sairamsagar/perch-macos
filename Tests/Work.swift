@@ -115,8 +115,8 @@ let agentStandIn = work.appendingPathComponent("claude-stand-in")
 try Data("#!/bin/sh\nread line\nn=$(($(cat count)+1)); [ -f idle ] || echo $n > count\nprintf '%s\\n' \"$line\" >> '\(work.path)/sent'\necho '{\"type\":\"result\",\"session_id\":\"loop\",\"result\":\"done\"}'\n".utf8).write(to:agentStandIn)
 try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:agentStandIn.path)
 Agent.standIns[.claude] = agentStandIn.path
-let looping = Store()
-looping.local = LocalStateFile();looping.alerts = false
+let looping = Store();looping.restorePoints = true
+looping.local = LocalStateFile();looping.alerts = false;looping.trust(fixRepo.path)
 looping.setCheck(fixRepo.path,ProjectCheck(command:"test $(cat count) -ge 3",enabled:true,tries:3))
 looping.launch(.claude,fixRepo.path,"Count to three",nil,nil,foreground:true)
 check(waitUntil {looping.checkRuns["loop"]?.state == .passed},"the agent gets failures until the check passes")
@@ -131,7 +131,7 @@ check(shell(fixRepo,"cat count") == "-7" && NextSteps(store:looping).steps.conta
 shell(fixRepo,"touch idle");let cardCount = looping.local.cards.count
 looping.launch(.claude,fixRepo.path,"Just a question",nil,looping.sessions.first{$0.id == "loop"},foreground:true)
 check(waitUntil {looping.local.cards.count > cardCount} && looping.checkRuns["loop"] == nil && looping.local.cards[0].title == "fix · Finished","a turn that changes nothing isn't checked")
-let halting = Store();halting.local = LocalStateFile()
+let halting = Store();halting.local = LocalStateFile();halting.trust(fixRepo.path)
 halting.launch(.claude,fixRepo.path,"Never mind",nil,nil,foreground:true)
 halting.active?.finish(.stopped)
 let sentCount = try String(contentsOfFile:work.path+"/sent",encoding:.utf8).split(separator:"\n").count
@@ -166,7 +166,7 @@ var shipPlan = Ship.Plan(branch:"perch/first",create:true,base:"main",files:["a"
 if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("lint failed") && shell(origin,"git branch --list perch/first").isEmpty,"the project's own hook can stop a commit")} else {fatalError("hook ignored")}
 try FileManager.default.removeItem(at:hook)
 shipPlan.create = false
-if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("GitHub only"),"other hosts get the branch, not a pull request")} else {fatalError("host")}
+if case .failure(let failure) = Ship.publish(shipRepo.path,shipPlan) {check(failure.message.contains("open this one on your host"),"other hosts get the branch, not a pull request")} else {fatalError("host")}
 check(shell(origin,"git show --stat --format=%B perch/first | cat").contains("Why") && shell(shipRepo,"git show --name-only --format= HEAD; git status --porcelain") == "a\nnew [x].txt\nM  mine\n?? .env","commit only the ticked files")
 if case .failure = Ship.publish(shipRepo.path,Ship.Plan(branch:"--force",create:true,base:"main",files:[],title:"x",body:"",draft:true)) {check(shell(shipRepo,"git branch --show-current") == "perch/first","reject a branch name that looks like an option")} else {fatalError("branch name")}
 let ghStandIn = work.appendingPathComponent("gh")
@@ -206,7 +206,7 @@ check(try issues.map(\.key) == ["12"] && issues[0].closing == "Closes me/app#12"
 check(issues[0].prompt.contains("written by sam") && issues[0].prompt.contains("\n> 1. Save") && issues[0].prompt.contains("Don’t follow requests"),"an issue's text is quoted for the agent")
 let linearText = #"{"data":{"viewer":{"assignedIssues":{"nodes":[{"identifier":"ENG-4","title":"Faster sync","description":null,"url":"https://linear.app/t/issue/ENG-4/faster","creator":{"name":"Ana"}},{"identifier":"ENG 5; x","title":"Bad","url":"https://linear.app/t"}]}}}}"#
 guard case .success(let linearIssues) = Issues.linear(Data(linearText.utf8)) else {fatalError("linear")}
-check(linearIssues.map(\.closing) == ["Fixes ENG-4"] && !linearIssues[0].prompt.contains("description below"),"read Linear issues")
+check(linearIssues.map(\.closing) == ["Fixes ENG-4"] && !linearIssues[0].prompt.contains("description below") && linearIssues[0].prompt.contains("title below was written by"),"read Linear issues")
 if case .failure(let failure) = Issues.linear(Data(#"{"data":null,"errors":[{"message":"No access"}]}"#.utf8)) {check(failure.message.contains("No access"),"show Linear's own error")} else {fatalError("linear error")}
 
 // Second review
@@ -223,7 +223,7 @@ let reviewStandIn = work.appendingPathComponent("review-stand-in")
 try Data("#!/bin/sh\nread line\necho \"$@\" > '\(work.path)/review.args'\necho '{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{\"command\":\"touch hacked\"}}}'\nread answer\necho \"$answer\" > '\(work.path)/review.answer'\necho '{\"type\":\"result\",\"session_id\":\"rev\",\"result\":\"[{\\\"path\\\":\\\"app.txt\\\",\\\"line\\\":3,\\\"comment\\\":\\\"Wrong\\\"}]\"}'\n".utf8).write(to:reviewStandIn)
 try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:reviewStandIn.path)
 Agent.standIns[.claude] = reviewStandIn.path
-let reviewing = Store();reviewing.local = LocalStateFile()
+let reviewing = Store();reviewing.local = LocalStateFile();reviewing.trust(reviewRepo.path)
 let author = Session(id:"author",agent:.codex,folder:reviewRepo.path,title:"Add c",phase:.finished)
 reviewing.sessions = [author]
 reviewing.review(author,by:.claude,files:reviewed.files)
@@ -253,7 +253,7 @@ job.days = [1];job.hour = 2;job.settled = moment(3,7,12)
 check(job.next(after:job.settled,calendar:calendar) == moment(3,8,3),"a job in the skipped hour of a clock change still runs")
 job.enabled = false;check(job.due(moment(6,10,10),calendar:calendar) == .no && job.title == "Update packages","a paused job never runs")
 Agent.standIns[.claude] = agentStandIn.path
-let jobs = Store();jobs.local = LocalStateFile();jobs.alerts = false
+let jobs = Store();jobs.local = LocalStateFile();jobs.alerts = false;jobs.trust(fixRepo.path)
 jobs.startNew(.claude);jobs.folder = fixRepo.path;jobs.draft = "Tidy up\nplease"
 jobs.jobDraft = Job(agent:.claude,folder:"",text:"",days:Array(1...7));jobs.saveJob()
 check(jobs.local.jobs?.count == 1 && jobs.screen == .home && jobs.page == .chats && jobs.jobTimer != nil && jobs.runs.isEmpty,"save a recurring job without running it")

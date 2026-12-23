@@ -42,8 +42,11 @@ struct NextSteps {
         }
         let held = store.local.queue.filter(\.held)
         for turn in held {
+            // Name the chat. Several can share a project, and Perch's own message says the same in each.
+            let name = store.chatName(turn.session)
             steps.append(NextStep(kind:.paused,target:.turn(turn.id),agent:turn.session.agent,
-                title:"Send or drop a paused message",detail:Self.line(turn.session.project,turn.text),action:"Review"))
+                title:turn.automatic ? "Continue "+(name.isEmpty ? turn.session.project:"“\(name)”"):"Send or drop your paused message",
+                detail:turn.automatic ? Self.line(turn.session.project,"Stopped at a plan limit",turn.at.map { $0 > now ? "resets "+PlanReader.moment($0,now:now):"it has reset" } ?? ""):Self.line(turn.session.project,"“"+turn.text+"”",name.isEmpty ? "":"for “\(name)”"),action:"Review"))
         }
         let paused = Set(held.map(\.session.id))
         let day = Calendar.current.startOfDay(for:now)
@@ -54,7 +57,9 @@ struct NextSteps {
                 if !blocked.contains(session.id) {working.append(session)}
                 continue
             }
-            if session.phase == .finished && session.time >= day {finishedToday += 1}
+            // A finished test or throwaway stays in Sessions. Anything that failed still shows here.
+            let throwaway = Cleanup.temporary(session.folder)
+            if session.phase == .finished && !throwaway && session.time >= day {finishedToday += 1}
             guard now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
             if store.stoppedAtLimit(session,now:now) {
@@ -70,17 +75,20 @@ struct NextSteps {
             } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))
-            } else if session.phase == .finished {
+            } else if session.phase == .finished && !throwaway {
                 steps.append(NextStep(kind:.reply,target:.session(session.id),agent:session.agent,
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }
         }
-        for (agent,report) in [(Agent.codex,store.limits),(.claude,store.claudeLimits)] {
-            guard let report,let limit = report.limits.filter({ $0.reset > now }).max(by:{ $0.used < $1.used }) else {continue}
+        // Session logs report limits too, so the CLI need not be installed.
+        let sources = Account.agents.flatMap { agent in [PlanSource(agent:agent)]+store.accounts(agent).map { PlanSource(agent:agent,account:$0) } }
+        for source in sources {
+            let agent = source.agent
+            guard let report = store.liveLimits(agent,source.account),let limit = report.limits.filter({ $0.reset > now }).max(by:{ $0.used < $1.used }) else {continue}
             if tightest.map({ limit.used > $0.limit.used }) ?? true {tightest = (agent,limit)}
             guard limit.used >= Self.nearLimit else {continue}
             steps.append(NextStep(kind:.limit,target:.usage,agent:agent,
-                title:"\(agent.rawValue) is at \(Int(limit.used))% of its \(limit.label.lowercased()) limit",
+                title:"\(source.account == nil ? agent.rawValue:source.fullTitle) is at \(Int(limit.used))% of its \(limit.label.lowercased()) limit",
                 detail:"Resets "+limit.reset.formatted(date:.abbreviated,time:.shortened),action:"Usage"))
         }
         if store.installed.isEmpty {
@@ -161,7 +169,9 @@ extension Store {
         } else {
             // The session is gone. Keep the text in a new chat for that project.
             startNew(turn.session.agent)
-            folder = turn.session.folder
+            if let remote = Remote.split(turn.session.folder) {
+                if machines.contains(where:{ $0.host == remote.host }) {choose(machine:remote.host);agent = turn.session.agent;remoteFolder = remote.path}
+            } else {folder = turn.session.folder}
         }
         draft = turn.text
         attachment = turn.image
@@ -232,6 +242,7 @@ struct NextView: View {
             }
             Stat(value:"\(next.working.count)",label:"Working",tint:next.working.isEmpty ? .white:mint) {store.navigate(.sessions)}
             Stat(value:"\(next.finishedToday)",label:"Done today",tint:.white) {store.navigate(.sessions)}
+            Stat(value:"Recap",label:"Your day",tint:.white) {store.screen = .recap}
             if let tight = next.tightest {
                 Stat(value:"\(max(0,100-Int(tight.limit.used)))%",label:"\(tight.agent.short) left",
                      tint:tight.limit.used >= NextSteps.nearLimit ? amber:.white) {store.navigate(.usage)}

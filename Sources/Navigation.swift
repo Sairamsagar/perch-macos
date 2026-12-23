@@ -86,12 +86,7 @@ struct Crown:View {
     var layout:NotchLayout
     let playback: TrayPlayback
     @Environment(\.accessibilityReduceMotion) var reduced
-    var mood:Mood {
-        if !store.requests.isEmpty {return .waiting}
-        if store.busy>0 {return .working}
-        if let t = store.local.cards.first?.time, t.timeIntervalSinceNow > -15 {return .finished}
-        return .idle
-    }
+    var mood:Mood {store.mood()}
     @ViewBuilder private var status:some View {
         switch mood {
         case .waiting:
@@ -101,7 +96,8 @@ struct Crown:View {
         case .working:
             ActivityBars()
             Text("\(min(99,store.busy))").fontWeight(.semibold)
-        case .idle: Image(systemName:"chevron.down").fontWeight(.semibold).foregroundStyle(muted)
+        case .failed: Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(danger)
+        case .idle,.resting: Image(systemName:"chevron.down").fontWeight(.semibold).foregroundStyle(muted)
         }
     }
     var body:some View {
@@ -109,11 +105,11 @@ struct Crown:View {
         return HStack(spacing:0) {
             HStack(spacing:layout.expanded ? 7:4) {
                 if layout.expanded {Spacer().frame(width:7)}
-                if store.useCompanion {Companion(index:store.bird,mood:mood,animated:layout.expanded && playback.visible).frame(width:24,height:23)}
+                if store.useCompanion {Companion(index:store.bird,mood:mood,animated:layout.expanded && playback.visible).frame(width:24,height:23).help(store.moodText())}
                 else if !layout.expanded, let agent = store.requests.first?.agent ?? store.sessions.first(where:{$0.status == .working})?.agent {
                     AgentIcon(agent:agent,size:min(19,layout.crown-7),tile:false)
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
-                if !layout.expanded && limit != nil && mood != .idle {HStack(spacing:3) {status}}
+                if !layout.expanded && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
                     Text("Perch").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
                     Spacer(minLength:0)
@@ -130,10 +126,12 @@ struct Crown:View {
                     Glyph(store.pinned ? "pin.fill":"pin","Keep open",store.pinned ? mint:muted){store.pinned.toggle()}
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
+                } else if layout.row > 0 {
+                    AgentRow(store:store)
                 } else if let limit {
-                    StripUsage(store:store,agent:limit.agent,window:limit.window)
+                    StripUsage(store:store,source:limit.source,window:limit.window)
                 } else {status}
-            }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
+            }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing+layout.row)
         }.frame(height:layout.crown).background(Color.black)
     }
 }

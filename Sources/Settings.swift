@@ -38,28 +38,32 @@ struct SettingsView:View {
                 }
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
-                HStack {Text("Play a sound when an agent needs you");Spacer();Toggle("Play a sound when an agent needs you",isOn:$store.sounds).labelsHidden()}
+                SoundSettings(store:store)
                 HStack {
                     Text("Show plan usage in the strip")
                     Spacer()
                     Menu {
                         Button("Automatic") {store.stripUsage = "auto"}
-                        ForEach(store.planAgents) { agent in Button(agent.short) {store.stripUsage = agent.cli} }
+                        ForEach(store.planSources) { source in Button(source.fullTitle) {store.stripUsage = source.key} }
                         Divider()
                         Button("Off") {store.stripUsage = "off"}
                     } label: {
                         HStack(spacing:6) {
-                            Text(store.stripUsage == "off" ? "Off":PlanReader.agents.first { $0.cli == store.stripUsage }?.short ?? "Automatic").lineLimit(1)
+                            Text((store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").shortened(28)).lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
+                HStack {Text("Show your four most used agents on external displays");Spacer();Toggle("Show your four most used agents on external displays",isOn:$store.showTopAgents).labelsHidden()}
                 HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
                 Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
                     .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+                HStack {Text("Keep this Mac awake while agents work");Spacer();Toggle("Keep this Mac awake while agents work",isOn:$store.keepAwake).labelsHidden()}
+                Text("The display can still turn off. Closing the lid still puts a MacBook to sleep.").font(.caption).foregroundStyle(muted)
+                TrustSetting(store:store)
                 RestoreSetting(store:store)
                 WorkspaceSetting()
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
@@ -74,6 +78,10 @@ struct SettingsView:View {
                     Spacer()
                     Button("Open") {store.screen = .setup}.buttonStyle(Press())
                 }
+                Divider()
+                MachinesView(store:store)
+                Divider()
+                PhoneSettings(store:store)
                 Divider()
                 Text("Terminal connections").font(.headline)
                 Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)
@@ -123,6 +131,8 @@ struct SettingsView:View {
                 ForEach(store.local.rules){ rule in
                     HStack {Text(rule.folder+" · "+rule.pattern);Spacer();Button("Revoke"){store.local.rules.removeAll{$0.id == rule.id};store.local.save()}.buttonStyle(Press())}
                 }
+                Divider()
+                BackupSetting(store:store)
                 Text("Perch \(appVersion)  ·  ⌃ ⌥ Space").font(.caption).foregroundStyle(muted)
             }.padding(.trailing,4).toggleStyle(.switch).controlSize(.small)
         }

@@ -20,7 +20,7 @@ if CommandLine.arguments.dropFirst().first == "--measure",let folder = CommandLi
 // Asks a real reviewer about a project's changes. This uses the account's own plan.
 if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "--review",let agent = Reviewer.agents.first(where:{$0.cli == CommandLine.arguments[2]}) {
     if let other = ProcessInfo.processInfo.environment["REVIEW_CLI"] {Agent.standIns[agent] = other}
-    let store = Store(), folder = CommandLine.arguments[3];store.local = LocalStateFile()
+    let store = Store(), folder = CommandLine.arguments[3];store.local = LocalStateFile();store.trust(folder)
     guard case .success(let changes) = GitReader.read(folder) else {fatalError("changes")}
     let session = Session(id:"review",agent:.codex,folder:folder,title:"Return the average of the numbers",phase:.finished)
     store.review(session,by:agent,files:changes.files)
@@ -30,10 +30,26 @@ if CommandLine.arguments.count == 4,CommandLine.arguments[1] == "--review",let a
     store.stopAll()
     exit(0)
 }
+// Like the app: a program that ends early must not end this one.
+signal(SIGPIPE,SIG_IGN)
 if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
+if CommandLine.arguments.dropFirst().first == "--top" {try testTopAgents();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--trust" {try testTrust();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--six" {try testBatchSix();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--options" {try testChatOptions();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--ways" {try testChatWays();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--tools" {try testChatTools();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--helpers" {try testHelpers();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--forges" {try testForges();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--five" {try testBatchFive();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--remote" {try testRemote();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--hostile" {try testHostile();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--phone" {try testPhone();exit(0)}
 if ["--share","--connectors"].contains(CommandLine.arguments.dropFirst().first ?? "") {
     try CommandLine.arguments[1] == "--share" ? testShare():testConnectors()
     exit(0)
@@ -46,6 +62,16 @@ if CommandLine.arguments.dropFirst().first == "--usage" {
         start = Date();let rows = history.usage(since:since)
         print(pass,String(format:"%.2fs",-start.timeIntervalSinceNow),"rows",rows.count,"new tokens",Dictionary(grouping:rows,by:\.agent.short).mapValues{$0.total(\.fresh)})
     }
+    // How close the estimate comes to totals Claude Code wrote itself.
+    for s in history.poll() where s.agent == .claude && s.costs?.reported != nil {
+        var costs = s.costs!
+        if let more = history.subagents[s.id] {costs += more}
+        print(String(format:"cost: Claude Code %.2f, later %.2f, estimate from the log %.2f",costs.reported!,costs.later,costs.estimate))
+    }
+    for (agent,list) in Dictionary(grouping:history.poll(),by:\.agent.short) {
+        print("cost",agent,"known for",list.filter { $0.cost != nil }.count,"of",list.count,String(format:"%.2f",list.compactMap(\.cost).reduce(0,+)))
+    }
+    print("month",String(format:"%.2f",history.usage(since:since).cost.estimate),"unpriced",history.usage(since:since).cost.unpriced)
     start = Date();let found = SessionSearch.find("restore point");print("search",found.count,String(format:"%.2fs",-start.timeIntervalSinceNow))
     exit(0)
 }
@@ -78,6 +104,8 @@ let canonicalLog = log.resolvingSymlinksInPath().path
 check(h.poll(changes:[canonicalLog]).first?.last == "ready" && h.poll(changes:[]).first?.phase == .finished,"incremental split line and completion")
 check(History.affectsHistory(canonicalLog,base:dir.path),"transcript change is relevant")
 check(!History.affectsHistory(sub.appendingPathComponent("subagents/sample.jsonl").resolvingSymlinksInPath().path,base:dir.path),"nested subagents ignored")
+let optional = ["--history","--file-events","--server","--bridge","--providers","--plans","--windows"].filter { !CommandLine.arguments.contains($0) }
+if !optional.isEmpty {print("NOTE not run, add to the command to include: "+optional.joined(separator:" "))}
 if CommandLine.arguments.contains("--history") || CommandLine.arguments.contains("--file-events") {
     // macOS excludes some temporary directories from FSEvents.
     let fixture = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
@@ -115,7 +143,7 @@ check(cacheRead?.input == 1000 && cacheRead?.cached == 700,"Claude cache writes 
 var old = Session(agent:.codex)
 let oldBytes = try JSONEncoder().encode(old)
 old = try JSONDecoder().decode(Session.self,from:oldBytes)
-check(old.promptUsage == nil,"legacy sessions open without cache metrics")
+check(old.promptUsage == nil && old.costs == nil,"legacy sessions open without cache metrics")
 let run = Run(agent:.codex,folder:dir.path,prompt:"test",resume:"abc")
 var out = [JSON](), req:Request?
 run.send = { out.append($0) }

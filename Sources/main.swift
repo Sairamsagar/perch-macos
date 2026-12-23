@@ -34,6 +34,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
     #endif
 
+    func application(_ application: NSApplication,open urls: [URL]) {
+        guard let url = urls.first(where:{ !$0.isFileURL }) else {return}
+        // The strip may not exist yet when the link starts Perch.
+        DispatchQueue.main.async {self.store.open(url)}
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
         #if PERCH_PREVIEW
         if CommandLine.arguments.contains("--preview") {preview(); return}
@@ -43,6 +48,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         #if PERCH_MOTION
         if CommandLine.arguments.contains("--motion") {
+            store.rankAgents()
             let displays = currentDisplays()
             if CommandLine.arguments.contains("--displays") {
                 reconcile(displays)
@@ -60,6 +66,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         store.show = { [weak self] in self?.open($0) }
         store.hide = { [weak self] in self?.collapse() }
+        store.panelOpen = { [weak self] in self?.activeWidget != nil }
         store.flash = { [weak self] in self?.announce() }
         // Settings lives in a window this can replace, so let its menu finish first.
         store.displaysChanged = { [weak self] in self?.perform(#selector(AppController.display),with:nil,afterDelay:0,inModes:[.common]) }
@@ -73,8 +80,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         installPanelInput()
         NotificationCenter.default.addObserver(self,selector:#selector(display),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(motionSettings),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
+        // First, so that the strip opens at its final width.
+        store.rankAgents()
         display()
         store.monitor()
+        store.phone.resume(store)
         watchActivity()
     }
 
@@ -245,7 +255,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         let keys = ConnectedDisplay.unique(screens.map { ConnectedDisplay.hardwareKey(DisplayPlacement.identifier($0)!) })
         let found = zip(screens,keys).compactMap { screen, key in
-            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key],wide:store.stripIsWide)
+            DisplayPlacement(screen:screen,key:key,preference:store.displayPreferences[key],wide:store.stripIsWide,row:store.stripRow)
         }
         let listed = zip(screens,found).map { screen, placement in
             ConnectedDisplay(key:placement.key,name:screen.localizedName,movable:!placement.compact.attached)
@@ -302,7 +312,7 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--hook" {
     Bridge.hook(CommandLine.arguments[2]); exit(0)
 }
 if CommandLine.arguments.dropFirst().first == "--usage" { Bridge.usage();exit(0) }
-if let action = CommandLine.arguments.dropFirst().first,["notify","watch","proof","photos","--help"].contains(action) { exit(Bridge.cli(Array(CommandLine.arguments.dropFirst()))) }
+if let action = CommandLine.arguments.dropFirst().first,["usage","notify","watch","proof","photos","--help"].contains(action) { exit(Bridge.cli(Array(CommandLine.arguments.dropFirst()))) }
 let app = NSApplication.shared
 let delegateApp = AppController()
 app.setActivationPolicy(.accessory)

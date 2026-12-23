@@ -57,10 +57,11 @@ enum Reviewer {
 extension Store {
     func review(_ session: Session,by agent: Agent,files: [ChangedFile]) {
         guard reviews[session.id]?.running != true,!files.isEmpty else {return}
+        guard trusts(session.folder) else {trusting(session.folder) { [weak self] in self?.review(session,by:agent,files:files) };return}
         let id = session.id
         reviews[id] = ReviewStatus(agent:agent)
         changeComments[id]?.removeAll { !$0.author.isEmpty && !$0.included }
-        let run = Run(agent:agent,folder:session.folder,prompt:Reviewer.prompt(files,task:session.title),reading:true)
+        let run = Run(agent:agent,folder:session.folder,prompt:Reviewer.prompt(files,task:session.title),reading:true,account:account(agent,in:session.folder)?.folder)
         reviewRuns[id] = run
         // A reviewer only reads. Whatever else it asks for is declined.
         run.ask = { $0.decide(false,[:]) }
@@ -73,7 +74,8 @@ extension Store {
                 self.reviews[id] = ReviewStatus(agent:agent,running:false,message:run.session.phase == .failed ? String(run.session.last.prefix(300)):"\(agent.short) did not answer with notes Perch can read. Try again.")
                 return
             }
-            self.changeComments[id,default:[]] += found
+            let extra = self.sessions.first { $0.id == id }.flatMap { $0.folder == session.folder ? nil:session.folder }
+            self.changeComments[id,default:[]] += found.map { var note = $0;note.folder = extra;return note }
             self.reviews[id] = ReviewStatus(agent:agent,running:false,message:found.isEmpty ? "\(agent.short) found no problems.":"\(agent.short) left \(found.count) note"+(found.count == 1 ? "":"s")+". Tick the ones to send.")
         }
         run.start()
@@ -83,18 +85,19 @@ extension Store {
 
 /// A short account of unfinished work for another agent.
 enum Handoff {
-    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]) -> String {
+    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]?,fresh: Bool = false) -> String {
         // Chats keep messages in pairs: what was asked, then the answer.
         let asked = stride(from:0,to:earlier.count,by:2).map { earlier[$0] }.filter { $0 != session.title && !$0.isEmpty }.suffix(4)
         func short(_ text: String,_ limit: Int) -> String {
             let text = text.trimmingCharacters(in:.whitespacesAndNewlines)
             return text.count > limit ? text.prefix(limit)+"…":text
         }
-        var parts = ["Take over this task from \(session.agent.rawValue), which stopped"+(session.limited == true ? " at its plan limit.":".")]
+        var parts = [fresh ? "Continue this task. An earlier chat did the first part, and this is its summary.":"Take over this task from \(session.agent.rawValue), which stopped"+(session.limited == true ? " at its plan limit.":".")]
         if !asked.isEmpty {parts.append("Earlier requests:\n"+asked.map { "- "+short($0,400) }.joined(separator:"\n"))}
         parts.append("The latest request:\n"+short(session.title.isEmpty ? "[Describe the task]":session.title,4000))
         if !session.last.isEmpty && session.limited != true {parts.append("Its last reply:\n"+short(session.last,3000))}
-        parts.append(files.isEmpty ? "It left no changes that Git can see.":"Files changed so far:\n"+files.prefix(40).map { "- \($0.path) (\($0.state.rawValue.lowercased()), +\($0.added) −\($0.removed))" }.joined(separator:"\n")+(files.count > 40 ? "\n- and \(files.count-40) more":""))
+        if let files {parts.append(files.isEmpty ? "It left no changes that Git can see.":"Files changed so far:\n"+files.prefix(40).map { "- \($0.path) (\($0.state.rawValue.lowercased()), +\($0.added) −\($0.removed))" }.joined(separator:"\n")+(files.count > 40 ? "\n- and \(files.count-40) more":""))}
+        else {parts.append("Run git status and git diff to see what has changed so far.")}
         parts.append("Read those changes first and keep what is good. Work out what is left, then finish it.")
         return parts.joined(separator:"\n\n")
     }
@@ -104,17 +107,20 @@ extension Store {
     /// Opens a new chat in the same folder with the brief ready to edit. Nothing is sent.
     func handOff(_ session: Session,to agent: Agent) {
         notice = "Preparing the hand-off…"
+        let also = options(for:session.id).also ?? []
         let earlier = local.messages[session.id] ?? [], issue = local.issues?[session.id]
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             var files = [ChangedFile]()
-            if case .success(let changes) = GitReader.read(session.folder,since:session.started) {files = changes.files}
-            let brief = Handoff.brief(session,earlier:earlier,files:files)
+            if session.host == nil,case .success(let changes) = GitReader.read(session.folder,since:session.started) {files = changes.files}
+            let brief = Handoff.brief(session,earlier:earlier,files:session.host == nil ? files:nil,fresh:agent == session.agent)
             DispatchQueue.main.async {
                 guard let self,self.screen == .detail,self.selected == session.id else {return}
                 self.startNew(agent)
-                self.folder = session.folder
+                if let remote = Remote.split(session.folder) {self.choose(machine:remote.host);self.agent = agent;self.remoteFolder = remote.path}
+                else {self.machine = nil;self.folder = session.folder}
                 self.draft = brief
                 self.continuing = session.agent
+                self.also = also
                 self.chosenIssue = issue
             }
         }
