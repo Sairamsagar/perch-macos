@@ -39,6 +39,7 @@ struct SessionList:View {
     }
     var body:some View {
         let filtered = store.sessions.filter { s in
+            store.shows(s) &&
             (store.providerFilter == nil || s.agent == store.providerFilter) &&
             (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary).localizedCaseInsensitiveContains(store.query))
         }

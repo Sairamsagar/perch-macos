@@ -246,6 +246,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if screen != .home {goHome()}
         if providerFilter != nil {providerFilter = nil}
         if !query.isEmpty {query = ""}
+        if projectFilter != nil {projectFilter = nil}
         if !notice.isEmpty {notice = ""}
         page = target
         if target == .ports {scan()}
@@ -298,6 +299,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @ObservationIgnored var panelOpen: ()->Bool = {false}
     @ObservationIgnored var frontApp: ()->String? = {NSWorkspace.shared.frontmostApplication?.bundleIdentifier}
     let speaker = Speaker()
+    var sessionsTab = SessionsTab.sessions
+    var projectFilter: String?
+    var spaceID = UserDefaults.standard.string(forKey:"space").flatMap(UUID.init) {
+        didSet {UserDefaults.standard.set(spaceID?.uuidString,forKey:"space")}
+    }
     /// The list of old sessions to put away.
     var cleaning = false
     var show: (Bool)->Void = { _ in }

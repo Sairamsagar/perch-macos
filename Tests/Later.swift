@@ -89,4 +89,31 @@ func testBatchSix() throws {
     check(try refused && files.contentsOfDirectory(atPath:top.path+"/outside").isEmpty,"never write through a link that leaves the project")
     check(RestorePoints.list(path).filter { $0.undo == true }.count >= 4,"save the project before each undo")
     check(Blocks.hunks(Data("@@ -1,2 +0,0 @@\n-a\n-b\n".utf8)) == [Blocks.Hunk(at:0,old:[Data("a\n".utf8),Data("b\n".utf8)],new:[])] && Blocks.reverse(Data(),Blocks.Hunk(at:3,old:[],new:[Data("x".utf8)])) == nil,"place a part that only removes lines")
+
+    // Projects and spaces
+    let shop = top.path+"/shop", blog = top.path+"/blog"
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.spaceID = nil
+    func session(_ id:String,_ folder:String,_ agent:Agent,_ phase:Phase,_ minutes:Double) -> Session {
+        var made = Session(id:id,agent:agent,folder:folder,title:id,phase:phase);made.time = Date(timeIntervalSinceNow:-60*minutes);return made
+    }
+    var child = session("child",shop,.claude,.finished,0);child.parent = "s1"
+    store.sessions = [session("s1",shop,.claude,.finished,9),session("s2",shop,.codex,.finished,5),session("b1",blog,.codex,.working,1),child]
+    store.local.workspaces = [Workspace(project:shop,source:shop,path:top.path+"/copy",folder:top.path+"/copy",branch:"perch/x",base:"0")]
+    store.sessions.append(session("s3",top.path+"/copy",.claude,.finished,7))
+    var spent = Cost();spent.input = 2
+    store.usageRows = [UsageRow(day:Date(),agent:.claude,folder:top.path+"/copy",session:"s3",model:"x",usage:PromptUsage(input:1,cached:0,output:1),cost:spent)]
+    let all = store.projects()
+    check(all.map(\.name) == ["blog","shop"] && all.last?.sessions.map(\.id) == ["s2","s3","s1"] && all.last?.agents == [.codex,.claude] && all.first?.working == 1 && all.last?.cost == 2,"group sessions by project, with copies in their project and busy projects first")
+    store.addSpace("  Work  ",with:shop);store.addSpace(" ")
+    check(store.local.spaces?.map(\.name) == ["Work"] && store.space == nil,"make a space from a project without leaving the list")
+    store.spaceID = store.local.spaces?.first?.id
+    check(store.projects().map(\.name) == ["shop"] && store.sessions.filter(store.shows).map(\.id) == ["s1","s2","child","s3"],"a space shows only its projects")
+    if let space = store.space {store.toggle(blog,in:space);store.toggle(shop,in:space)}
+    check(store.projects().map(\.name) == ["blog"],"add and remove projects in a space")
+    store.spaceID = nil;store.projectFilter = shop
+    check(!store.shows(store.sessions[2]) && store.shows(store.sessions[0]),"open one project's sessions")
+    store.navigate(.usage)
+    check(store.projectFilter == nil,"another page forgets the open project")
+    if let space = store.local.spaces?.first {store.spaceID = space.id;store.remove(space)}
+    check(store.space == nil && store.spaceID == nil && store.projects().count == 2,"removing a space keeps its projects")
 }
