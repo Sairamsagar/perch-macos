@@ -195,8 +195,8 @@ func tailscaleStandIn(_ base: String,login: String = "Me@Example.com") throws ->
     case "$*" in
       "status --json") if [ -f '\(base)/down' ]; then echo '{"BackendState":"NeedsLogin"}'; else echo '{"BackendState":"Running","Self":{"DNSName":"mac.tail1234.ts.net.","UserID":42},"User":{"42":{"LoginName":"\(login)"}}}'; fi;;
       "serve status --json") cat '\(base)/served' 2>/dev/null || echo '{}';;
-      *off) rm -f '\(base)/served';;
-      serve*) [ -f '\(base)/slow' ] && sleep 2; if [ -f '\(base)/ask' ]; then echo 'Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc'; exit 1; fi
+      *off) [ -f '\(base)/stuck' ] && exit 1; rm -f '\(base)/served';;
+      serve*) [ -f '\(base)/stuck' ] && exit 1; [ -f '\(base)/slow' ] && sleep 2; if [ -f '\(base)/ask' ]; then echo 'Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc'; exit 1; fi
         for a in "$@"; do t=$a; done; echo "{\\"Web\\":{\\"mac.tail1234.ts.net:8443\\":{\\"Handlers\\":{\\"/\\":{\\"Proxy\\":\\"$t\\"}}}}}" > '\(base)/served';;
     esac
     """.utf8).write(to:URL(fileURLWithPath:path))
@@ -337,35 +337,48 @@ func testPhone() throws {
     let long2 = "retries = 3"+String(repeating:" ",count:420)+"; run('late')", change: JSON = ["file_path":"/tmp/app/a.py","old_string":"retries = 2","new_string":long2]
     func edit(_ input: JSON) -> Request { Request(agent:.claude,folder:"/tmp/app",name:"Edit",details:pretty(input),edits:Diff.edits(tool:"Edit",input:input)) { _,_ in } }
     check(!Phone.whole(edit(change)) && Phone.whole(edit(["file_path":"/a","old_string":"b","new_string":"c"])),"an edit with a shortened line can't be allowed from the phone")
+    let joined = String(repeating:"a",count:399)+"\u{600}\t; run('late')"
+    check(!Phone.whole(edit(["file_path":"/a","old_string":"b","new_string":joined])),"a shortened line counts as shortened whatever it ends with")
 
     // The route in Tailscale
     func served() -> String { read("served") }
     let mine = #"{"Web":{"mac.tail1234.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}"#
-    check(waitUntil {!files.fileExists(atPath:base+"/served") && phone.file.route == nil},"nothing stays served after turning it off")
+    check(waitUntil {!files.fileExists(atPath:base+"/served") && phone.file.routes == nil},"nothing stays served after turning it off")
     try Data().write(to:URL(fileURLWithPath:base+"/slow"));try Data().write(to:URL(fileURLWithPath:base+"/calls"))
     phone.turn(on:true);_ = waitUntil {read("calls").contains("--bg")};phone.turn(on:false)
-    check(waitUntil {phone.file.route == nil} && !files.fileExists(atPath:base+"/served") && phone.state == .off,"turning it off while Tailscale is still starting leaves nothing behind")
+    check(waitUntil {phone.file.routes == nil} && !files.fileExists(atPath:base+"/served") && phone.state == .off,"turning it off while Tailscale is still starting leaves nothing behind")
     try files.removeItem(atPath:base+"/slow")
     try mine.write(toFile:base+"/served",atomically:true,encoding:.utf8)
     phone.turn(on:true);_ = waitUntil {problem().contains("something else")};phone.turn(on:false)
-    check(waitUntil {phone.file.route == nil} && served() == mine,"turning it off leaves the user's own page alone")
+    check(waitUntil {phone.file.routes == nil} && served() == mine,"turning it off leaves the user's own page alone")
     try files.removeItem(atPath:base+"/served")
     phone.turn(on:true);_ = waitUntil {if case .on = phone.state {return true};return false}
     let left = served(), old = phone.file.port
-    phone.turn(on:false);_ = waitUntil {phone.file.route == nil}
+    phone.turn(on:false);_ = waitUntil {phone.file.routes == nil}
     // As if Perch had crashed and another program took its port.
-    var file = phone.file;file.enabled = true;file.route = old;file.save()
+    var file = phone.file;file.enabled = true;file.routes = [old];file.devices = [.init(name:"Mine",key:"x",added:Date())];file.save()
     try left.write(toFile:base+"/served",atomically:true,encoding:.utf8)
     let other = PhoneServer();var took: Int?;other.answer = { _ in .error(200,"") };other.start(old) {took = $0}
     _ = waitUntil {took != nil}
     let next = Phone();next.resume(store)
     check(waitUntil {if case .on = next.state {return true};return false} && next.file.port != old && served().contains(":\(next.file.port)") && !served().contains(":\(old)\""),"after a crash the page never leads to the program that took the port")
+    check(next.file.devices.isEmpty,"phones pair again when another program had the port of a page left behind")
     other.stop();next.quit()
     check(!files.fileExists(atPath:base+"/served"),"quitting takes the page back")
-    file = PhoneFile.load();file.enabled = false;file.route = 4321;file.save()
+    // Tailscale refuses every change for a while.
+    file = PhoneFile.load();file.enabled = true;file.routes = [4321];file.save()
+    try left.replacingOccurrences(of:String(old),with:"4321").write(toFile:base+"/served",atomically:true,encoding:.utf8)
+    try Data().write(to:URL(fileURLWithPath:base+"/stuck"))
+    let stuck = Phone();stuck.resume(store)
+    check(waitUntil {if case .problem = stuck.state {return true};return false} && stuck.file.routes?.contains(4321) == true && served().contains(":4321"),"remember a page that could not be taken back")
+    try files.removeItem(atPath:base+"/stuck")
+    stuck.turn(on:true)
+    check(waitUntil {if case .on = stuck.state {return true};return false} && stuck.file.routes == [stuck.file.port] && !served().contains(":4321"),"take it back once Tailscale answers again")
+    stuck.turn(on:false);_ = waitUntil {stuck.file.routes == nil}
+    file = PhoneFile.load();file.enabled = false;file.routes = [4321];file.save()
     try left.replacingOccurrences(of:String(old),with:"4321").write(toFile:base+"/served",atomically:true,encoding:.utf8)
     let last = Phone();last.resume(store)
-    check(waitUntil {last.file.route == nil} && !files.fileExists(atPath:base+"/served"),"a page left by an earlier run goes, even with the phone off")
+    check(waitUntil {last.file.routes == nil} && !files.fileExists(atPath:base+"/served"),"a page left by an earlier run goes, even with the phone off")
     let key = Phone.random(32).web64
     file = PhoneFile();file.devices = [.init(name:"Old",key:Phone.hash(key),added:Date(timeIntervalSinceNow:-91*86400))];file.save()
     let aged = Phone();aged.turn(on:true);_ = waitUntil {if case .on = aged.state {return true};return false}

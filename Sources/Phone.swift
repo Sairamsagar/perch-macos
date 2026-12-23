@@ -17,8 +17,8 @@ struct PhoneFile: Codable {
     }
     var enabled = false
     var port = 0
-    /// The local port Perch last asked Tailscale to serve, until that is taken back.
-    var route: Int?
+    /// Every local port Perch asked Tailscale to serve and hasn't seen taken back.
+    var routes: [Int]?
     var devices = [Device]()
     /// Signs alerts, so a phone's alert service knows they come from this Mac.
     var signing = P256.Signing.PrivateKey().rawRepresentation
@@ -85,11 +85,11 @@ enum Tailnet {
             return handlers.count == 1 && locals.contains { $0 > 0 && target == "http://127.0.0.1:\($0)" }
         }
     }
-    /// `before` is the port of a page an earlier run may have left behind.
-    static func serve(_ local: Int,before: Int = 0) -> Failure? {
+    /// `before` holds the ports of pages an earlier run may have left behind.
+    static func serve(_ local: Int,before: [Int] = []) -> Failure? {
         guard let status = run(["serve","status","--json"]),status.status == 0 else {return Failure(message:"Tailscale gave no answer. Open it and check that it is running.")}
         if let config = json(status) {
-            if ours(config,[local,before]) == false {return Failure(message:"Tailscale already serves something else on port \(port). Turn that off first.")}
+            if ours(config,[local]+before) == false {return Failure(message:"Tailscale already serves something else on port \(port). Turn that off first.")}
             if config.obj("AllowFunnel").contains(where:{ $0.key.hasSuffix(":\(port)") && $0.value as? Bool == true }) {
                 return Failure(message:"Tailscale Funnel makes port \(port) public. Turn Funnel off for it first.")
             }
@@ -295,21 +295,19 @@ final class PhoneServer {
     func resume(_ store: Store) {
         self.store = store
         // An earlier run may have ended before it could take its page back.
-        if file.enabled {start()} else if file.route != nil {takeBack()}
+        if file.enabled {start()} else if file.routes != nil {takeBack()}
     }
     func turn(on: Bool) {
         file.enabled = on;file.save()
         if on {start()} else {shut();takeBack()}
     }
-    /// The port an earlier or current page leads to.
-    private var served: Int { file.route ?? 0 }
     private func takeBack() {
-        let port = served
+        guard let ports = file.routes else {return}
         Tailnet.queue.async {
-            guard Tailnet.stop([port]) else {return}
+            guard Tailnet.stop(ports) else {return}
             DispatchQueue.main.async { [weak self] in
-                guard let self,self.server == nil,self.file.route == port else {return}
-                self.file.route = nil;self.file.save()
+                guard let self,self.server == nil,self.file.routes == ports else {return}
+                self.file.routes = nil;self.file.save()
             }
         }
     }
@@ -324,7 +322,7 @@ final class PhoneServer {
                 switch found {
                 case .failure(let failure):
                     self.state = .problem(failure.message,failure.link)
-                    if self.file.route != nil {self.takeBack()}
+                    self.takeBack()
                 case .success(let me): self.listen(me,self.file.port)
                 }
             }
@@ -338,20 +336,23 @@ final class PhoneServer {
             guard let self,self.server === server else {return}
             guard let found else {
                 self.server = nil
-                // Something else took the port since last time.
+                // Something else took the port since last time. If a page still led there, it may have seen a phone's key.
+                if port != 0,self.file.routes?.contains(port) == true {self.file.devices = [];self.file.save()}
                 if port != 0 {self.listen(me,0)} else {self.state = .problem("Perch could not open a port on this Mac.",nil)}
                 return
             }
             self.me = me
-            let before = self.served
-            self.file.port = found;self.file.route = found;self.file.save()
+            let before = (self.file.routes ?? []).filter { $0 != found }
+            self.file.port = found;self.file.routes = before+[found];self.file.save()
             Tailnet.queue.async {
                 // The old port may belong to another program by now, so its page goes first.
-                if before != found {_ = Tailnet.stop([before])}
+                if !before.isEmpty {_ = Tailnet.stop(before)}
                 let failure = Tailnet.serve(found,before:before)
                 DispatchQueue.main.async {
                     guard self.server === server else {return}
-                    if let failure {self.shut();self.state = .problem(failure.message,failure.link);return}
+                    if let failure {self.shut();self.state = .problem(failure.message,failure.link);self.takeBack();return}
+                    // Serving replaced whatever was there before.
+                    self.file.routes = [found];self.file.save()
                     self.state = .on(self.origin)
                     if self.file.devices.isEmpty {self.newCode()}
                 }
@@ -365,12 +366,12 @@ final class PhoneServer {
     }
     /// Takes the page away with the app, so the address never leads to another program.
     func quit() {
-        let running = server != nil, port = served
-        guard running || file.route != nil else {return}
+        let ports = file.routes
         shut()
+        guard let ports else {return}
         let done = DispatchSemaphore(value:0)
         // Waits for a change that is still on its way. The next start takes back what is left after that.
-        Tailnet.queue.async {_ = Tailnet.stop([port],seconds:2);done.signal()}
+        Tailnet.queue.async {_ = Tailnet.stop(ports,seconds:2);done.signal()}
         _ = done.wait(timeout:.now()+5)
     }
     func newCode() {

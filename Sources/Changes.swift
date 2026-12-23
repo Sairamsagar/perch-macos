@@ -5,6 +5,8 @@ struct DiffLine: Equatable {
     let kind: Kind
     var number: Int?
     let text: String
+    /// The text was shortened.
+    var cut = false
 }
 
 struct ChangedFile: Identifiable, Equatable {
@@ -17,7 +19,7 @@ struct ChangedFile: Identifiable, Equatable {
     var added: Int { lines.lazy.filter { $0.kind == .added }.count }
     var removed: Int { lines.lazy.filter { $0.kind == .removed }.count }
     /// A line was too long to show in full.
-    var cut: Bool { lines.contains { $0.text.count > Diff.longestLine } }
+    var cut: Bool { lines.contains(where:\.cut) }
 }
 
 struct ChangeFailure: Error, Equatable { let message: String }
@@ -40,10 +42,10 @@ enum Diff {
             if old > 0 || new > 0 {
                 let mark = line.first ?? " "
                 switch mark {
-                case "+": files[files.count-1].lines.append(DiffLine(kind:.added,number:number,text:clip(line.dropFirst())));new -= 1;number += 1;continue
-                case "-": files[files.count-1].lines.append(DiffLine(kind:.removed,number:nil,text:clip(line.dropFirst())));old -= 1;continue
+                case "+": files[files.count-1].lines.append(clip(.added,number,line.dropFirst()));new -= 1;number += 1;continue
+                case "-": files[files.count-1].lines.append(clip(.removed,nil,line.dropFirst()));old -= 1;continue
                 case "\\": continue
-                default: files[files.count-1].lines.append(DiffLine(kind:.context,number:number,text:clip(line.dropFirst())));old -= 1;new -= 1;number += 1;continue
+                default: files[files.count-1].lines.append(clip(.context,number,line.dropFirst()));old -= 1;new -= 1;number += 1;continue
                 }
             }
             if line.hasPrefix("diff --git ") {
@@ -78,8 +80,9 @@ enum Diff {
         return (a.1,b.1,b.0)
     }
 
-    private static func clip(_ text: Substring) -> String {
-        text.count > longestLine ? String(text.prefix(longestLine))+"…":String(text)
+    static func clip(_ kind: DiffLine.Kind,_ number: Int?,_ text: Substring) -> DiffLine {
+        guard text.count > longestLine else {return DiffLine(kind:kind,number:number,text:String(text))}
+        return DiffLine(kind:kind,number:number,text:String(text.prefix(longestLine))+"…",cut:true)
     }
     private static func header(_ line: Substring) -> String {
         // Replaced by the ---, +++ or rename line when the file has one.
@@ -106,7 +109,7 @@ enum Diff {
         var head = 0, tail = 0
         while head < min(a.count,b.count),a[head] == b[head] {head += 1}
         while tail < min(a.count,b.count)-head,a[a.count-1-tail] == b[b.count-1-tail] {tail += 1}
-        func lines(_ values: ArraySlice<String>,_ kind: DiffLine.Kind) -> [DiffLine] { values.map { DiffLine(kind:kind,text:clip($0[...])) } }
+        func lines(_ values: ArraySlice<String>,_ kind: DiffLine.Kind) -> [DiffLine] { values.map { clip(kind,nil,$0[...]) } }
         let after = a.count-tail
         return lines(a[max(0,head-3)..<head],.context) + lines(a[head..<after],.removed) +
             lines(b[head..<(b.count-tail)],.added) + lines(a[after..<min(a.count,after+3)],.context)
@@ -194,7 +197,7 @@ enum GitReader {
         guard !data.contains(0) else {file.note = "Binary file";return file}
         var lines = String(decoding:data,as:UTF8.self).replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
         if lines.last == "" {lines.removeLast()}
-        file.lines = lines.enumerated().map { DiffLine(kind:.added,number:$0.offset+1,text:$0.element.count > Diff.longestLine ? String($0.element.prefix(Diff.longestLine))+"…":$0.element) }
+        file.lines = lines.enumerated().map { Diff.clip(.added,$0.offset+1,$0.element[...]) }
         return file
     }
 }
