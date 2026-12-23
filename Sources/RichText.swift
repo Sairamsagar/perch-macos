@@ -1,0 +1,76 @@
+import SwiftUI
+
+/// An agent's text with its headings, lists and code laid out.
+struct RichText: View {
+    enum Block: Equatable {
+        case text(String), heading(String,Int), item(String,String,Int), code(String), quote(String), rule
+    }
+    let blocks: [Block]
+    var size: CGFloat = 12.5
+    init(_ text: String,size: CGFloat = 12.5) {blocks = Self.read(text);self.size = size}
+
+    static func read(_ text: String) -> [Block] {
+        var out = [Block](), prose = [String](), code: [String]?, fence = ""
+        func flush() {
+            let joined = prose.joined(separator:"\n").trimmingCharacters(in:.newlines)
+            if !joined.isEmpty {out.append(.text(joined))}
+            prose = []
+        }
+        for line in text.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n") {
+            let bare = line.trimmingCharacters(in:.whitespaces)
+            if let lines = code {
+                if bare.hasPrefix(fence) && bare.allSatisfy({ $0 == fence.first }) {out.append(.code(lines.joined(separator:"\n")));code = nil} else {code = lines+[line]}
+                continue
+            }
+            if let mark = ["```","~~~"].first(where:bare.hasPrefix) {
+                flush();code = []
+                fence = String(bare.prefix { $0 == mark.first })
+                continue
+            }
+            let hashes = bare.prefix { $0 == "#" }.count
+            if (1...6).contains(hashes),bare.dropFirst(hashes).hasPrefix(" ") {flush();out.append(.heading(bare.dropFirst(hashes+1).trimmingCharacters(in:.whitespaces),hashes));continue}
+            if bare.count >= 3,["-","*","_"].contains(where:{ mark in bare.allSatisfy { String($0) == mark } }) {flush();out.append(.rule);continue}
+            let depth = min(4,line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0+($1 == "\t" ? 4:1) }/2)
+            if let mark = ["- ","* ","+ "].first(where:bare.hasPrefix) {flush();out.append(.item("•",String(bare.dropFirst(mark.count)),depth));continue}
+            let digits = bare.prefix { $0.isNumber && $0.isASCII }
+            if !digits.isEmpty,digits.count < 4,bare.dropFirst(digits.count).hasPrefix(". ") {flush();out.append(.item(digits+".",String(bare.dropFirst(digits.count+2)),depth));continue}
+            if bare.hasPrefix("> ") {flush();out.append(.quote(String(bare.dropFirst(2))));continue}
+            if bare.isEmpty {flush()} else {prose.append(line)}
+        }
+        if let code {out.append(.code(code.joined(separator:"\n")))}
+        flush()
+        return out
+    }
+    /// Bold, italics and code within a line. Links stay as text, so nothing an agent writes can open by a click.
+    private func inline(_ text: String) -> AttributedString {
+        var made = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace,failurePolicy:.returnPartiallyParsedIfPossible))) ?? AttributedString(text)
+        for run in made.runs {
+            if let link = run.link {
+                made[run.range].link = nil
+                if String(made[run.range].characters) != link.absoluteString {made.insert(AttributedString(" ("+link.absoluteString+")"),at:run.range.upperBound);break}
+            }
+        }
+        return made
+    }
+    var body: some View {
+        LazyVStack(alignment:.leading,spacing:8) {
+            ForEach(blocks.indices,id:\.self) { index in
+                switch blocks[index] {
+                case .text(let text): Text(inline(text)).lineSpacing(3)
+                case .heading(let text,let level): Text(inline(text)).font(.system(size:level < 2 ? size+4:level < 3 ? size+2:size+0.5,weight:.bold)).padding(.top,index == 0 ? 0:4)
+                case .item(let mark,let text,let depth):
+                    HStack(alignment:.firstTextBaseline,spacing:7) {
+                        Text(mark).foregroundStyle(mint).monospacedDigit().frame(minWidth:12,alignment:.trailing)
+                        Text(inline(text)).lineSpacing(3)
+                    }.padding(.leading,CGFloat(depth)*14).padding(.top,-3)
+                case .code(let text):
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        Text(verbatim:text).font(.system(size:size-1.5,design:.monospaced)).fixedSize(horizontal:true,vertical:false).padding(10)
+                    }.frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).strokeBorder(hairline))
+                case .quote(let text): Text(inline(text)).foregroundStyle(muted).padding(.leading,10).overlay(alignment:.leading) {Rectangle().fill(hairline).frame(width:2)}
+                case .rule: Rectangle().fill(hairline).frame(height:1)
+                }
+            }
+        }.font(.system(size:size)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+    }
+}

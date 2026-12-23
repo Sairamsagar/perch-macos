@@ -94,6 +94,25 @@ enum Workspaces {
         return .success((Workspace(project:root,source:source,path:path,folder:folder,branch:branch,base:base),include(root,path)))
     }
 
+    /// A copy of each project one chat works in. It looks at all of them before it makes the first.
+    static func create(_ sources: [String],name: String,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
+        if sources.count > 1 {
+            for source in sources where Git.root(source).flatMap(head) == nil {
+                return .failure(ChangeFailure(message:"\(URL(fileURLWithPath:source).lastPathComponent) needs Git and a first commit for a separate copy. Turn the option off to work in the folders themselves."))
+            }
+        }
+        var made = [(workspace: Workspace,copied: Int)]()
+        for source in sources {
+            switch create(source,name:name,in:home) {
+            case .success(let one): made.append(one)
+            case .failure(let failure):
+                let left = made.isEmpty ? "":" The copy in "+made.map(\.workspace.path).joined(separator:", ")+" was already made."
+                return .failure(ChangeFailure(message:failure.message+left))
+            }
+        }
+        return .success(made)
+    }
+
     /// Copies ignored files, such as .env, that the project lists in .worktreeinclude.
     static func include(_ root: String,_ path: String) -> Int {
         let list = root+"/.worktreeinclude"
@@ -198,15 +217,18 @@ extension Store {
             preparing = true;notice = "Making a separate copy…"
         }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let result = Workspaces.create(project,name:name)
+            let result = Workspaces.create([project]+(options?.also ?? []),name:name)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
                 if started == nil {self.preparing = false}
                 switch result {
                 case .failure(let failure):
                     if let started {started(.failure(failure))} else {self.notice = failure.message}
-                case .success(let made):
-                    self.local.workspaces = [made.workspace]+(self.local.workspaces ?? [])
+                case .success(let all):
+                    let made = all[0], copied = all.reduce(0) { $0+$1.copied }
+                    var options = options ?? self.usualOptions(kind)
+                    if all.count > 1 {options?.also = all.dropFirst().map(\.workspace.folder)}
+                    self.local.workspaces = all.map(\.workspace)+(self.local.workspaces ?? [])
                     self.local.save()
                     if let started {
                         started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false,options:options)))
@@ -215,7 +237,7 @@ extension Store {
                     self.workspaceName = ""
                     self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer,options:options)
                     UserDefaults.standard.set(project,forKey:"project")
-                    if made.copied > 0 {self.notice = "Copied \(made.copied) file"+(made.copied == 1 ? "":"s")+" from .worktreeinclude"}
+                    if copied > 0 {self.notice = "Copied \(copied) file"+(copied == 1 ? "":"s")+" from .worktreeinclude"}
                 }
             }
         }
@@ -223,11 +245,13 @@ extension Store {
 
     /// Sends now, or queues behind the turn that is running.
     func deliver(_ text: String,to session: Session) {
+        // Changes may be showing another of its folders.
+        let session = sessions.first { $0.id == session.id } ?? session
         if session.phase == .working {
             local.queue.append(Turn(session:session,text:text))
             local.save();scheduleQueueCheck()
             screen = .detail;notice = "Queued"
-        } else {launch(session.agent,session.folder,text,nil,session,foreground:true)}
+        } else {launch(session.agent,session.folder,text,nil,session,foreground:true,options:nextOptions(session))}
     }
 }
 

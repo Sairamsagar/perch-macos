@@ -82,6 +82,8 @@ struct LocalStateFile:Codable {
     /// Model and effort for each session, and the ones used last with each agent.
     var options: [String:ChatOptions]?
     var defaults: [String:ChatOptions]?
+    /// Sessions whose latest turn only planned.
+    var planned: [String]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else

@@ -181,6 +181,7 @@ extension Panel {
     }
     private var newChatOptions:some View {
         VStack(alignment:.leading,spacing:11) {
+            if let fork = store.fork {ForkCard(store:store,fork:fork)} else {
             HStack(spacing:7) {
                 Caption("Provider")
                 Spacer()
@@ -212,11 +213,13 @@ extension Panel {
             Button { if let url = store.pick(true) { store.folder = url.path } } label:{
                 HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
             }.buttonStyle(.plain)
+            if store.continuing == nil {AlsoFolders(store:store)}
             AccountMenu(store:store,agent:store.agent,folder:store.folder)
+            }
             }
             if let from = store.continuing {
                 Text("Takes over from \(from.rawValue) in the same folder. Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-            } else if store.machine == nil {
+            } else if store.machine == nil && store.fork == nil {
                 HStack(spacing:8) {
                     VStack(alignment:.leading,spacing:2) {
                         Text("Work in a separate copy").fontWeight(.medium)
@@ -237,8 +240,8 @@ extension Panel {
                     Glyph("xmark","Remove this issue") {store.dropIssue()}
                 }.font(.system(size:12)).padding(.leading,10).padding(.trailing,4).frame(height:32).surface(9)
             }
-            if store.machine == nil {JobEditor(store:store)}
-            if store.machine == nil && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
+            if store.machine == nil && store.fork == nil {JobEditor(store:store)}
+            if store.machine == nil && store.fork == nil && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
                 HStack(spacing:8) {
                     Button("Start from an issue…") {store.pickingIssue = true}.buttonStyle(Press())
                     Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())

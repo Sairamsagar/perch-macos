@@ -248,7 +248,9 @@ extension Store {
         var root = URL(fileURLWithPath:folder).standardizedFileURL
         while root.path != "/",!FileManager.default.fileExists(atPath:root.path+"/.git") {root.deleteLastPathComponent()}
         let place = root.path == "/" ? folder:root.path
-        return sessions.first { $0.status == .working && ($0.folder == place || $0.folder.hasPrefix(place+"/")) }
+        return sessions.first { session in
+            session.status == .working && folders(of:session).contains { $0 == place || $0.hasPrefix(place+"/") }
+        }
     }
 }
 

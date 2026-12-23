@@ -42,6 +42,8 @@ struct TimelineStep: Identifiable, Equatable {
     var path = ""
     var added = 0
     var removed = 0
+    /// How the CLI names this point, to go on from it.
+    var mark = ""
 }
 
 struct Timeline: Equatable {
@@ -101,6 +103,7 @@ struct TimelineReader {
     private var calls = [TimelineStep]()
     private var itemized = false
     private var open = [String:Int]()
+    private var turn = ""
     private let precise = ISO8601DateFormatter(), plain = ISO8601DateFormatter()
 
     init(agent: Agent,helper: String = "") {
@@ -161,7 +164,9 @@ struct TimelineReader {
         case "assistant":
             for block in message.rows("content") {
                 switch block.str("type") {
-                case "text" where !block.str("text").isEmpty: add(step(.reply,block.str("text"),block.str("text"),time))
+                case "text" where !block.str("text").isEmpty: var reply = step(.reply,block.str("text"),block.str("text"),time)
+                    if !side && helper.isEmpty {reply.mark = e.str("uuid")}
+                    add(reply)
                 case "tool_use":
                     add(tool(block.str("name"),block.obj("input"),time))
                     if !block.str("id").isEmpty {open[block.str("id")] = steps.count-1}
@@ -195,6 +200,7 @@ struct TimelineReader {
 
     private mutating func codex(_ e: JSON) {
         let p = e.obj("payload"), time = date(e), kind = p.str("type")
+        if !p.str("turn_id").isEmpty {turn = p.str("turn_id")}
         switch e.str("type") {
         case "event_msg" where kind == "user_message": if !itemized {say(.message,p.str("message"),time)}
         case "event_msg" where kind == "agent_message": if !itemized {say(.reply,p.str("message"),time)}
@@ -214,7 +220,8 @@ struct TimelineReader {
     }
     private mutating func say(_ kind: TimelineStep.Kind,_ text: String,_ time: Date?) {
         guard !text.isEmpty else {return}
-        let next = step(kind,text,text,time)
+        var next = step(kind,text,text,time)
+        if kind == .reply && helper.isEmpty {next.mark = turn}
         if steps.suffix(6).contains(where:{ $0.kind == kind && $0.detail == next.detail && abs(($0.time ?? .distantPast).timeIntervalSince(time ?? .distantPast)) < 5 }) {return}
         steps.append(next)
     }
@@ -389,6 +396,11 @@ struct StepsView: View {
                     .fixedSize(horizontal:false,vertical:true).padding(8).frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:8)).padding(.leading,85)
             }
         }.padding(.vertical,4).padding(.top,step.kind == .message ? 8:0).contentShape(Rectangle())
+            .contextMenu {
+                if step.kind == .reply,!step.mark.isEmpty,store.canFork(session) {Button("Fork from this reply…") {store.fork(session,at:step)}}
+                if !step.detail.isEmpty {Button("Copy") {store.copy(step.detail)}}
+                if !step.path.isEmpty {Button("Copy path") {store.copy(step.path)}}
+            }
             .onTapGesture {if more {if opened.remove(step.id) == nil {opened.insert(step.id)}}}
             .accessibilityElement(children:.combine).accessibilityAddTraits(more ? .isButton:[])
     }

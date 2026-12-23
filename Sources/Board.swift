@@ -52,9 +52,9 @@ extension Store {
     func addTask() {
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty,!folder.isEmpty else {return}
-        guard trusts(folder) else {trusting(folder) { [weak self] in self?.addTask() };return}
+        if let place = ([folder]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.addTask() };return}
         var task = BoardTask(agent:agent,folder:folder,text:text,image:attachment,separate:separate && continuing == nil,issue:chosenIssue)
-        task.options = usualOptions(agent)
+        task.options = composed
         var all = local.tasks ?? []
         if let editingTask,let index = all.firstIndex(where:{ $0.id == editingTask && $0.started == nil }) {
             task.id = editingTask;task.created = all[index].created
@@ -67,7 +67,7 @@ extension Store {
     func edit(_ task: BoardTask) {
         startNew(task.agent)
         folder = task.folder;draft = task.text;attachment = task.image;separate = task.separate
-        chosenIssue = task.issue;editingTask = task.id;options = task.options ?? ChatOptions()
+        chosenIssue = task.issue;editingTask = task.id;load(task.options)
     }
     func removeTask(_ task: BoardTask) {
         local.tasks?.removeAll { $0.id == task.id };local.save()

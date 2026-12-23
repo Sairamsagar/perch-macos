@@ -5,6 +5,10 @@ struct ChatOptions: Codable, Equatable {
     /// Nil leaves the choice to the CLI's own settings.
     var model: String?
     var effort: String?
+    /// More folders the agent may change.
+    var also: [String]?
+    /// Only for one message. It never stays with a session.
+    var plan: Bool?
 
     /// The agents whose CLI takes these when Perch starts it.
     static let agents: [Agent] = [.claude,.codex]
@@ -64,12 +68,19 @@ extension Store {
     }
     func options(for id: String) -> ChatOptions { local.options?[id] ?? ChatOptions() }
     func setOptions(_ options: ChatOptions,for id: String) {
-        var all = local.options ?? [:]
+        var all = local.options ?? [:], options = options
+        options.plan = nil
         all[id] = options == ChatOptions() ? nil:options
         local.options = all.isEmpty ? nil:all
     }
     /// The options a new chat with this agent starts with.
     func usualOptions(_ agent: Agent) -> ChatOptions? { ChatOptions.agents.contains(agent) ? local.defaults?[agent.cli]:nil }
+    /// The options of a follow-up: the session's own, and the plan switch.
+    func nextOptions(_ session: Session) -> ChatOptions {
+        var made = options(for:session.id)
+        if planFirst && ChatOptions.agents.contains(session.agent) {made.plan = true}
+        return made
+    }
 
     func loadModels(_ agent: Agent) {
         guard ChatOptions.agents.contains(agent),models[agent] == nil,!loadingModels.contains(agent),let binary = providerPaths[agent] else {return}

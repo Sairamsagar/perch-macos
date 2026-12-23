@@ -68,7 +68,7 @@ struct Panel:View {
                                 .environment(\.activityClock,visible && store.screen == .detail ? playback:nil)
                                 .modifier(PageVisibility(visible:store.screen == .composer || store.screen == .detail))
                             if store.screen == .changes {
-                                if let session = store.current {ChangesView(store:store,session:session).id(session.id)}
+                                if let session = store.current {SessionChanges(store:store,session:session)}
                                 else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
                             }
                             if store.screen == .setup {SetupView(store:store)}

@@ -217,10 +217,12 @@ struct ChangeComment: Identifiable, Equatable {
     /// The reviewing agent, or empty for the user's own notes.
     var author = ""
     var included = true
+    /// Set when it is not the session's own folder.
+    var folder: String?
 
     static func message(_ comments: [ChangeComment]) -> String {
         "I reviewed your changes. Please address these comments:\n\n"+comments.map { comment in
-            let place = comment.path+(comment.line.map { ":\($0)" } ?? "")
+            let place = (comment.folder.map { $0+"/" } ?? "")+comment.path+(comment.line.map { ":\($0)" } ?? "")
             let code = comment.code.trimmingCharacters(in:.whitespaces)
             return "- "+place+(code.isEmpty ? "":" (`"+code.replacingOccurrences(of:"`",with:"'")+"`)")+": "+comment.text
         }.joined(separator:"\n")
@@ -232,6 +234,7 @@ extension Store {
         selected = session.id
         notice = ""
         changesTab = .uncommitted
+        changesFolder = nil
         screen = .changes
     }
 
@@ -304,11 +307,14 @@ struct ChangesView: View {
     @FocusState private var writing: Bool
     private static let shownLines = 500
 
+    /// Another folder of this session, instead of its own.
+    private var extra: String? { store.sessions.first { $0.id == session.id }.flatMap { $0.folder == session.folder ? nil:session.folder } }
+    private var place: String { session.id+(extra ?? "") }
     private var wholeSession: Bool { store.changesTab == .session }
     private struct Load: Equatable { let session: String;let whole: Bool;let revision: Int;let time: Date }
 
     var body: some View {
-        let comments = store.changeComments[session.id] ?? []
+        let comments = (store.changeComments[session.id] ?? []).filter { $0.folder == extra }
         VStack(alignment:.leading,spacing:10) {
             HStack(spacing:5) {
                 choice("Files",.uncommitted)
@@ -432,7 +438,7 @@ struct ChangesView: View {
         }.padding(.bottom,open ? 4:0).surface(11)
     }
 
-    private var keptBlocks: Set<String> { store.keptBlocks[session.id] ?? [] }
+    private var keptBlocks: Set<String> { store.keptBlocks[place] ?? [] }
     private func bar(_ block: ChangeBlock,key: String,kept: Bool) -> some View {
         HStack(spacing:6) {
             if kept {
@@ -446,7 +452,7 @@ struct ChangesView: View {
             Spacer(minLength:0)
             if undoing == block.id {ProgressView().controlSize(.mini)}
             else {
-                small(kept ? "Not yet":"Keep",mint) {if kept {store.keptBlocks[session.id]?.remove(key)} else {store.keptBlocks[session.id,default:[]].insert(key)}}
+                small(kept ? "Not yet":"Keep",mint) {if kept {store.keptBlocks[place]?.remove(key)} else {store.keptBlocks[place,default:[]].insert(key)}}
                 if !kept && block.state != .renamed {small("Undo",danger) {undo(block)}.disabled(!undoing.isEmpty || store.working(in:session.folder) != nil).help(store.working(in:session.folder) == nil ? "Return this part to how it was":"Wait until the agent in this folder is done")}
             }
         }.font(.system(size:11)).padding(.leading,38).padding(.trailing,8).frame(height:24)
@@ -464,7 +470,7 @@ struct ChangesView: View {
             revision += 1
             // The agent still remembers the lines that are now gone.
             if failure == nil,session.agent.canReply,session.resumable,store.draft.isEmpty {
-                store.draft = "I undid part of your change in "+block.path+". Read the file again before you edit it."
+                store.draft = "I undid part of your change in "+(extra.map { $0+"/" } ?? "")+block.path+". Read the file again before you edit it."
             }
         }
     }
@@ -479,7 +485,7 @@ struct ChangesView: View {
         func save() {
             let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !value.isEmpty else {return}
-            store.changeComments[session.id,default:[]].append(ChangeComment(path:file.path,line:line?.number,code:line?.text ?? "",text:value))
+            store.changeComments[session.id,default:[]].append(ChangeComment(path:file.path,line:line?.number,code:line?.text ?? "",text:value,folder:extra))
             text = "";spot = nil
         }
         return HStack(spacing:8) {

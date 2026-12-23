@@ -36,6 +36,8 @@ struct ApprovalView:View {
                         }
                         TextField("Your answer",text:Binding(get:{values[q.id] ?? ""},set:{values[q.id] = $0}))
                         DisclosureGroup("Request details"){Text(verbatim:request.details).textSelection(.enabled)}
+                    } else if !request.plan.isEmpty {
+                        RichText(request.plan)
                     } else if !request.edits.isEmpty {
                         ForEach(request.edits) { file in
                             VStack(alignment:.leading,spacing:5) {
@@ -58,7 +60,7 @@ struct ApprovalView:View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
             }.background(card,in:RoundedRectangle(cornerRadius:12))
-            if mode == "deny" {TextField("Note to the agent",text:$denial)}
+            if mode == "deny" {TextField(request.plan.isEmpty ? "Note to the agent":"What should the plan do differently?",text:$denial)}
             if mode == "rule" {
                 Text("Future matching commands in this folder will run without asking. End a prefix with :* to match additional arguments.").foregroundStyle(amber).font(.caption)
                 TextField("Command pattern",text:$pattern)
@@ -67,18 +69,18 @@ struct ApprovalView:View {
                 if !mode.isEmpty {
                     Button("Cancel"){mode = ""}.buttonStyle(Press())
                     Spacer()
-                    if mode == "deny" {Button("Deny with note"){values["__denial"] = denial;decide(false)}.buttonStyle(Press())}
+                    if mode == "deny" {Button(request.plan.isEmpty ? "Deny with note":"Send"){values["__denial"] = denial;decide(false)}.buttonStyle(Press())}
                     else {
                         let rule = Rule(agent:request.agent,folder:request.folder,pattern:pattern)
                         Button("Save and allow"){store.local.rules.append(rule);store.local.save();decide(true)}.buttonStyle(Press(primary:true)).disabled(!rule.matches(request))
                     }
                 } else {
-                    if request.canNote { Button("Deny with note"){mode = "deny"}.buttonStyle(Press()) }
+                    if request.canNote { Button(request.plan.isEmpty ? "Deny with note":"Ask for changes"){mode = "deny"}.buttonStyle(Press()) }
                     if let command = Rule.suggested(request) {Button("Always allow…"){mode = "rule";pattern = command}.buttonStyle(Press())}
                     Spacer()
                     Button("Deny"){decide(false)}.buttonStyle(Press())
                     if qs.isEmpty {
-                        Button(request.agent == .grok ? "Proceed":"Allow once"){decide(true)}.buttonStyle(Press(primary:true))
+                        Button(!request.plan.isEmpty ? "Carry out the plan":request.agent == .grok ? "Proceed":"Allow once"){decide(true)}.buttonStyle(Press(primary:true))
                     } else {
                         if index > 0 {Button("Back"){index -= 1}.buttonStyle(Press())}
                         Button(index+1 < qs.count ? "Next":"Send answer"){

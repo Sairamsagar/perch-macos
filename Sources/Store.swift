@@ -304,6 +304,14 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var spaceID = UserDefaults.standard.string(forKey:"space").flatMap(UUID.init) {
         didSet {UserDefaults.standard.set(spaceID?.uuidString,forKey:"space")}
     }
+    /// More folders for the new chat.
+    var also = [String]()
+    /// The next message only asks for a plan.
+    var planFirst = false
+    /// The new chat goes on from an earlier one.
+    var fork: Fork?
+    /// The folder shown in Changes, for a session with several.
+    var changesFolder: String?
     /// The models each CLI offers, asked once.
     var models = [Agent:[ModelChoice]]()
     var loadingModels = Set<Agent>()
@@ -572,6 +580,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
+        also = [];planFirst = false;fork = nil
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -602,17 +611,24 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
-        if old == nil && !trusts(project) {trusting(project) { [weak self] in self?.send() };return}
-        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName);return}
-        launch(kind,project,text,attachment,old,foreground:true)
+        if old == nil,let place = ([project]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.send() };return}
+        if old == nil,let fork {
+            guard fork.session.folder == project,fork.session.agent == kind else {notice = "A fork stays with its agent and folder.";return}
+            launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return
+        }
+        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,options:composed);return}
+        launch(kind,project,text,attachment,old,foreground:true,options:old.map(nextOptions) ?? composed)
     }
-    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil) -> Run? {
+    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil,fork:Fork? = nil) -> Run? {
         let host = Remote.split(project)?.host
         guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
         // Every way in asks before this. A follow-up continues a chat that already ran here.
         guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
+        let options = options ?? old.map { self.options(for:$0.id) } ?? usualOptions(kind) ?? ChatOptions()
+        let more = host == nil ? options.also ?? []:[]
+        guard old != nil || more.allSatisfy(trusts) else {notice = "Trust every folder before you start a chat in it.";return nil}
         // A follow-up stays with the account that has the conversation.
-        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,options:options ?? (old.map { self.options(for:$0.id) } ?? usualOptions(kind)) ?? ChatOptions(),account:old != nil ? old?.account:host == nil ? account(kind,in:project)?.folder:nil)
+        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,options:options,fork:fork,account:old != nil ? old?.account:fork != nil ? fork?.session.account:host == nil ? account(kind,in:project)?.folder:nil)
         if let old,!correction {
             checkProcesses.removeValue(forKey:old.id)?.stop()
             checkRuns[old.id] = nil;checksSent[old.id] = nil
@@ -625,7 +641,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             selected = run.session.id
             draft = ""; attachment = nil; notice = ""; screen = .detail
             if old == nil,let chosenIssue {link(chosenIssue,to:run.session.id)}
-            chosenIssue = nil; continuing = nil
+            chosenIssue = nil; continuing = nil; self.fork = nil; also = []; planFirst = false
             // Sent by hand instead of from the board.
             if let editingTask {local.tasks?.removeAll { $0.id == editingTask };local.save()}
             editingTask = nil
@@ -648,11 +664,17 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         run.taken = { [weak self] id in self?.sessions.contains { $0.id == id && $0.host != host } == true }
         run.ask = ask
         run.resolved = remove
+        run.bounced = { [weak self,weak run] text,image in
+            guard let self,let run,!self.quitting else {return}
+            self.local.queue.append(Turn(session:run.session,text:text,image:image));self.local.save()
+        }
         run.done = { [weak self,weak run] in
             update()
             guard let self,let latest = self.runs.removeValue(forKey:key)?.session else {return}
             if self.quitting {return}
             self.keep(latest)
+            self.local.planned = (self.local.planned ?? []).filter { $0 != latest.id }+(run?.planning == true ? [latest.id]:[])
+            self.local.save()
             self.owned.removeValue(forKey:key)
             self.merge()
             self.complete(latest,from:run?.point,direct:true)
@@ -666,6 +688,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         let id = run.session.id
         RestorePoints.queue.async { [weak run] in
             let point = RestorePoints.capture(project,session:id,agent:kind.rawValue,prompt:text)
+            for folder in more {_ = RestorePoints.capture(folder,session:id,agent:kind.rawValue,prompt:text)}
             DispatchQueue.main.async {
                 guard let run else {return}
                 run.point = point

@@ -74,7 +74,8 @@ extension Store {
                 self.reviews[id] = ReviewStatus(agent:agent,running:false,message:run.session.phase == .failed ? String(run.session.last.prefix(300)):"\(agent.short) did not answer with notes Perch can read. Try again.")
                 return
             }
-            self.changeComments[id,default:[]] += found
+            let extra = self.sessions.first { $0.id == id }.flatMap { $0.folder == session.folder ? nil:session.folder }
+            self.changeComments[id,default:[]] += found.map { var note = $0;note.folder = extra;return note }
             self.reviews[id] = ReviewStatus(agent:agent,running:false,message:found.isEmpty ? "\(agent.short) found no problems.":"\(agent.short) left \(found.count) note"+(found.count == 1 ? "":"s")+". Tick the ones to send.")
         }
         run.start()
@@ -106,6 +107,7 @@ extension Store {
     /// Opens a new chat in the same folder with the brief ready to edit. Nothing is sent.
     func handOff(_ session: Session,to agent: Agent) {
         notice = "Preparing the hand-off…"
+        let also = options(for:session.id).also ?? []
         let earlier = local.messages[session.id] ?? [], issue = local.issues?[session.id]
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             var files = [ChangedFile]()
@@ -118,6 +120,7 @@ extension Store {
                 else {self.machine = nil;self.folder = session.folder}
                 self.draft = brief
                 self.continuing = session.agent
+                self.also = also
                 self.chosenIssue = issue
             }
         }

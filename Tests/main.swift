@@ -40,6 +40,7 @@ if CommandLine.arguments.dropFirst().first == "--top" {try testTopAgents();exit(
 if CommandLine.arguments.dropFirst().first == "--trust" {try testTrust();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--six" {try testBatchSix();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--options" {try testChatOptions();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--ways" {try testChatWays();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--five" {try testBatchFive();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}

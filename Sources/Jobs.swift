@@ -44,11 +44,11 @@ struct Job: Identifiable, Codable, Equatable {
 extension Store {
     func saveJob() {
         guard var job = jobDraft else {return}
-        job.agent = agent;job.folder = folder;job.separate = separate;job.options = usualOptions(agent)
+        job.agent = agent;job.folder = folder;job.separate = separate;job.options = composed
         job.text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         job.settled = Date();job.note = "";job.enabled = true
         guard !job.text.isEmpty,!job.folder.isEmpty,!job.days.isEmpty else {return}
-        guard trusts(job.folder) else {trusting(job.folder) { [weak self] in self?.saveJob() };return}
+        if let place = ([job.folder]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.saveJob() };return}
         var all = local.jobs ?? []
         if let index = all.firstIndex(where:{ $0.id == job.id }) {all[index] = job} else {all.insert(job,at:0)}
         local.jobs = all;local.save()
@@ -57,7 +57,7 @@ extension Store {
     }
     func edit(_ job: Job) {
         startNew(job.agent)
-        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job;options = job.options ?? ChatOptions()
+        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job;load(job.options)
     }
     func update(_ job: Job) {
         guard let index = local.jobs?.firstIndex(where:{ $0.id == job.id }) else {return}

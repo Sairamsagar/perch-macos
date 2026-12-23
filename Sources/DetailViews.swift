@@ -93,25 +93,33 @@ extension Panel {
                     Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
                 }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
+            if store.planned(s) {
+                HStack(spacing:8) {
+                    Text("This was only a plan. The agent changed nothing.").foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button("Carry out the plan") {store.carryOut(s)}.buttonStyle(Press(primary:true)).disabled(!store.reachable(s.agent,s.host))
+                }.padding(10).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            }
             if store.showingSteps && store.hasTimeline(s) {StepsView(store:store,session:s)} else {SessionBody(store:store,s:s)}
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
             else if s.phase != .working && !store.stoppedAtLimit(s) { handOffMenu(s) }
             if s.agent.canReply && s.resumable {
-                Text(s.phase == .working ? "Queue a reply for the next available turn." : "Follow-ups resume this session through its CLI.").font(.caption).foregroundStyle(muted)
+                Text(s.phase == .working ? store.steering(s) != nil ? "Send now reaches the agent during this turn. Queue waits for the next one.":"Queue a reply for the next available turn." : "Follow-ups resume this session through its CLI.").font(.caption).foregroundStyle(muted)
             }
         } else { empty("clock","Session unavailable","Return to Sessions to choose another one.") }
     }
     @ViewBuilder func handOffMenu(_ s:Session)->some View {
         let there = s.host.flatMap { store.machineStates[$0]?.agents } ?? []
         let others = Agent.allCases.filter { $0 != s.agent && (s.host == nil ? store.installed.contains($0):there.contains($0)) }
-        if !others.isEmpty {
+        if !others.isEmpty || store.canFork(s) {
             Menu {
-                ForEach(others) { agent in Button(agent.rawValue) {store.handOff(s,to:agent)} }
+                if store.canFork(s) {Button("Fork this chat") {store.fork(s)};Divider()}
+                ForEach(others) { agent in Button("Hand off to "+agent.rawValue) {store.handOff(s,to:agent)} }
             } label:{
-                Text("Hand off…").font(.system(size:12,weight:.semibold)).padding(.horizontal,11).frame(height:30)
+                Text("Go on elsewhere…").font(.system(size:12,weight:.semibold)).padding(.horizontal,11).frame(height:30)
                     .background(Color.white.opacity(0.08),in:RoundedRectangle(cornerRadius:9)).contentShape(Rectangle())
             }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Start another agent in this folder with a summary you can edit")
+                .help("Fork it into a second chat, or start another agent with a summary you can edit")
         }
     }
     func input(disabled:Bool)->some View {
@@ -129,8 +137,12 @@ extension Panel {
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
                 ModelMenu(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)
+                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)}
                 Spacer()
-                if store.screen == .composer && job == nil && store.machine == nil {
+                if store.screen == .detail,store.steering(store.current) != nil {
+                    Button("Send now  ⇧⌘↵") {store.steer()}.keyboardShortcut(.return,modifiers:[.command,.shift]).buttonStyle(Press()).disabled(locked).help("The agent reads it before its next step")
+                }
+                if store.screen == .composer && job == nil && store.machine == nil && store.fork == nil {
                     Button(store.editingTask == nil ? "Add to tasks":"Save task") {store.addTask()}.buttonStyle(Press())
                         .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .help("Perch starts it when there is room on the board")

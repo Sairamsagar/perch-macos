@@ -16,6 +16,8 @@ struct Request: Identifiable {
     var command = ""
     var canNote = false
     var edits = [ChangedFile]()
+    /// A plan the agent wants to carry out.
+    var plan = ""
     /// When the agent stops waiting for Perch and asks in its own window.
     var expires: Date?
     static let lastCall = 30.0
@@ -39,6 +41,15 @@ final class Run {
     var ask: (Request)->Void = { _ in }
     var resolved: (UUID)->Void = { _ in }
     var done: ()->Void = {}
+    /// Gets back a message the agent never took.
+    var bounced: (String,URL?)->Void = { _,_ in }
+    /// Still only planning. An approved plan ends this.
+    private(set) var planning: Bool
+    private struct Steer {let id: String;let text: String;let image: URL?}
+    private var unread = [Steer]()
+    private var held = 0
+    private var turn = ""
+    private var asked = 100
     var send: (JSON)->Void = { _ in }
     /// The files before this turn, to undo it or see whether it changed any.
     var point: RestorePoint?
@@ -49,13 +60,14 @@ final class Run {
     /// A reviewer. It can read the project and change nothing.
     private let reading: Bool
     let options: ChatOptions
+    private let fork: Fork?
     private var process: Process?
     private var errors = Data()
     private var diffs = [String:[JSON]]()
     private var ended = false
     private var refreshScheduled = false
-    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false, options:ChatOptions = ChatOptions(), account:String? = nil) {
-        self.options = options
+    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false, options:ChatOptions = ChatOptions(), fork:Fork? = nil, account:String? = nil) {
+        self.options = options; self.fork = fork; planning = options.plan == true && !reading
         self.reading = reading
         self.prompt = prompt; self.image = image; self.resume = resume
         session = Session(id:resume ?? UUID().uuidString, agent:agent, account:account, folder:folder, title:prompt, phase:.working)
@@ -69,6 +81,8 @@ final class Run {
         if phase == .failed && LimitStop.matches(session.last) {session.stopAtLimit(session.last)}
         for id in pending.values { resolved(id) }
         pending.removeAll()
+        for one in unread {bounced(one.text,one.image)}
+        unread.removeAll()
         if let p = process {
             (p.standardInput as? Pipe)?.fileHandleForWriting.closeFile()
             if p.isRunning { p.terminate() }
@@ -99,8 +113,12 @@ final class Run {
         case .codex:
             p.arguments = ["app-server","--listen","stdio://"]
         case .claude:
-            var args = ["--print","--verbose","--input-format","stream-json","--output-format","stream-json","--permission-mode","default","--permission-prompt-tool","stdio"]
+            var args = ["--print","--verbose","--input-format","stream-json","--output-format","stream-json","--permission-mode",planning ? "plan":"default","--permission-prompt-tool","stdio"]
             if let resume {args += ["--resume",resume]}
+            if let fork {args += ["--resume",fork.session.id,"--fork-session"]+(fork.mark.map { ["--resume-session-at",$0] } ?? [])}
+            // Says when a message sent during the turn has reached the model.
+            if !reading {args.append("--replay-user-messages")}
+            for folder in more {args += ["--add-dir",folder]}
             if let model = ChatOptions.valid(options.model) {args += ["--model",model]}
             if let effort = ChatOptions.valid(options.effort) {args += ["--effort",effort]}
             // A reviewer only reads, so the project's own hooks stay out of it too.
@@ -112,7 +130,7 @@ final class Run {
             guard let acp = session.agent.acp else {finish(.failed,"This CLI has no configured transport.");return}
             p.arguments = acp
         }
-        if let resume,resume.hasPrefix("-") || resume.isEmpty {finish(.failed,"Invalid session identifier.");return}
+        if let resume = resume ?? fork?.session.id,resume.hasPrefix("-") || resume.isEmpty {finish(.failed,"Invalid session identifier.");return}
         if let remote {p.arguments = Remote.arguments(remote.host,Remote.launch(remote.path,[session.agent.cli]+(p.arguments ?? [])))}
         let writer = DispatchQueue(label:"perch.input")
         send = { [weak self] message in
@@ -158,14 +176,42 @@ final class Run {
         if session.agent == .codex {
             send(["id":1,"method":"initialize","params":["clientInfo":["name":"perch","title":"Perch","version":appVersion],"capabilities":["experimentalApi":true]] as JSON])
         } else {
-            var content: [JSON] = [["type":"text","text":prompt]]
-            if let url = image {
-                guard let bytes = try? Data(contentsOf:url), bytes.count <= 5_000_000 else { finish(.failed,"Choose a readable image under 5 MB."); return }
-                let mime = ["png":"image/png","webp":"image/webp"][url.pathExtension.lowercased()] ?? "image/jpeg"
-                content.append(["type":"image","source":["type":"base64","media_type":mime,"data":bytes.base64EncodedString()]])
-            }
+            guard let content = content(prompt+places,image) else { finish(.failed,"Choose a readable image under 5 MB."); return }
             send(["type":"user","message":["role":"user","content":content] as JSON,"parent_tool_use_id":NSNull(),"session_id":resume ?? ""])
         }
+    }
+    /// The other folders this chat covers.
+    private var more: [String] { session.host == nil ? options.also ?? []:[] }
+    /// Tells a new chat about them. The CLI allows them but doesn't say so to the model.
+    private var places: String {
+        resume != nil || more.isEmpty ? "":"\n\nThis task also covers these folders, which you can read and change:\n"+more.map { "- "+$0 }.joined(separator:"\n")
+    }
+    private func content(_ text: String,_ image: URL?) -> [JSON]? {
+        guard let image else {return [["type":"text","text":text]]}
+        guard let source = imageBlock(image) else {return nil}
+        return [["type":"text","text":text],["type":"image","source":source]]
+    }
+    /// Whether the agent can take a message now, in the middle of its turn.
+    var steerable: Bool {
+        guard !ended,process != nil,!reading else {return false}
+        return session.agent == .claude || session.agent == .codex && !turn.isEmpty
+    }
+    /// False when the image can't be read. Whatever the agent doesn't take comes back through `bounced`.
+    func steer(_ text: String,_ image: URL? = nil) -> Bool {
+        guard steerable else {return false}
+        if session.agent == .codex {
+            asked += 1
+            var parts: [JSON] = [["type":"text","text":text]]
+            if let image { parts.append(["type":"localImage","path":image.path]) }
+            unread.append(Steer(id:String(asked),text:text,image:image))
+            send(["id":asked,"method":"turn/steer","params":["threadId":session.id,"expectedTurnId":turn,"input":parts] as JSON])
+            return true
+        }
+        guard let content = content(text,image) else {return false}
+        let id = UUID().uuidString.lowercased()
+        unread.append(Steer(id:id,text:text,image:image))
+        send(["type":"user","uuid":id,"message":["role":"user","content":content] as JSON,"parent_tool_use_id":NSNull(),"session_id":session.id])
+        return true
     }
     func handle(_ msg:JSON) {
         guard !ended else { return }
@@ -186,11 +232,12 @@ final class Run {
             self.changed()
         }
     }
-    private func enqueue(_ id:String, _ name:String, _ details:String, _ qs:[Question] = [], command:String = "", edits:[ChangedFile] = [], answer:@escaping (Bool,[String:String])->JSON) {
-        let request = Request(agent:session.agent,folder:session.folder,name:name,details:details,questions:qs,sessionID:session.id,command:command,canNote:session.agent == .claude,edits:edits) { [weak self] yes, values in
+    private func enqueue(_ id:String, _ name:String, _ details:String, _ qs:[Question] = [], command:String = "", edits:[ChangedFile] = [], plan:String = "", answer:@escaping (Bool,[String:String])->JSON) {
+        var request = Request(agent:session.agent,folder:session.folder,name:name,details:details,questions:qs,sessionID:session.id,command:command,canNote:session.agent == .claude,edits:edits) { [weak self] yes, values in
             guard let self, !self.ended, self.pending.removeValue(forKey:id) != nil else { return }
             self.send(answer(yes,values))
         }
+        request.plan = plan
         pending[id] = request.id
         ask(request)
     }
@@ -291,6 +338,12 @@ final class Run {
             return
         }
         if let id = msg["id"] as? Int {
+            if id > 100 {
+                guard let index = unread.firstIndex(where:{ $0.id == String(id) }) else {return}
+                let one = unread.remove(at:index)
+                if msg["error"] != nil {bounced(one.text,one.image)}
+                return
+            }
             if let error = msg["error"] as? JSON { finish(.failed,error.str("message")); return }
             switch id {
             case 1:
@@ -298,6 +351,14 @@ final class Run {
                 var config:JSON = ["cwd":Remote.path(session.folder),"approvalPolicy":"on-request","sandbox":"workspace-write"]
                 if reading { config["approvalPolicy"] = "never"; config["sandbox"] = "read-only"; config["ephemeral"] = true }
                 if let model = options.model { config["model"] = model }
+                // Read-only is Codex's own sandbox, so a plan can't change files even when the model tries.
+                if planning { config["approvalPolicy"] = "never"; config["sandbox"] = "read-only" }
+                else if !more.isEmpty { config["config"] = ["sandbox_workspace_write.writable_roots":more] }
+                if let fork {
+                    config["threadId"] = fork.session.id; config["excludeTurns"] = true
+                    if let mark = fork.mark { config["lastTurnId"] = mark }
+                    send(["id":2,"method":"thread/fork","params":config]);return
+                }
                 if let resume { config["threadId"] = resume; config["excludeTurns"] = true }
                 send(["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config])
             case 2:
@@ -305,11 +366,13 @@ final class Run {
                 guard !thread.isEmpty else { finish(.failed,"No thread ID returned."); return }
                 guard named(thread) else {return}
                 session.model = result.str("model")
-                var parts: [JSON] = [["type":"text","text":prompt]]
+                let text = (planning ? "Plan this first. Read what you need, then reply with a short plan. Don’t change any file yet.\n\n":"")+prompt+places
+                var parts: [JSON] = [["type":"text","text":text]]
                 if let image { parts.append(["type":"localImage","path":image.path]) }
                 var turn:JSON = ["threadId":thread,"input":parts]
                 if let effort = options.effort { turn["effort"] = effort }
                 send(["id":3,"method":"turn/start","params":turn])
+            case 3: if self.turn.isEmpty {self.turn = result.obj("turn").str("id")}
             default: break
             }
             return
@@ -324,6 +387,7 @@ final class Run {
         case "item/agentMessage/delta": session.last += params.str("delta")
         case "account/rateLimits/updated": session.setLimits(params.obj("rateLimits"))
         case "thread/tokenUsage/updated": session.recordCodexUsage(params.obj("tokenUsage").obj("total"),last:params.obj("tokenUsage").obj("last"));session.recordContext(params.obj("tokenUsage").obj("last"),params.obj("tokenUsage").num("modelContextWindow"))
+        case "turn/started": self.turn = params.obj("turn").str("id")
         case "turn/completed":
             let turn = params.obj("turn")
             switch turn.str("status") {
@@ -363,24 +427,44 @@ final class Run {
             }
             let input = r.obj("input"), name = r.str("tool_name")
             let qs = name == "AskUserQuestion" ? questions(input) : []
-            enqueue(id,qs.isEmpty ? "Allow \(name)?" : "Claude has a question",pretty(input),qs,command:name == "Bash" ? input.str("command"):"",edits:Diff.edits(tool:name,input:input)) { allow, values in
+            let plan = name == "ExitPlanMode" ? input.str("plan"):""
+            enqueue(id,!plan.isEmpty ? "Claude has a plan":qs.isEmpty ? "Allow \(name)?" : "Claude has a question",plan.isEmpty ? pretty(input):plan,qs,command:name == "Bash" ? input.str("command"):"",edits:Diff.edits(tool:name,input:input),plan:plan) { [weak self] allow, values in
                 var updated = input
+                if allow && name == "ExitPlanMode" { self?.planning = false }
                 if !qs.isEmpty { updated["answers"] = values }
                 let verdict: JSON = allow ? ["behavior":"allow","updatedInput":updated] : ["behavior":"deny","message":values["__denial"] ?? "Declined in Perch"]
                 return ["type":"control_response","response":["subtype":"success","request_id":id,"response":verdict] as JSON]
             }
         case "system": if !msg.str("model").isEmpty { session.model = msg.str("model") }
+        case "user":
+            if msg["isReplay"] as? Bool == true,let index = unread.firstIndex(where:{ $0.id == msg.str("uuid") }) {unread.remove(at:index);held += 1}
         case "assistant":
+            held += 1
             let blocks = msg.obj("message").rows("content").filter { $0.str("type") == "text" }
             if !blocks.isEmpty { session.last = blocks.map { $0.str("text") }.joined(separator:"\n") }
         case "result":
+            // A message that came just after the last step starts another turn. Wait a moment for it.
+            if !unread.isEmpty,msg["is_error"] as? Bool != true {
+                held += 1
+                let mark = held
+                DispatchQueue.main.asyncAfter(deadline:.now()+6) { [weak self] in
+                    guard let self,!self.ended,self.held == mark else {return}
+                    self.result(msg);self.changed()
+                }
+                return
+            }
+            result(msg)
+        default: break
+        }
+    }
+    private func result(_ msg:JSON) {
             let u = msg.obj("usage")
             if let usage = PromptUsage.claude(u) {
                 session.promptUsage = usage
                 session.tokens = usage.input+usage.output
             }
             // Without earlier turns this is the whole session. Otherwise the log has more than this run.
-            if resume == nil,let total = msg["total_cost_usd"] as? Double {
+            if resume == nil,fork == nil,let total = msg["total_cost_usd"] as? Double {
                 var costs = Cost()
                 for (model,value) in msg.obj("modelUsage") {
                     guard let used = value as? JSON else {continue}
@@ -396,7 +480,5 @@ final class Run {
             if let size = sizes.max(),size > 0 {session.contextWindow = size}
             let error = msg["is_error"] as? Bool == true
             finish(error ? .failed : .finished,msg.str("result").isEmpty ? (msg["errors"] as? [String] ?? []).joined(separator:"\n") : msg.str("result"))
-        default: break
-        }
     }
 }

@@ -157,9 +157,132 @@ func testChatOptions() throws {
     check(wait {store.runs.isEmpty} && read("claude.args").contains("--model opus --effort high") && store.options(for:"c1") == ChatOptions(model:"opus",effort:"high"),"start a chat with its model and effort, and keep them with the session")
     store.selected = "c1";store.screen = .detail
     store.options.model = "haiku";store.draft = "More";store.send()
-    check(wait {store.runs.isEmpty} && read("claude.args").split(separator:"\n").last?.contains("--resume c1 --model haiku --effort high") == true && store.usualOptions(.claude)?.model == "opus","change them for one session's next message")
+    check(wait {store.runs.isEmpty} && read("claude.args").split(separator:"\n").last.map { $0.contains("--resume c1 ") && $0.contains("--model haiku --effort high") } == true && store.usualOptions(.claude)?.model == "opus","change them for one session's next message")
     store.startNew(.codex);store.folder = shop;store.options = ChatOptions(model:"gpt-x",effort:"low");store.draft = "Hi";store.send()
     check(wait {store.runs.isEmpty} && read("codex.in").contains(#""model":"gpt-x""#) && read("codex.in").contains(#""effort":"low""#),"tell Codex too")
     store.local.options = nil;store.startNew(.codex);store.options = ChatOptions();store.draft = "Hi";store.send()
     check(wait {store.runs.isEmpty} && !(read("codex.in").split(separator:"\n").last?.contains("effort") ?? true) && store.options(for:"t1") == ChatOptions(),"without a choice the CLI's own settings apply")
+}
+
+func testChatWays() throws {
+    let files = FileManager.default
+    let top = files.temporaryDirectory.appendingPathComponent("perch-ways-"+UUID().uuidString).resolvingSymlinksInPath()
+    defer {try? files.removeItem(at:top);Agent.standIns = [:]}
+    func read(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name,encoding:.utf8)) ?? "" }
+    func last(_ name:String) -> String { read(name).split(separator:"\n").last.map(String.init) ?? "" }
+    let app = top.path+"/app", server = top.path+"/server", other = top.path+"/other"
+    for folder in [app,server,other] {
+        try files.createDirectory(atPath:folder,withIntermediateDirectories:true)
+        try "one\n".write(toFile:folder+"/a.txt",atomically:true,encoding:.utf8)
+        check(sh(folder,"init","-q") && sh(folder,"add","-A") && sh(folder,"commit","-qm","one"),"prepare "+URL(fileURLWithPath:folder).lastPathComponent)
+    }
+    // The stand-in answers a message, and "steer" waits for a second one first.
+    let id = "id=$(printf '%s' \"$more\" | sed 's/.*\"uuid\":\"\\([^\"]*\\)\".*/\\1/')"
+    Agent.standIns[.claude] = try standIn(top,"claude","""
+    n=c1; case "$*" in *--fork-session*) n=c2;; esac
+    done_="{\\"type\\":\\"result\\",\\"session_id\\":\\"$n\\",\\"result\\":\\"done\\"}"
+    read line; printf '%s\\n' "$line" >> '\(top.path)/claude.in'
+    echo '{"type":"system","subtype":"init","session_id":"'$n'"}'
+    case "$line" in
+    *during*) read more; \(id); echo '{"type":"user","isReplay":true,"uuid":"'$id'","session_id":"'$n'"}'; echo '{"type":"assistant","session_id":"'$n'","message":{"content":[{"type":"text","text":"both"}]}}'; echo "$done_";;
+    *after*) read more; echo "$done_"; \(id); sleep 0.3; echo '{"type":"user","isReplay":true,"uuid":"'$id'","session_id":"'$n'"}'; echo "{\\"type\\":\\"result\\",\\"session_id\\":\\"$n\\",\\"result\\":\\"second\\"}";;
+    *never*) read more; echo "$done_"; sleep 20;;
+    *propose*) echo '{"type":"control_request","request_id":"p","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"## Steps"}}}'; read more; printf '%s\\n' "$more" >> '\(top.path)/claude.in'; echo "$done_";;
+    *) echo "$done_";;
+    esac
+
+    """)
+    Agent.standIns[.codex] = try standIn(top,"codex","""
+    while read line; do printf '%s\\n' "$line" >> '\(top.path)/codex.in'
+    case "$line" in
+    *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
+    *'"id":2,'*|*'"id":2}'*) echo '{"id":2,"result":{"thread":{"id":"t'$$'"},"model":"m"}}';;
+    *'"id":3,'*|*'"id":3}'*) echo '{"method":"turn/started","params":{"turn":{"id":"u1"}}}'
+       case "$line" in *wait*) ;; *) echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';; esac;;
+    *'"method":"turn/steer"'*) case "$line" in *late*) echo '{"id":'$(printf '%s' "$line" | sed 's/.*"id":\\([0-9]*\\).*/\\1/')',"error":{"message":"no active turn"}}';; *) echo '{"id":101,"result":{}}';; esac
+       echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;
+    esac; done
+
+    """)
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.separate = false;store.restorePoints = true
+    store.trust(app)
+
+    // Several folders
+    store.startNew(.claude);store.folder = app;store.also = [server];store.draft = "Change both"
+    store.send()
+    check(store.runs.isEmpty && store.trustAsk?.folder == server,"ask before an agent may work in another folder")
+    store.answerTrust(true)
+    check(wait {store.runs.isEmpty && store.screen == .detail},"start after the answer")
+    check(last("claude.args").contains("--add-dir "+server) && read("claude.in").contains("also covers these folders") && store.sessions.first { $0.id == "c1" }?.title == "Change both","tell the agent about the other folder, and keep the user's own words")
+    check(store.options(for:"c1").also == [server] && RestorePoints.list(server).count == 1 && RestorePoints.list(app).count == 1,"remember the folders and save each of them first")
+    var one = store.sessions.first { $0.id == "c1" }!
+    check(store.launch(.claude,app,"x",nil,nil,foreground:false,options:ChatOptions(also:[other])) == nil,"no other way in skips the question")
+    store.openChanges(one);one.folder = server
+    store.changeComments["c1"] = [ChangeComment(path:"a.txt",line:1,code:"one",text:"Why?",folder:server)]
+    store.sendComments(one)
+    check(wait {store.runs.isEmpty} && last("claude.in").contains(server+#"/a.txt:1"#) && last("claude.args").contains("--resume c1") && store.sessions.first { $0.id == "c1" }?.folder == app,"a comment names its folder and goes to the same chat")
+    var busy = one;busy.folder = app;busy.phase = .working;busy.time = Date()
+    let watching = Store();watching.local = LocalStateFile();watching.sessions = [busy];watching.setOptions(ChatOptions(also:[server]),for:"c1")
+    check(watching.working(in:server)?.id == "c1" && watching.working(in:other) == nil,"an agent blocks undo in every folder it works in")
+    let both = Workspaces.create([app,server],name:"Pair",in:top.path+"/copies")
+    check((try? both.get().map(\.workspace.branch)) == ["perch/pair","perch/pair"],"make a separate copy of each project")
+    try files.createDirectory(atPath:top.path+"/plain",withIntermediateDirectories:true)
+    if case .failure(let failure) = Workspaces.create([app,top.path+"/plain"],name:"Half",in:top.path+"/copies") {
+        check(failure.message.hasPrefix("plain needs Git") && !files.fileExists(atPath:top.path+"/copies/app/half"),"make no copy when one of them can't have one")
+    } else {check(false,"refuse a copy without Git")}
+
+    // Messages during a turn
+    func chat(_ agent:Agent,_ text:String) -> Run {
+        store.startNew(agent);store.folder = app;store.draft = text;store.send()
+        check(wait {store.steering(store.current) != nil && store.current?.id.hasPrefix(agent == .claude ? "c":"t") == true},"\(agent.short) can take a message while it works on "+text)
+        return store.active!
+    }
+    var run = chat(.claude,"during")
+    store.draft = "One more thing";store.steer()
+    check(wait {store.runs.isEmpty} && run.session.last == "done" && store.local.queue.isEmpty && store.local.messages["c1"]?.contains("One more thing") == true,"the agent takes a message during its turn")
+    run = chat(.claude,"after")
+    store.draft = "Too late?";store.steer()
+    check(wait {store.runs.isEmpty} && run.session.last == "second" && store.local.queue.isEmpty,"wait for the turn a late message starts")
+    run = chat(.claude,"never")
+    store.draft = "Lost?";store.steer()
+    var back = ""
+    run.bounced = { text,_ in back = text }
+    check(wait {store.runs.isEmpty} && back == "Lost?","a message the agent never took comes back")
+    run = chat(.codex,"wait")
+    store.draft = "Codex too";store.steer()
+    check(wait {store.runs.isEmpty} && read("codex.in").contains(#""expectedTurnId":"u1""#) && store.local.queue.isEmpty,"tell Codex which turn a message is for")
+    run = chat(.codex,"wait")
+    run.bounced = { text,_ in back = text }
+    store.draft = "too late";store.steer()
+    check(wait {store.runs.isEmpty} && back == "too late","a message Codex refuses comes back")
+
+    // Plans
+    store.startNew(.claude);store.folder = app;store.planFirst = true;store.draft = "propose";store.send()
+    check(wait {!store.requests.isEmpty} && last("claude.args").contains("--permission-mode plan") && store.requests.first?.plan == "## Steps" && store.requests.first?.name == "Claude has a plan","show Claude's plan")
+    if let ask = store.requests.first {ask.decide(false,["__denial":"Shorter"]);store.remove(ask.id)}
+    check(wait {store.runs.isEmpty} && last("claude.in").contains("Shorter") && store.sessions.first { $0.id == "c1" }.map(store.planned) == true && !store.planFirst,"a refused plan changes nothing and can still be carried out")
+    if let session = store.sessions.first(where:{ $0.id == "c1" }) {store.carryOut(session)}
+    check(wait {store.runs.isEmpty} && last("claude.args").contains("--permission-mode default") && last("claude.in").contains("carry out the plan") && store.sessions.first { $0.id == "c1" }.map(store.planned) == false,"carry it out")
+    store.startNew(.claude);store.folder = app;store.planFirst = true;store.draft = "propose";store.send()
+    if wait({!store.requests.isEmpty}),let ask = store.requests.first {ask.decide(true,[:]);store.remove(ask.id)}
+    check(wait {store.runs.isEmpty} && last("claude.in").contains(#""behavior":"allow""#) && store.sessions.first { $0.id == "c1" }.map(store.planned) == false,"an agreed plan is no longer only a plan")
+    store.startNew(.codex);store.folder = app;store.also = [server];store.planFirst = true;store.draft = "Think";store.send()
+    check(wait {store.runs.isEmpty} && read("codex.in").contains(#""sandbox":"read-only""#) && store.current.map(store.planned) == true && !read("codex.in").contains("writable_roots"),"Codex plans in its read-only sandbox")
+    if let session = store.current {store.carryOut(session)}
+    check(wait {store.runs.isEmpty} && read("codex.in").contains(#""sandbox_workspace_write.writable_roots":["\#(server)"]"#),"then it may write in every folder")
+
+    // Forks
+    let source = store.sessions.first { $0.id == "c1" }!
+    var step = TimelineStep(kind:.reply,title:"An earlier reply");step.mark = "0c1d"
+    store.fork(source,at:step)
+    check(store.fork?.mark == "0c1d" && store.folder == app && store.agent == .claude && store.screen == .composer,"start a fork from a reply")
+    store.draft = "Another way";store.send()
+    check(wait {store.runs.isEmpty} && last("claude.args").contains("--resume c1 --fork-session --resume-session-at 0c1d") && store.current?.id == "c2" && store.sessions.contains { $0.id == "c1" } && store.fork == nil,"the fork is a second chat")
+    store.startNew(.codex);store.folder = app;store.draft = "Hi";store.send();_ = wait {store.runs.isEmpty}
+    store.fork(store.current!);store.draft = "Again";store.send()
+    check(wait {store.runs.isEmpty} && read("codex.in").contains(#""method":"thread/fork""#) && !read("codex.in").contains("lastTurnId"),"Codex forks the whole chat")
+    var evil = source;evil.id = "-x"
+    store.fork = Fork(session:evil);store.folder = app;store.agent = .claude;store.screen = .composer;store.draft = "x";store.send()
+    check(wait {store.runs.isEmpty} && store.current?.phase == .failed,"refuse an id that looks like an option")
+    check(RichText.read("# A\n\nText\nmore\n- one\n  - two\n1. x\n```sh\nls\n```\n---\n> q") == [.heading("A",1),.text("Text\nmore"),.item("•","one",0),.item("•","two",1),.item("1.","x",0),.code("ls"),.rule,.quote("q")],"lay out an agent's text")
 }

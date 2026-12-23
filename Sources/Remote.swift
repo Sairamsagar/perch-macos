@@ -340,7 +340,7 @@ extension Store {
                     self.notice = ""
                     self.trusting(host+":"+real) { [weak self] in
                         guard let self else {return}
-                        self.launch(kind,host+":"+real,text,nil,nil,foreground:self.screen == .composer)
+                        self.launch(kind,host+":"+real,text,nil,nil,foreground:self.screen == .composer,options:self.composed)
                     }
                 }
             }
