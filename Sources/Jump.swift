@@ -155,7 +155,7 @@ enum AgentWindow {
         return nil
     }
 
-    private static func host(of process: RunningProcess) -> Host? {
+    static func host(of process: RunningProcess) -> Host? {
         var next: RunningProcess? = process
         for _ in 0..<24 {
             guard let current = next else {return nil}

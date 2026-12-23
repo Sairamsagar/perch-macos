@@ -38,7 +38,7 @@ struct SettingsView:View {
                 }
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
-                HStack {Text("Play a sound when an agent needs you");Spacer();Toggle("Play a sound when an agent needs you",isOn:$store.sounds).labelsHidden()}
+                SoundSettings(store:store)
                 HStack {
                     Text("Show plan usage in the strip")
                     Spacer()

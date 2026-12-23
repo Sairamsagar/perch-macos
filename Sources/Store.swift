@@ -282,18 +282,26 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if monitoring { configureHistory() }
         }
     }
-    var sounds = UserDefaults.standard.bool(forKey:"attentionSound") {
-        didSet { UserDefaults.standard.set(sounds,forKey:"attentionSound") }
+    var sounds = AlertKind.saved() {
+        didSet { UserDefaults.standard.set(sounds.reduce(into:[String:String]()) { $0[$1.key.rawValue] = $1.value },forKey:"alertSounds") }
     }
+    var quietWhenLooking = !UserDefaults.standard.bool(forKey:"soundWhenLooking") {
+        didSet { UserDefaults.standard.set(!quietWhenLooking,forKey:"soundWhenLooking") }
+    }
+    #if PERCH_TEST
+    @ObservationIgnored var played = [AlertKind]()
+    #endif
+    @ObservationIgnored var panelOpen: ()->Bool = {false}
+    @ObservationIgnored var frontApp: ()->String? = {NSWorkspace.shared.frontmostApplication?.bundleIdentifier}
     var show: (Bool)->Void = { _ in }
     var hide: ()->Void = {}
     var choosing = false
     var quitting = false
-    private let history = History()
+    let history = History()
     var disk = [Session]()
-    private var owned = [UUID:Session]()
+    var owned = [UUID:Session]()
     var runs = [UUID:Run]()
-    private let queue = DispatchQueue(label:"perch.history",qos:.utility)
+    let queue = DispatchQueue(label:"perch.history",qos:.utility)
     private var monitoring = false
     private var polling = false
     private var historyEvents: HistoryEvents?
@@ -536,7 +544,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         requests.append(request)
         merge()
         phone.asked(request)
-        if sounds { NSSound(named:"Glass")?.play() }
+        call(for:request)
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }

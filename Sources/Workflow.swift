@@ -100,9 +100,19 @@ extension Store {
     func card(_ title:String,_ message:String,id:String = "",paths:[String] = [],expand:Bool = true) {
         local.cards.insert(Card(title:title,message:message,session:id,paths:paths),at:0)
         local.save()
-        if expand && alerts {
-            if screen == .home && !pinned {page = id.isEmpty ? .inbox:.next}
-            show(false)
+        if expand {reveal(id)}
+    }
+    private func reveal(_ id: String) {
+        guard alerts else {return}
+        if screen == .home && !pinned {page = id.isEmpty ? .inbox:.next}
+        show(false)
+    }
+    /// A sound and the open panel, unless the user is already looking at that session.
+    func announce(_ session: Session,_ kind: AlertKind?) {
+        looking(session) { [weak self] seen in
+            guard let self,!seen,!self.quitting else {return}
+            if let kind {self.play(kind)}
+            self.reveal(session.id)
         }
     }
     func finished(_ s:Session) {
@@ -111,11 +121,13 @@ extension Store {
         phone.finished(s)
         if s.limited == true {
             let opens = opens(s).map { "It can continue "+PlanReader.moment($0)+"." } ?? "It can continue now."
-            card(s.project+" · Stopped at a plan limit",opens,id:s.id)
+            card(s.project+" · Stopped at a plan limit",opens,id:s.id,expand:false)
+            announce(s,.limit)
             return
         }
         if local.cards.first(where:{$0.session == s.id}).map({abs($0.time.timeIntervalSince(s.time))<5 && $0.message == s.last}) != true {
-            card(s.project+" · "+s.phase.rawValue,s.last,id:s.id)
+            card(s.project+" · "+s.phase.rawValue,s.last,id:s.id,expand:false)
+            announce(s,s.phase == .failed ? .failed:s.phase == .finished ? .finished:nil)
         }
     }
     func keep(_ session:Session,log:Bool = true) {

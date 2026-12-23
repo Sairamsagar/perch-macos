@@ -16,6 +16,9 @@ struct Request: Identifiable {
     var command = ""
     var canNote = false
     var edits = [ChangedFile]()
+    /// When the agent stops waiting for Perch and asks in its own window.
+    var expires: Date?
+    static let lastCall = 30.0
     var decide: (Bool,[String:String])->Void
 }
 

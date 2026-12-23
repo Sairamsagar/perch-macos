@@ -61,6 +61,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         store.show = { [weak self] in self?.open($0) }
         store.hide = { [weak self] in self?.collapse() }
+        store.panelOpen = { [weak self] in self?.activeWidget != nil }
         store.flash = { [weak self] in self?.announce() }
         // Settings lives in a window this can replace, so let its menu finish first.
         store.displaysChanged = { [weak self] in self?.perform(#selector(AppController.display),with:nil,afterDelay:0,inModes:[.common]) }

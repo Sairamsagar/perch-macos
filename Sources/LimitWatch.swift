@@ -128,7 +128,7 @@ extension Store {
             banner = Banner(agent:agent,title:alert.title,detail:alert.detail,until:now.addingTimeInterval(8))
         }
         if !found.isEmpty {
-            if sounds {NSSound(named:"Glass")?.play()}
+            play(.limit)
             flash()
         }
         scheduleLimitCheck(marks,now:now)

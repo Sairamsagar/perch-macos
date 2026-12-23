@@ -177,7 +177,7 @@ enum Bridge {
                         if yes && !qs.isEmpty { var changed = input; changed["answers"] = answers; reply.value["updatedInput"] = changed }
                         gate.signal()
                     }
-                    DispatchQueue.main.async { ask(r) }
+                    DispatchQueue.main.async { var r = r;r.expires = Date(timeIntervalSinceNow:115);ask(r) }
                     for _ in 0..<115 {
                         if gate.wait(timeout:.now()+1) == .success { writeMessage(fd,reply.value); break }
                         var byte:UInt8 = 0

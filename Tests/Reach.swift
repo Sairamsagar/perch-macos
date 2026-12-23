@@ -230,7 +230,7 @@ func testPhone() throws {
         parsed("GET / HTTP/1.1\r\nTailscale-User-Login: a\r\nTailscale-User-Login: b\r\n\r\n") == "400","refuse malformed, large and doubled requests")
 
     Tailnet.program = try tailscaleStandIn(base)
-    let store = Store();store.local = LocalStateFile();store.alerts = false;store.sounds = false
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.sounds = [:]
     let phone = store.phone
     phone.resume(store)
     check(phone.state == .off && !read("calls").contains("serve"),"off until the user turns it on")

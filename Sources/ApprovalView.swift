@@ -20,7 +20,7 @@ struct ApprovalView:View {
                 if let session = store.sessions.first(where:{ $0.id == request.sessionID }) {
                     Glyph("macwindow","Go to the window running this session") {store.jump(session)}
                 }
-                Text("Needs you").foregroundStyle(amber).bold()
+                if let expires = request.expires {Countdown(until:expires)} else {Text("Needs you").foregroundStyle(amber).bold()}
             }
             Text(request.name).font(.title3.bold())
             ScrollView {
