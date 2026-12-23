@@ -31,9 +31,9 @@ struct Listener: Identifiable {
     }
 }
 enum Page: String, CaseIterable {
-    case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Chat", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
+    case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Tasks", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider, changes }
+enum Screen { case home, settings, composer, detail, approval, provider, changes, setup }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
@@ -118,6 +118,18 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     }
     var banner: Banner?
     @ObservationIgnored var flash: ()->Void = {}
+    /// How the Usage page and the strip draw limits.
+    var usageDesign = UserDefaults.standard.string(forKey:"usageDesign").flatMap { UsageDesign(rawValue:$0) } ?? .pace {
+        didSet {UserDefaults.standard.set(usageDesign.rawValue,forKey:"usageDesign")}
+    }
+    var askingReset = false
+    /// The project whose agent setup is open. Nil means every project.
+    var setupFolder: String?
+    #if PERCH_TEST
+    var setupHome = NSTemporaryDirectory()+"perch-setup-"+UUID().uuidString
+    #else
+    let setupHome = AgentSetup.userHome
+    #endif
     var redeeming = false
     var redeemMessage = ""
     var jumping = false
@@ -141,6 +153,23 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var continuing: Agent?
     var reviews = [String:ReviewStatus]()
     @ObservationIgnored var reviewRuns = [String:Run]()
+    @ObservationIgnored var planSamples = PlanLog.read()
+    var usageRows = [UsageRow]()
+    var usageLoaded: Date?
+    var loadingUsage = false
+    /// The Usage page shows tokens and budgets instead of limits.
+    var usageDetails = false
+    var tasksTab = TasksTab.board
+    /// The waiting task open in New chat.
+    var editingTask: UUID?
+    var startingTasks = Set<UUID>()
+    @ObservationIgnored var taskTimer: Timer?
+    var taskLimit = min(taskSlots.upperBound,max(taskSlots.lowerBound,UserDefaults.standard.object(forKey:"taskLimit") as? Int ?? 2)) {
+        didSet {UserDefaults.standard.set(taskLimit,forKey:"taskLimit")}
+    }
+    var tasksPaused = UserDefaults.standard.bool(forKey:"tasksPaused") {
+        didSet {UserDefaults.standard.set(tasksPaused,forKey:"tasksPaused")}
+    }
     /// Set while a new chat is being saved as a recurring job.
     var jobDraft: Job?
     @ObservationIgnored var jobRuns = [UUID:UUID]()
@@ -265,6 +294,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         configurePlanChecks()
         schedulePulls()
         runDueJobs()
+        startTasks()
     }
 
     private func configureHistory() {
@@ -324,12 +354,30 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                         for item in completed { finished(item) }
                         checkLimits()
                         continueStopped()
+                        // Token budgets need the totals even when Usage is closed.
+                        if (local.budgets ?? []).contains(where:{ $0.agent == nil }) {loadUsage(olderThan:300)}
                     }
                     if reading { reading = false }
                     drain()
                 }
                 // Writes received while reading are still pending.
                 refreshHistory([])
+            }
+        }
+    }
+
+    /// Reads tokens by day for the last month. Repeats within a minute use the same answer.
+    func loadUsage(olderThan age: TimeInterval = 60) {
+        guard watch,!quitting,!loadingUsage,Date().timeIntervalSince(usageLoaded ?? .distantPast) > age else {return}
+        loadingUsage = true
+        let since = Calendar.current.date(byAdding:.day,value:-31,to:Calendar.current.startOfDay(for:.now)) ?? .distantPast
+        queue.async { [self] in
+            let rows = history.usage(since:since)
+            DispatchQueue.main.async { [self] in
+                loadingUsage = false
+                usageLoaded = .now
+                if rows != usageRows {usageRows = rows}
+                checkBudgets()
             }
         }
     }
@@ -378,6 +426,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 if s.promptUsage == nil {s.promptUsage = cached.promptUsage}
                 if s.limits.isEmpty {s.limits = cached.limits;s.limitsDate = cached.limitsDate}
                 if s.subagents.isEmpty {s.subagents = cached.subagents}
+                if s.contextWindow == nil {s.contextWindow = cached.contextWindow}
+                if s.context == nil {s.context = cached.context}
             }
             all[s.id] = s
         }
@@ -390,6 +440,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 if s.limitsDate < cached.limitsDate { s.limits = cached.limits; s.limitsDate = cached.limitsDate }
                 if s.promptUsage == nil || cached.tokens > s.tokens {s.promptUsage = cached.promptUsage ?? s.promptUsage}
                 s.tokens = max(cached.tokens,s.tokens)
+                if s.context == nil || cached.time > s.time {s.context = cached.context ?? s.context}
+                if s.contextWindow == nil {s.contextWindow = cached.contextWindow}
             }
             all[s.id] = s
         }
@@ -425,7 +477,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     }
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
-        pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil
+        pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -471,6 +523,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             draft = ""; attachment = nil; notice = ""; screen = .detail
             if old == nil,let chosenIssue {link(chosenIssue,to:run.session.id)}
             chosenIssue = nil; continuing = nil
+            // Sent by hand instead of from the board.
+            if let editingTask {local.tasks?.removeAll { $0.id == editingTask };local.save()}
+            editingTask = nil
         }
         if let old {run.session.started = old.started}
         if old == nil && !kind.canReply {run.session.resumable = false}
@@ -479,6 +534,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if let previous = self.owned[key]?.id,previous != run.session.id {
                 if self.selected == previous {self.selected = run.session.id}
                 if let issue = self.local.issues?.removeValue(forKey:previous) {self.link(issue,to:run.session.id)}
+                for i in (self.local.tasks ?? []).indices where self.local.tasks?[i].session == previous {self.local.tasks?[i].session = run.session.id;self.local.save()}
                 for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
             }
             self.owned[key] = run.session
@@ -523,6 +579,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         limitTimer?.invalidate()
         pullTimer?.invalidate()
         jobTimer?.invalidate()
+        taskTimer?.invalidate()
         for run in Array(reviewRuns.values) { run.finish(.stopped) }
         for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()

@@ -6,7 +6,7 @@ extension Page {
         case .sessions:return "rectangle.stack"
         case .providers:return "square.grid.2x2"
         case .inbox:return "tray"
-        case .chats:return "bubble.left.and.bubble.right"
+        case .chats:return "checklist.unchecked"
         case .usage:return "chart.bar"
         case .ports:return "server.rack"
         case .simulator:return "iphone"
@@ -131,11 +131,7 @@ struct Crown:View {
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
                 } else if let limit {
-                    let used = Int(limit.window.used ?? 0)
-                    AgentIcon(agent:limit.agent,size:13,tile:false)
-                    Text("\(used)%").fontWeight(.semibold).fixedSize()
-                        .foregroundStyle(used >= 95 ? danger:used >= Int(NextSteps.nearLimit) ? amber:.white)
-                        .accessibilityLabel("\(limit.agent.short) \(limit.window.label), \(used) percent used")
+                    StripUsage(store:store,agent:limit.agent,window:limit.window)
                 } else {status}
             }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
         }.frame(height:layout.crown).background(Color.black)

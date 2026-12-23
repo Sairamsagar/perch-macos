@@ -127,7 +127,7 @@ struct SessionBody:View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
                 HStack {
-                    Text(s.duration+"  ·  "+s.tokenText+(s.cost.map{"  ·  "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption).foregroundStyle(muted)
+                    Text(s.duration+"  ·  "+s.tokenText+(s.contextText.map { "  ·  "+$0 } ?? "")+(s.cost.map{"  ·  "+$0.formatted(.currency(code:"USD"))} ?? "")).font(.caption).foregroundStyle(muted)
                     Spacer()
                     if s.resumable && s.agent.canReply {
                         Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}
@@ -174,7 +174,6 @@ struct ChatList:View {
     var body:some View {
         ScrollView {
             LazyVStack {
-                JobList(store:store)
                 ForEach(store.local.chats){s in
                     HStack {
                         Button{store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)

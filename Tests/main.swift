@@ -34,6 +34,21 @@ if CommandLine.arguments.dropFirst().first == "--work" {
     try testWork()
     exit(0)
 }
+if ["--share","--connectors"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    try CommandLine.arguments[1] == "--share" ? testShare():testConnectors()
+    exit(0)
+}
+// Times the token history on this Mac's own logs. Prints totals only.
+if CommandLine.arguments.dropFirst().first == "--usage" {
+    let history = History(), since = Calendar.current.date(byAdding:.day,value:-31,to:Calendar.current.startOfDay(for:.now))!
+    var start = Date();let count = history.poll().count;print("sessions",count,String(format:"%.2fs",-start.timeIntervalSinceNow))
+    for pass in ["first","again"] {
+        start = Date();let rows = history.usage(since:since)
+        print(pass,String(format:"%.2fs",-start.timeIntervalSinceNow),"rows",rows.count,"new tokens",Dictionary(grouping:rows,by:\.agent.short).mapValues{$0.total(\.fresh)})
+    }
+    start = Date();let found = SessionSearch.find("restore point");print("search",found.count,String(format:"%.2fs",-start.timeIntervalSinceNow))
+    exit(0)
+}
 func check(_ condition:Bool,_ name:String) {
     guard condition else { fatalError(name) }
     print("PASS",name)

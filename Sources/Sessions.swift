@@ -24,14 +24,26 @@ struct SessionRow:View {
 
 struct SessionList:View {
     @Bindable var store:Store
+    @LocalState private var hits = [String:String]()
+    @LocalState private var searched = ""
+    @LocalState private var searching = false
+    private func searchInside() {
+        let words = store.query
+        guard words.trimmingCharacters(in:.whitespaces).count > 1,!searching else {return}
+        searching = true
+        Task {
+            let found = await Task.detached(priority:.userInitiated) {SessionSearch.find(words)}.value
+            hits = found;searched = words;searching = false
+        }
+    }
     var body:some View {
         let filtered = store.sessions.filter { s in
             (store.providerFilter == nil || s.agent == store.providerFilter) &&
-            (store.query.isEmpty || (s.folder+" "+s.agent.rawValue+" "+s.summary).localizedCaseInsensitiveContains(store.query))
+            (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary).localizedCaseInsensitiveContains(store.query))
         }
         HStack(spacing:7) {
             Image(systemName:"magnifyingglass").foregroundStyle(muted)
-            TextField("Search sessions",text:$store.query).textFieldStyle(.plain)
+            TextField("Search sessions",text:$store.query).textFieldStyle(.plain).onSubmit(searchInside)
             if !store.query.isEmpty {Glyph("xmark.circle.fill","Clear"){store.query = ""}}
             Menu {
                 // Buttons stay available when the panel is not the key window.
@@ -45,6 +57,14 @@ struct SessionList:View {
                 }.contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Provider")
         }.padding(.horizontal,10).frame(height:36).surface(10)
+        if !store.query.isEmpty {
+            HStack(spacing:8) {
+                if searching {ProgressView().controlSize(.mini)}
+                Text(searching ? "Reading past conversations…":searched == store.query ? "\(filtered.filter { hits[$0.id] != nil }.count) conversations contain this":"Matches project, agent and latest message.").font(.caption).foregroundStyle(muted)
+                Spacer(minLength:4)
+                if searched != store.query && !searching {Button("Search inside conversations") {searchInside()}.buttonStyle(Press()).help("Codex and Claude Code logs on this Mac")}
+            }
+        }
         if filtered.isEmpty {
             VStack(spacing:10) {
                 Image(systemName:"rectangle.stack").font(.title).foregroundStyle(muted)
@@ -56,7 +76,12 @@ struct SessionList:View {
             ScrollView {
                 LazyVStack(spacing:7) {
                     ForEach(filtered) { s in
-                        Button {store.selected = s.id;store.screen = .detail;store.notice = ""} label:{SessionRow(s:s)}.buttonStyle(.plain)
+                        Button {store.selected = s.id;store.screen = .detail;store.notice = ""} label:{
+                            VStack(alignment:.leading,spacing:4) {
+                                SessionRow(s:s)
+                                if searched == store.query,let text = hits[s.id] {Text(verbatim:text).font(.system(size:11.5)).foregroundStyle(mint).lineLimit(2).padding(.horizontal,11)}
+                            }
+                        }.buttonStyle(.plain)
                         #if PERCH_MOTION
                         .onAppear {MotionProbe.probe?.visibleRows.insert(s.id)}
                         #endif

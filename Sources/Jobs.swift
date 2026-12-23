@@ -50,7 +50,7 @@ extension Store {
         var all = local.jobs ?? []
         if let index = all.firstIndex(where:{ $0.id == job.id }) {all[index] = job} else {all.insert(job,at:0)}
         local.jobs = all;local.save()
-        goHome();page = .chats
+        goHome();page = .chats;tasksTab = .recurring
         scheduleJobs()
     }
     func edit(_ job: Job) {
@@ -97,12 +97,21 @@ extension Store {
         else if job.agent.binary == nil {problem = "Skipped because \(job.agent.rawValue) isn’t installed."}
         else if !FileManager.default.fileExists(atPath:job.folder) {problem = "Skipped because its folder is gone."}
         else if let open = blocked(job.agent) {problem = "Skipped because \(job.agent.short) is at its plan limit until "+open.formatted(date:.abbreviated,time:.shortened)+"."}
+        else if let over = overBudget(job.agent,job.folder) {problem = "Skipped. "+over}
         guard problem.isEmpty else {
             job.note = problem
             card("Recurring job skipped",job.title+"\n"+problem,expand:false)
             return
         }
-        if job.separate {startSeparate(job.agent,job.folder,job.text,nil,name:job.title,job:job.id)}
+        if job.separate {
+            let id = job.id, title = job.title
+            startSeparate(job.agent,job.folder,job.text,nil,name:title) { [weak self] result in
+                switch result {
+                case .success(let run): self?.jobRuns[id] = run?.key
+                case .failure(let failure): self?.card("Recurring job skipped",title+"\n"+failure.message,expand:false)
+                }
+            }
+        }
         else {jobRuns[job.id] = launch(job.agent,job.folder,job.text,nil,nil,foreground:false)?.key}
     }
 
@@ -155,8 +164,12 @@ struct JobList: View {
     let store: Store
     @LocalState private var deleting: UUID?
     var body: some View {
-        if let jobs = store.local.jobs,!jobs.isEmpty {
-            Caption("Recurring").frame(maxWidth:.infinity,alignment:.leading)
+        let jobs = store.local.jobs ?? []
+        if jobs.isEmpty {
+            Text("A recurring job sends the same message to a new chat on the days you choose. Start one with Repeat on a schedule in New chat.")
+                .foregroundStyle(muted).fixedSize(horizontal:false,vertical:true).padding(.vertical,8)
+        }
+        ScrollView { LazyVStack(spacing:7) {
             ForEach(jobs) { job in
                 VStack(alignment:.leading,spacing:6) {
                     HStack(spacing:9) {
@@ -182,7 +195,6 @@ struct JobList: View {
                     }
                 }.padding(9).surface(12)
             }
-            Caption("Chats").frame(maxWidth:.infinity,alignment:.leading).padding(.top,4)
-        }
+        }.padding(.trailing,4) }
     }
 }
