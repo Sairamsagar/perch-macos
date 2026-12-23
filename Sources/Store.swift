@@ -324,7 +324,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if monitoring {configureHistory()}
     }
     func monitor() {
-        ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive)
+        ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive,report:usageReport)
         monitoring = true
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName:NSWorkspace.didWakeNotification, object:nil, queue:.main

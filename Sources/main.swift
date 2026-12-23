@@ -307,7 +307,7 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--hook" {
     Bridge.hook(CommandLine.arguments[2]); exit(0)
 }
 if CommandLine.arguments.dropFirst().first == "--usage" { Bridge.usage();exit(0) }
-if let action = CommandLine.arguments.dropFirst().first,["notify","watch","proof","photos","--help"].contains(action) { exit(Bridge.cli(Array(CommandLine.arguments.dropFirst()))) }
+if let action = CommandLine.arguments.dropFirst().first,["usage","notify","watch","proof","photos","--help"].contains(action) { exit(Bridge.cli(Array(CommandLine.arguments.dropFirst()))) }
 let app = NSApplication.shared
 let delegateApp = AppController()
 app.setActivationPolicy(.accessory)

@@ -373,6 +373,14 @@ final class History {
         }
     }
 
+    /// Each session with its log. Call on the same queue as `poll`.
+    func files() -> [(Session,URL)] { cache.map { ($0.value.session,$0.key) } }
+    /// One account's logs, oldest first, and whether each belongs to a helper agent.
+    func logs(_ agent: Agent,_ account: String?) -> [(Transcript,Bool)] {
+        (cache.values.map { ($0,false) }+helpers.values.map { ($0,true) }).filter { $0.0.session.agent == agent && $0.0.session.account == account }
+            .sorted { $0.0.session.started < $1.0.session.started }
+    }
+
     func clear() {
         cache.removeAll()
         helpers.removeAll()

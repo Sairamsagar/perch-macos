@@ -138,6 +138,7 @@ extension Store {
     func record(_ report: PlanReport,now: Date = .now) {
         // Budgets and their history follow the main account.
         guard report.account == nil else {return}
+        checkJump(report,now:now)
         let next = PlanLog.adding(report,to:planSamples,now:now)
         guard next != planSamples else {return}
         planSamples = next
@@ -194,6 +195,7 @@ struct UsageHistoryView: View {
                     Text("New tokens are output plus input that was not cached."+(input > 0 ? " Another \(reused.formatted(.number.notation(.compactName))) input tokens came from the cache, \((Double(reused)/Double(input)).formatted(.percent.precision(.fractionLength(0)))) of all input.":""))
                         .font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
                 }.padding(12).surface(13)
+                LimitCausesView(store:store)
                 costs(hovered.map { day in rows.filter { $0.day == day } } ?? rows)
                 breakdown(rows)
                 BudgetSection(store:store)
