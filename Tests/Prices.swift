@@ -361,6 +361,13 @@ func testBatchFive() throws {
     check(read(String(repeating:"echo x; ",count:200)).count == 1 && read("echo \"unclosed && rm x").count == 1 && read("").isEmpty && read(";;&&||").isEmpty,"odd commands stay in one piece")
     _ = read(String(repeating:"$(",count:5000));_ = read(String(repeating:"((((",count:5000)+"<<")
 
+    for hidden in ["echo a\\ #; touch HIDDEN","echo $'\\' #' ; touch HIDDEN","x=1; echo ${x/ #/y}; touch HIDDEN"] {check(read(hidden).last?.text == "touch HIDDEN","\(hidden) shows its last step")}
+    for whole in ["bash -c 'echo hi' > HIDDEN","bash -c 'eval \"$0\"' 'touch HIDDEN'","bash s.sh -c 'echo hi'","bash --rcfile s.sh -ic 'echo hi'"] {check(read(whole).map(\.text) == [whole],"\(whole) stays whole")}
+    check(read("bash -c \"echo \\#; touch HIDDEN\"").map(\.text) == ["echo \\#","touch HIDDEN"] && read("ls # rm x\npwd").map(\.text) == ["ls","# rm x","pwd"] && read("ls && # why\npwd").map(\.join) == ["","#","&&"],"comments stay in sight")
+    let long = "cat <<'E'\nx\nE\n"+String(repeating:"echo x\n",count:45)+"touch HIDDEN"
+    check(read(long).map(\.text) == [long] && read(long)[0].risk == .care,"a command too long to split is shown whole")
+    check(ShownText.exact("a\u{202E}b\u{3164}\rz"+String(repeating:"\n",count:90)+"c"+String(repeating:" ",count:80)+"d\n  e") == "a‹U+202E›b‹U+3164›‹U+000D›z\n‹89 empty lines›\nc‹80 spaces›d\n  e","show what can't be seen")
+
     // Clean text
     let reply = "Run this:\n\n```bash\n  $ npm test   \n  $ npm run build\n```\n\nThen **see** [the docs](https://x.dev/a/b) and `x`.\n\n- one\n| a | b |\n|---|---|\n~~~\n  if a:\n      b\u{a0}\n~~~"
     check(CleanText.blocks(reply) == ["npm test\nnpm run build","if a:\n    b"],"copy code without prompts and stray spaces")

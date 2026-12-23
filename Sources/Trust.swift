@@ -80,6 +80,7 @@ struct TrustSetting: View {
                     }.contentShape(Rectangle())
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Folders you trust")
             }
+            Text("Codex keeps its own list in config.toml and adds a project when a chat starts there. Asking again here doesn’t change that list.").font(.caption).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
         }
     }
 }

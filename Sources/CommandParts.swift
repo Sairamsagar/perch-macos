@@ -20,6 +20,7 @@ struct CommandPart: Equatable {
         case "||": return "or, if that failed"
         case "|","|&": return "which passes its output to"
         case "in": return "with this inside"
+        case "#": return "with this note"
         case "": return ""
         default: return "then"
         }
@@ -48,11 +49,13 @@ enum CommandReader {
     private static func parts(_ command: String,_ place: inout Place,_ depth: Int) -> [CommandPart] {
         var found = [CommandPart]()
         for (text,join) in split(command) {
+            if join == Self.whole {found.append(CommandPart(text:text,says:"Too long to explain step by step. Read all of it",risk:.care));continue}
+            if join == "#" {found.append(CommandPart(text:text,join:join,says:"Perch reads this as a comment"));continue}
             let words = words(text)
             // Agents wrap most commands in a shell. What it runs is what matters.
             // The same for a group in brackets, which also goes back to its folder afterwards.
             let group = text.count > 2 && text.hasPrefix("(") && text.hasSuffix(")") ? String(text.dropFirst().dropLast()):nil
-            if depth < 3,let inner = group ?? wrapped(words) {
+            if depth < 3,let inner = group ?? wrapped(text) {
                 var own = place, inside = parts(inner,&own,depth+1)
                 if !inside.isEmpty {inside[0].join = join;found += inside;continue}
             }
@@ -83,9 +86,13 @@ enum CommandReader {
         return found
     }
 
-    /// Cuts at && || ; | & and new lines, outside quotes and brackets.
+    /// Marks a command that is shown as one piece.
+    private static let whole = "…"
+    /// Cuts at && || ; | & and new lines, outside quotes and brackets. Every character stays in some piece, comments too.
     static func split(_ command: String) -> [(String,String)] {
         var out = [(String,String)](), current = "", join = "", quote: Character?, depth = 0, escaped = false
+        /// Whether a word starts here. Only there does # begin a comment.
+        var fresh = true, coded = false
         let text = Array(command)
         var i = 0
         func end(_ next: String) {
@@ -95,13 +102,14 @@ enum CommandReader {
         }
         while i < text.count {
             let c = text[i], next = i+1 < text.count ? text[i+1]:" "
-            if escaped {current.append(c);escaped = false;i += 1;continue}
-            if c == "\\" && quote != "'" {current.append(c);escaped = true;i += 1;continue}
+            if escaped {current.append(c);escaped = false;fresh = false;i += 1;continue}
+            if c == "\\" && (quote != "'" || coded) {current.append(c);escaped = true;i += 1;continue}
             if let open = quote {
-                if c == open {quote = nil}
+                if c == open {quote = nil;coded = false}
                 current.append(c);i += 1;continue
             }
-            if c == "'" || c == "\"" || c == "`" {quote = c;current.append(c);i += 1;continue}
+            // $'…' is the one kind of single quotes with escapes.
+            if c == "'" || c == "\"" || c == "`" {quote = c;coded = c == "'" && current.last == "$";fresh = false;current.append(c);i += 1;continue}
             // The lines of a here-document are text for the program, not commands.
             if c == "<" && next == "<" && depth == 0 {
                 if i+2 < text.count,text[i+2] == "<" {current += "<<<";i += 3;continue}
@@ -114,24 +122,28 @@ enum CommandReader {
                     if let last = lines.firstIndex(where:{ $0.drop { $0 == "\t" } == mark }) {
                         let length = lines[...last].reduce(0) { $0+$1.count+1 }-1
                         let after = String(body.dropFirst(length)), head = String(rest[..<line])
-                        let tail = split(head)
+                        let tail = split(head), others = split(after)
+                        if (tail+others).contains(where:{ $0.1 == whole }) {return [(command,whole)]}
                         // Only the first line can hold more commands.
                         current += tail.first?.0 ?? head
                         current += "\n"+body.prefix(length)
                         end(tail.count > 1 ? tail[1].1:"\n")
                         for (index,more) in tail.dropFirst().enumerated() {out.append((more.0,more.1));join = index+2 < tail.count ? tail[index+2].1:"\n"}
-                        let others = split(after)
                         for (index,more) in others.enumerated() {out.append((more.0,index == 0 ? "\n":more.1))}
-                        return Array(out.prefix(most))
+                        return out.count > most ? [(command,whole)]:out
                     }
                 }
             }
-            if c == "(" || c == "{" && next.isWhitespace {depth += 1}
+            if c == "(" || c == "{" && (next.isWhitespace || current.last == "$") {depth += 1}
             if (c == ")" || c == "}") && depth > 0 {depth -= 1}
-            if c == "#" && depth == 0 && (current.isEmpty || current.last!.isWhitespace) {
-                while i < text.count && !text[i].isNewline {i += 1}
+            if c == "#" && depth == 0 && fresh {
+                var note = ""
+                while i < text.count && !text[i].isNewline {note.append(text[i]);i += 1}
+                if !current.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {end(";")}
+                out.append((note,"#"))
                 continue
             }
+            fresh = c.isWhitespace || ";|&()<>".contains(c)
             if depth == 0 {
                 if c == "&" && next == "&" {end("&&");i += 2;continue}
                 if c == "|" && next == "|" {end("||");i += 2;continue}
@@ -144,7 +156,7 @@ enum CommandReader {
         }
         end("")
         // Something Perch can't show in full is shown as one piece.
-        return out.count > most ? [(command,"")]:out
+        return out.count > most ? [(command,whole)]:out
     }
 
     /// Words with their quotes removed.
@@ -185,9 +197,20 @@ enum CommandReader {
     }
 
     private static let shells: Set<String> = ["sh","bash","zsh","dash","fish","ksh"]
-    private static func wrapped(_ words: [String]) -> String? {
-        guard let first = words.first,shells.contains(name(first)),let flag = words.firstIndex(where:{ $0.hasPrefix("-") && $0.hasSuffix("c") }),flag+1 < words.count else {return nil}
-        return words[flag+1]
+    /// The command inside sh -c '…', only when that is all there is: a shell, one flag and one quoted text.
+    private static func wrapped(_ text: String) -> String? {
+        guard let match = text.wholeMatch(of:#/(?<shell>[A-Za-z0-9_.\/-]+)\s+-[a-z]*c\s+(?:'(?<plain>[^']*)'|"(?<double>(?:[^"\\]|\\[\s\S])*)"|(?<word>[A-Za-z0-9_.\/-]+))/#),shells.contains(name(String(match.shell))) else {return nil}
+        if let plain = match.plain ?? match.word {return String(plain)}
+        guard let double = match.double else {return nil}
+        // Inside double quotes a backslash only covers these.
+        var out = "", covered = false
+        for c in double {
+            if covered {
+                if c.isNewline {} else if "$`\"\\".contains(c) {out.append(c)} else {out += "\\"+String(c)}
+                covered = false
+            } else if c == "\\" {covered = true} else {out.append(c)}
+        }
+        return out
     }
     private static func name(_ word: String) -> String { word.split(separator:"/").last.map(String.init) ?? word }
     /// The words after settings such as KEY=value and helpers such as env.
@@ -390,19 +413,49 @@ enum CommandReader {
     }
 }
 
+enum ShownText {
+    /// The text as it will run, with a sign for each character that would be invisible, turn the text around or push a part out of sight.
+    static func exact(_ text: String) -> String {
+        var out = "", blanks = 0, lines = 0
+        func settle() {
+            if lines > 3 {out += "\n‹\(lines-1) empty lines›\n"} else {out += String(repeating:"\n",count:lines)}
+            if blanks > 40 {out += "‹\(blanks) spaces›"} else {out += String(repeating:" ",count:blanks)}
+            lines = 0;blanks = 0
+        }
+        for scalar in text.replacingOccurrences(of:"\r\n",with:"\n").unicodeScalars {
+            if scalar == "\n" {if blanks > 40 {settle()};blanks = 0;lines += 1;continue}
+            if scalar == " " || scalar == "\t" {blanks += scalar == "\t" ? 4:1;continue}
+            if lines > 0 || blanks > 0 {settle()}
+            let kind = scalar.properties.generalCategory
+            if [.control,.format,.privateUse,.unassigned,.lineSeparator,.paragraphSeparator,.spaceSeparator].contains(kind) || scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}" {
+                out += "‹U+"+String(format:"%04X",scalar.value)+"›"
+            } else {out.unicodeScalars.append(scalar)}
+        }
+        settle()
+        return out
+    }
+}
+
+/// The whole command first, exactly as it will run. The explanation below is only help: it can be wrong.
 struct CommandPartsView: View {
+    let command: String
     let parts: [CommandPart]
     var body: some View {
-        let risky = parts.filter { $0.risk == .danger }.count
+        let risky = parts.filter { $0.risk == .danger }.count, alone = parts.count == 1
         VStack(alignment:.leading,spacing:9) {
+            Text(verbatim:ShownText.exact(command)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                .padding(9).frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).strokeBorder(hairline))
+            if !alone {Text("Step by step").font(.caption).foregroundStyle(muted)}
             // The risky step may be further down than the buttons.
             if risky > 0,parts.count > 2 {Text(risky == 1 ? "1 of these \(parts.count) steps is risky":"\(risky) of these \(parts.count) steps are risky").fontWeight(.semibold).foregroundStyle(danger)}
             ForEach(parts.indices,id:\.self) { index in
                 let part = parts[index], tint = part.risk == .danger ? danger:part.risk == .care ? amber:muted
                 VStack(alignment:.leading,spacing:4) {
                     if !part.after.isEmpty {Text(part.after).font(.caption).foregroundStyle(muted)}
-                    Text(verbatim:part.text).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                        .frame(maxWidth:.infinity,alignment:.leading)
+                    if !alone || part.text != command.trimmingCharacters(in:.whitespacesAndNewlines) {
+                        Text(verbatim:ShownText.exact(part.text)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
                     Label(part.says.isEmpty ? "Perch doesn’t know this command. Read it before you allow it.":part.says,
                           systemImage:part.risk == .danger ? "exclamationmark.octagon.fill":part.risk == .care ? "exclamationmark.triangle":part.risk == .fine ? "checkmark":"questionmark.circle")
                         .font(.system(size:11.5)).foregroundStyle(tint).fixedSize(horizontal:false,vertical:true)

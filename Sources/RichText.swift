@@ -42,13 +42,12 @@ struct RichText: View {
         return out
     }
     /// Bold, italics and code within a line. Links stay as text, so nothing an agent writes can open by a click.
-    private func inline(_ text: String) -> AttributedString {
+    static func inline(_ text: String) -> AttributedString {
         var made = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace,failurePolicy:.returnPartiallyParsedIfPossible))) ?? AttributedString(text)
-        for run in made.runs {
-            if let link = run.link {
-                made[run.range].link = nil
-                if String(made[run.range].characters) != link.absoluteString {made.insert(AttributedString(" ("+link.absoluteString+")"),at:run.range.upperBound);break}
-            }
+        // From the end, so what is added doesn't move the parts still to come.
+        for (range,link) in made.runs.compactMap({ run in run.link.map { (run.range,$0) } }).reversed() {
+            made[range].link = nil
+            if String(made[range].characters) != link.absoluteString {made.insert(AttributedString(" ("+link.absoluteString+")"),at:range.upperBound)}
         }
         return made
     }
@@ -56,21 +55,22 @@ struct RichText: View {
         LazyVStack(alignment:.leading,spacing:8) {
             ForEach(blocks.indices,id:\.self) { index in
                 switch blocks[index] {
-                case .text(let text): Text(inline(text)).lineSpacing(3)
-                case .heading(let text,let level): Text(inline(text)).font(.system(size:level < 2 ? size+4:level < 3 ? size+2:size+0.5,weight:.bold)).padding(.top,index == 0 ? 0:4)
+                case .text(let text): Text(Self.inline(text)).lineSpacing(3)
+                case .heading(let text,let level): Text(Self.inline(text)).font(.system(size:level < 2 ? size+4:level < 3 ? size+2:size+0.5,weight:.bold)).padding(.top,index == 0 ? 0:4)
                 case .item(let mark,let text,let depth):
                     HStack(alignment:.firstTextBaseline,spacing:7) {
                         Text(mark).foregroundStyle(mint).monospacedDigit().frame(minWidth:12,alignment:.trailing)
-                        Text(inline(text)).lineSpacing(3)
+                        Text(Self.inline(text)).lineSpacing(3)
                     }.padding(.leading,CGFloat(depth)*14).padding(.top,-3)
                 case .code(let text):
                     ScrollView(.horizontal,showsIndicators:false) {
                         Text(verbatim:text).font(.system(size:size-1.5,design:.monospaced)).fixedSize(horizontal:true,vertical:false).padding(10)
                     }.frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).strokeBorder(hairline))
-                case .quote(let text): Text(inline(text)).foregroundStyle(muted).padding(.leading,10).overlay(alignment:.leading) {Rectangle().fill(hairline).frame(width:2)}
+                case .quote(let text): Text(Self.inline(text)).foregroundStyle(muted).padding(.leading,10).overlay(alignment:.leading) {Rectangle().fill(hairline).frame(width:2)}
                 case .rule: Rectangle().fill(hairline).frame(height:1)
                 }
             }
         }.font(.system(size:size)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+            .environment(\.openURL,OpenURLAction { _ in .discarded })
     }
 }

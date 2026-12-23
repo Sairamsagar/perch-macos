@@ -35,7 +35,7 @@ struct ApprovalView:View {
                             }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character(String((i+1)%10))),modifiers:i < 9 ? []:[.control,.shift])
                         }
                         TextField("Your answer",text:Binding(get:{values[q.id] ?? ""},set:{values[q.id] = $0}))
-                        DisclosureGroup("Request details"){Text(verbatim:request.details).textSelection(.enabled)}
+                        DisclosureGroup("Request details"){Text(verbatim:ShownText.exact(request.details)).textSelection(.enabled)}
                     } else if !request.plan.isEmpty {
                         RichText(request.plan)
                     } else if !request.edits.isEmpty {
@@ -51,12 +51,12 @@ struct ApprovalView:View {
                                 DiffLines(lines:file.lines)
                             }
                         }
-                        DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
+                        DisclosureGroup("Full request"){Text(verbatim:ShownText.exact(request.details)).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
                     } else if !request.command.isEmpty {
-                        CommandPartsView(parts:CommandReader.parts(request.command,in:request.folder))
-                        DisclosureGroup("Full request"){Text(verbatim:request.details).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
+                        CommandPartsView(command:request.command,parts:CommandReader.parts(request.command,in:request.folder))
+                        DisclosureGroup("Full request"){Text(verbatim:ShownText.exact(request.details)).font(.system(size:11,design:.monospaced)).textSelection(.enabled)}
                     } else {
-                        Text(verbatim:request.details).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                        Text(verbatim:ShownText.exact(request.details)).font(.system(size:12,design:.monospaced)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
             }.background(card,in:RoundedRectangle(cornerRadius:12))

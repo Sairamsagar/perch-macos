@@ -556,6 +556,32 @@ func testForges() throws {
     try "def".write(toFile:top.path+"/head",atomically:true,encoding:.utf8)
     check(Ship.merge(desk,other,"merge")?.message.contains("changed since") == true,"look again before completing")
 
+    var odd = plan;odd.branch = "a@b=@/etc/hosts"
+    _ = azure.open(desk,odd);check(calls("az").contains("--source-branch=a@b=@/etc/hosts --target-branch=main"),"a branch name is one word with its option")
+    odd.branch = "@/etc/hosts";if case .failure = azure.open(desk,odd) {} else {check(false,"az never reads a file named as a branch")}
+    // Links in an agent's text
+    let linked = RichText.inline("[a](https://a.test) and [Open the README](file:///tmp/x.command) or <perch://new?text=x>")
+    check(linked.runs.allSatisfy { $0.link == nil } && String(linked.characters).contains("Open the README (file:///tmp/x.command)") && String(linked.characters).contains("a (https://a.test)"),"every link becomes text")
+    let far = PerchLink.clean("Fix it"+String(repeating:"\n \u{3164}",count:200)+"\nrm all"+String(repeating:" ",count:300)+"now")
+    check(far == "Fix it\n\nrm all now" && PerchLink.clean("a\n\n    b") == "a\n\n    b","a link can't push its text out of sight")
+
+    // Several agents and a folder nobody trusted
+    let store = Store();store.local = LocalStateFile();Workspaces.place = top.path+"/copies";defer {Workspaces.place = nil}
+    try files.createDirectory(atPath:top.path+"/other",withIntermediateDirectories:true)
+    check(sh(top.path+"/other","init","-q") && sh(top.path+"/other","commit","-q","--allow-empty","-m","x"),"another project")
+    store.trust(web);store.folder = web;store.agent = .gemini;store.rivals = [.gemini,.claude];store.also = [top.path+"/other"];store.draft = "Do it";store.screen = .composer
+    store.send();check(store.trustAsk?.folder == top.path+"/other" && !files.fileExists(atPath:top.path+"/copies"),"ask about each folder before several agents start")
+    store.trustAsk = nil
+    var refused = false;store.startSeparate(.claude,web,"x",nil,name:"x",options:ChatOptions(also:[top.path+"/other"])) { if case .failure = $0 {refused = true} }
+    check(refused && !files.fileExists(atPath:top.path+"/copies"),"make no copy of a folder nobody trusted")
+
+    // Undo behind a link
+    let hooks = web+"/.git/hooks"
+    try files.createDirectory(atPath:web+"/x",withIntermediateDirectories:true);try "run".write(toFile:web+"/x/post-commit",atomically:true,encoding:.utf8)
+    check(sh(web,"add","-A") && sh(web,"commit","-qm","x"),"commit a folder");try files.removeItem(atPath:web+"/x");try files.createDirectory(atPath:hooks,withIntermediateDirectories:true)
+    try files.createSymbolicLink(atPath:web+"/x",withDestinationPath:hooks)
+    for path in ["x/post-commit",".git/hooks/post-commit"] {check(Blocks.undo(ChangeBlock(path:path,state:.deleted,start:0,lines:[]),in:web,since:nil,session:"",agent:"") != nil && !files.fileExists(atPath:hooks+"/post-commit"),"never write into .git")}
+
     // Without the tools
     Forge.tools = [:]
     check(Forge.isForm(lab.form(plan)) && lab.form(plan).contains("perch/x") && Forge.isForm(azure.form(plan)) && !Forge.isForm(pull.url),"fall back to the site's own form")

@@ -137,7 +137,7 @@ struct Forge: Equatable {
         var info: JSON?
         if let number {info = read(folder,["repos","pr","show","--id",String(number),"--org",organization,"--output","json"]) as? JSON}
         else {
-            let rows = read(folder,["repos","pr","list","--org",organization,"--project",parts[1],"--repository",parts[2],"--source-branch",branch,"--status","all","--top","20","--output","json"]) as? [JSON] ?? []
+            let rows = read(folder,["repos","pr","list","--org",organization,"--project",parts[1],"--repository",parts[2],"--source-branch="+branch,"--status","all","--top","20","--output","json"]) as? [JSON] ?? []
             info = rows.first { $0.str("status") == "active" } ?? rows.first
         }
         guard let info,let id = info["pullRequestId"] as? Int else {return nil}
@@ -170,7 +170,7 @@ struct Forge: Equatable {
             made = tell(folder,gitlab("POST","/merge_requests",[("source_branch",plan.branch),("target_branch",plan.base),("title",(plan.draft ? "Draft: ":"")+plan.title),("description",plan.body)]))
         } else {
             guard Self.safe(plan.branch) == plan.branch,Self.safe(plan.base) == plan.base else {return .failure(ChangeFailure(message:"The branch is pushed, but its name can’t be given to Azure’s tool. Open the pull request on the site."))}
-            made = tell(folder,["repos","pr","create","--org",organization,"--project",parts[1],"--repository",parts[2],"--source-branch",plan.branch,"--target-branch",plan.base,
+            made = tell(folder,["repos","pr","create","--org",organization,"--project",parts[1],"--repository",parts[2],"--source-branch="+plan.branch,"--target-branch="+plan.base,
                                 "--title="+Self.safe(plan.title),"--description="+Self.safe(plan.body),"--draft",plan.draft ? "true":"false","--output","json"])
         }
         let text = String(decoding:made?.output ?? Data(),as:UTF8.self)

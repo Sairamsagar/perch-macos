@@ -625,7 +625,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             local.queue.append(Turn(session:old,text:text,image:attachment))
             draft = "";attachment = nil;notice = "Queued";local.save();scheduleQueueCheck();return
         }
-        if old == nil,let place = ([project]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.send() };return}
+        if old == nil,let place = ([project]+(rivals.count > 1 ? also:composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.send() };return}
         if old == nil,let fork {
             guard fork.session.folder == project,fork.session.agent == kind else {notice = "A fork stays with its agent and folder.";return}
             launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return

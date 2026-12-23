@@ -85,6 +85,14 @@ enum Blocks {
             func real(_ url: URL) -> String { url.resolvingSymlinksInPath().path }
             let place = real(URL(fileURLWithPath:root)), inside = real(parent)
             guard !block.path.isEmpty,!block.path.split(separator:"/").contains(".."),inside == place || inside.hasPrefix(place+"/") else {return ChangeFailure(message:"This file is outside the project.")}
+            // Git's own files are never part of a change, and a link on the way could lead there or anywhere else.
+            var step = URL(fileURLWithPath:root)
+            for name in block.path.split(separator:"/") {
+                guard name.lowercased() != ".git" else {return ChangeFailure(message:"This file belongs to Git itself.")}
+                step.appendPathComponent(String(name))
+                var link = stat()
+                if step.path != url.path,lstat(step.path,&link) == 0,link.st_mode & S_IFMT != S_IFDIR {return ChangeFailure(message:"A folder of this file was replaced since. Use Undo for the whole turn.")}
+            }
             var info = stat()
             let exists = lstat(url.path,&info) == 0, regular = exists && info.st_mode & S_IFMT == S_IFREG
 

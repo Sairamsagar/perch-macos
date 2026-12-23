@@ -223,6 +223,13 @@ extension Store {
 
     /// With `started`, the chat begins without taking over the screen and reports back.
     func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,copied: (()->Void)? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+        // Making a copy already runs the project's own Git hooks.
+        guard ([project]+(options?.also ?? [])).allSatisfy(trusts) else {
+            let text = "Trust every folder before you start a chat in it."
+            copied?()
+            if let started {started(.failure(ChangeFailure(message:text)))} else {notice = text}
+            return
+        }
         if started == nil {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"

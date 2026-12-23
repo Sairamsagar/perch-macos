@@ -11,8 +11,10 @@ enum PerchLink: Equatable {
     static func clean(_ text: String) -> String {
         let hidden: Set<Unicode.GeneralCategory> = [.control,.format,.privateUse,.surrogate,.unassigned]
         var out = String.UnicodeScalarView()
-        for scalar in text.replacingOccurrences(of:"\r\n",with:"\n").unicodeScalars where scalar == "\n" || !hidden.contains(scalar.properties.generalCategory) && !scalar.properties.isVariationSelector {out.append(scalar)}
-        return String(String(out).prefix(longest)).trimmingCharacters(in:.whitespacesAndNewlines)
+        for scalar in text.replacingOccurrences(of:"\r\n",with:"\n").unicodeScalars where scalar == "\n" || !hidden.contains(scalar.properties.generalCategory) && !scalar.properties.isDefaultIgnorableCodePoint && scalar != "\u{2800}" {out.append(scalar)}
+        // Long gaps could push the rest out of sight.
+        let close = String(out).replacingOccurrences(of:"[^\\S\n]{20,}",with:" ",options:.regularExpression).replacingOccurrences(of:"\n(?:[^\\S\n]*\n){2,}",with:"\n\n",options:.regularExpression)
+        return String(close.prefix(longest)).trimmingCharacters(in:.whitespacesAndNewlines)
     }
     init?(_ url: URL) {
         guard url.scheme?.lowercased() == "perch",let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else {return nil}
@@ -64,7 +66,7 @@ struct LinkedNote: View {
         if let text = store.linked {
             VStack(alignment:.leading,spacing:6) {
                 HStack {
-                    Text("A link wrote this message. Read it before you send it.").foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Text("A link wrote this message, \(text.count) characters long. Read all of it before you send it.").foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                     Spacer(minLength:4)
                     Button("Clear") {store.draft = "";store.linked = nil}.buttonStyle(Press())
                 }
