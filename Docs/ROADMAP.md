@@ -19,12 +19,16 @@ These choices came from public issues in other notch apps, checked December 22, 
 | Start each chat in its own Git worktree | [Codex #12862](https://github.com/openai/codex/issues/12862), [#10599](https://github.com/openai/codex/issues/10599) | Work in a separate copy |
 | Continue after a limit resets, or use a banked reset | [Codex #21073](https://github.com/openai/codex/issues/21073), [#32218](https://github.com/openai/codex/issues/32218) | One click, or automatic if you turn it on |
 | Show plan usage in the compact strip | [Vibe Island #26](https://github.com/vibeislandapp/vibe-island/issues/26), [Codex Island #32](https://github.com/ericjypark/codex-island/issues/32) | Tightest limit, always visible |
+| Alerts and approvals on a phone | [Claude Code #29438](https://github.com/anthropics/claude-code/issues/29438), [#28765](https://github.com/anthropics/claude-code/issues/28765) | Phone page over Tailscale |
+| Follow sessions on another machine over SSH | [Codex #10450](https://github.com/openai/codex/issues/10450), [Notchi #33](https://github.com/sk-ruban/notchi/issues/33), [Vibe Island #60](https://github.com/vibeislandapp/vibe-island/issues/60) | Other computers |
 | Stay quiet when only a subagent finishes | [Vibe Notch #36](https://github.com/farouqaldori/vibe-notch/issues/36), [Vibe Island #223](https://github.com/vibeislandapp/vibe-island/issues/223) | Parent session reports |
 
 ## Candidates for the next round
 
-- Alerts on a phone when an agent finishes or needs approval. ([Claude Code #29438](https://github.com/anthropics/claude-code/issues/29438), [#28765](https://github.com/anthropics/claude-code/issues/28765))
-- Follow sessions on another machine over SSH. ([Codex #10450](https://github.com/openai/codex/issues/10450), [Notchi #33](https://github.com/sk-ruban/notchi/issues/33), [Vibe Island #60](https://github.com/vibeislandapp/vibe-island/issues/60))
+- Explain what used up a plan limit.
+- Accept or reject each change on its own.
+- Clearer approvals that say what a command will do.
+- Pull requests on GitLab and Azure DevOps.
 
 ## Ongoing work
 

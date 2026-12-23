@@ -21,6 +21,9 @@
 - **Usage** has eight layouts: Headline, Rings, Pace, Agenda, Columns, Batteries, Focus and Grid. The strip follows the one you choose. Pace estimates when a limit will run out.
 - **Tokens and budgets** shows tokens by day, project and model. Set a daily share of a weekly limit or weekly tokens for a project, and Perch warns you once and can hold tasks and jobs.
 - **Agent setup** shares one set of instructions, skills and connectors between Claude Code and Codex, and can undo its last change.
+- **Second accounts** keep another Claude Code or Codex account signed in beside the first. Choose one per project and see the usage of both.
+- **Other computers** starts, follows and answers Claude Code and Codex on a server or another Mac over SSH, with your own keys.
+- **Phone** opens a page where you allow, deny and reply from your phone. Tailscale carries it to your own devices, and it is off until you turn it on. Alerts can wait until you leave your Mac.
 - A session shows how full its context is when the provider reports it.
 - **Recurring jobs** send a message to a new chat on the days and time you choose, in the project folder or in a separate copy.
 - Perch notices when a plan limit stops a Claude Code or Codex session and offers to continue it after the reset. Settings can do this for every stopped session.

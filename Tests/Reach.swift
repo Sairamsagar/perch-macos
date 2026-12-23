@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Second accounts, agents on other computers and the phone page. Everything
@@ -139,7 +140,7 @@ func testRemote() throws {
     check(failure(Remote.check("devbox","~/none",.claude)).contains("not there") && failure(Remote.check("devbox","~/my app",.codex)).contains("not installed") && failure(Remote.check("nowhere","~/",.claude)).contains("No computer"),"say what is missing")
     check((try? Remote.probe("devbox").get()) == [.claude],"see which agents are installed")
 
-    let store = Store();store.local = LocalStateFile();store.alerts = false;store.watch = true;store.restorePoints = true
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.watch = true
     check(store.addMachine("ssh devbox") == nil && store.addMachine("devbox") != nil && store.addMachine("-x") != nil && store.machines.map(\.host) == ["devbox"],"add a computer once")
     check(waitUntil {store.machineStates["devbox"]?.agents == [.claude]},"check it when it is added")
     store.startNew(.claude);store.choose(machine:"devbox");store.remoteFolder = "~/my app";store.draft = "Run the tests";store.send()
@@ -183,4 +184,151 @@ func testRemote() throws {
     check(waitUntil {store.sessions.contains{$0.id == "s4" && $0.host == "devbox"}} && !store.usageRows.contains{$0.session == "s4"},"list its sessions beside local ones")
     store.removeMachine(store.machines[0])
     check(waitUntil {!files.fileExists(atPath:base+"/Remote/devbox")} && !store.sessions.contains{$0.id == "s4"} && store.machine == nil && files.fileExists(atPath:there+"/.claude/projects/app/s4.jsonl"),"removing a computer removes only the copies")
+}
+
+/// A stand-in for the Tailscale program. It keeps what it was asked in `calls`.
+func tailscaleStandIn(_ base: String,login: String = "Me@Example.com") throws -> String {
+    let path = base+"/tailscale-stand-in"
+    try Data("""
+    #!/bin/sh
+    echo "$TAILSCALE_BE_CLI $*" >> '\(base)/calls'
+    case "$*" in
+      "status --json") if [ -f '\(base)/down' ]; then echo '{"BackendState":"NeedsLogin"}'; else echo '{"BackendState":"Running","Self":{"DNSName":"mac.tail1234.ts.net.","UserID":42},"User":{"42":{"LoginName":"\(login)"}}}'; fi;;
+      "serve status --json") cat '\(base)/served' 2>/dev/null || echo '{}';;
+      *off) rm -f '\(base)/served';;
+      serve*) if [ -f '\(base)/ask' ]; then echo 'Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc'; exit 1; fi;;
+    esac
+    """.utf8).write(to:URL(fileURLWithPath:path))
+    try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:path)
+    return path
+}
+
+func testPhone() throws {
+    try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
+    try FileManager.default.createDirectory(atPath:Bridge.directory,withIntermediateDirectories:true)
+    defer {try? FileManager.default.removeItem(at:work)}
+    let files = FileManager.default, base = work.path
+    func read(_ name:String) -> String { (try? String(contentsOfFile:base+"/"+name,encoding:.utf8)) ?? "" }
+
+    // The example in RFC 8291, section 5.
+    let phoneKey = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+    let example = try WebPush.encrypt(Data("When I grow up, I want to be a watermelon".utf8),for:.init(endpoint:"",key:phoneKey,auth:"BTBZMqHH6r4Tts7J_aSIgg"),
+        key:P256.KeyAgreement.PrivateKey(rawRepresentation:Data(web64:"yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw")!),salt:Data(web64:"DGv6ra1nlYgDCS1FRnbzlw")!)
+    check(example.web64 == "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN","encrypt an alert like the standard's example")
+    check(["https://web.push.apple.com/abc","https://fcm.googleapis.com/fcm/send/x","https://updates.push.services.mozilla.com/wpush/v2/x"].allSatisfy{WebPush.trusted($0) != nil} &&
+        ["http://web.push.apple.com/a","https://push.apple.com.evil.test/a","https://127.0.0.1/a","https://user@web.push.apple.com/a","https://web.push.apple.com:8080/a","file:///etc/passwd"].allSatisfy{WebPush.trusted($0) == nil},"send alerts only to browsers' own services")
+
+    func parsed(_ text:String) -> String {
+        switch PhoneServer.parse(Data(text.utf8)) {case .more: return "more";case .bad(let status): return String(status);case .call(let call): return call.method+call.path+String(decoding:call.body,as:UTF8.self)}
+    }
+    check(parsed("GET / HTTP/1.1\r\nHost: a\r\n\r\n") == "GET/" && parsed("POST /a HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi") == "POST/ahi" && parsed("POST /a HTTP/1.1\r\nContent-Length: 3\r\n\r\nhi") == "more" && parsed("GET / HT") == "more","read requests")
+    check(parsed("PUT / HTTP/1.1\r\n\r\n") == "400" && parsed("POST / HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n") == "413" && parsed("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n") == "400" && parsed("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n") == "411" && parsed(String(repeating:"a",count:20000)) == "431" &&
+        parsed("GET / HTTP/1.1\r\nTailscale-User-Login: a\r\nTailscale-User-Login: b\r\n\r\n") == "400","refuse malformed, large and doubled requests")
+
+    Tailnet.program = try tailscaleStandIn(base)
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.sounds = false
+    let phone = store.phone
+    phone.resume(store)
+    check(phone.state == .off && !read("calls").contains("serve"),"off until the user turns it on")
+    try Data().write(to:URL(fileURLWithPath:base+"/down"));phone.turn(on:true)
+    func problem() -> String { if case .problem(let text,_) = phone.state {return text};return "" }
+    check(waitUntil {problem().contains("sign in")},"say when Tailscale isn't connected")
+    try files.removeItem(atPath:base+"/down");try Data().write(to:URL(fileURLWithPath:base+"/ask"));phone.start()
+    check(waitUntil {if case .problem(_,let link) = phone.state {return link?.host == "login.tailscale.com"};return false},"link to Tailscale's own page when Serve is off")
+    try files.removeItem(atPath:base+"/ask")
+    try Data(#"{"Web":{"mac.tail1234.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9"}}}}}"#.utf8).write(to:URL(fileURLWithPath:base+"/served"));phone.start()
+    check(waitUntil {problem().contains("something else")},"never replace what the user already serves")
+    try files.removeItem(atPath:base+"/served");phone.start()
+    check(waitUntil {phone.state == .on("https://mac.tail1234.ts.net:8443")} && read("calls").contains("1 serve --bg --https=8443 http://127.0.0.1:\(phone.file.port)"),"serve a page on this Mac through Tailscale")
+    check((try files.attributesOfItem(atPath:PhoneFile.file.path)[.posixPermissions] as? Int) == 0o600,"keep its file private")
+
+    // A phone
+    let port = phone.file.port, session = URLSession(configuration:.ephemeral)
+    var cookie = ""
+    func call(_ path:String,_ body:JSON? = nil,login:String? = "me@example.com",origin:String? = "https://mac.tail1234.ts.net:8443",with key:String? = nil) -> (status:Int,json:JSON,headers:[AnyHashable:Any],text:String) {
+        var request = URLRequest(url:URL(string:"http://127.0.0.1:\(port)"+path)!);request.httpShouldHandleCookies = false
+        if let login {request.setValue(login,forHTTPHeaderField:"Tailscale-User-Login")}
+        let key = key ?? cookie
+        if !key.isEmpty {request.setValue("other=1; "+key,forHTTPHeaderField:"Cookie")}
+        if let body {
+            request.httpMethod = "POST";request.httpBody = try! JSONSerialization.data(withJSONObject:body);request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            if let origin {request.setValue(origin,forHTTPHeaderField:"Origin")}
+        }
+        var result: (Int,JSON,[AnyHashable:Any],String)?
+        session.dataTask(with:request) { data,response,_ in
+            let http = response as? HTTPURLResponse, data = data ?? Data()
+            DispatchQueue.main.async {result = (http?.statusCode ?? 0,((try? JSONSerialization.jsonObject(with:data)) as? JSON) ?? [:],http?.allHeaderFields ?? [:],String(decoding:data,as:UTF8.self))}
+        }.resume()
+        _ = waitUntil {result != nil}
+        return result ?? (0,[:],[:],"")
+    }
+    let front = call("/")
+    check(front.status == 200 && front.text.contains("/app.js") && (front.headers["Content-Security-Policy"] as? String)?.contains("default-src 'none'") == true && ["/app.js","/app.css","/sw.js","/manifest.webmanifest"].allSatisfy{call($0).status == 200},"serve the page with a strict policy")
+    check(call("/api/state").status == 401 && call("/api/state",login:nil).status == 403 && call("/api/state",login:"other@example.com").status == 403 && call("/../Phone.json").status == 404,"nothing without pairing, or for anyone else")
+    let first = phone.code
+    check(call("/api/pair",["code":first],login:nil).status == 403 && call("/api/pair",["code":first],origin:"https://evil.test").status == 403 && call("/api/pair",["code":first],origin:nil).status == 403 && phone.code == first,"pair only from its own page")
+    for _ in 0..<5 {_ = call("/api/pair",["code":"WRONGONE"])}
+    check(phone.code.isEmpty && call("/api/pair",["code":first]).status == 403,"five wrong codes end the code")
+    phone.newCode();let good = phone.code
+    let paired = call("/api/pair",["code":good.prefix(4).lowercased()+" "+good.suffix(4),"name":"iPhone<b>"])
+    let header = (paired.headers["Set-Cookie"] as? String) ?? ""
+    check(paired.status == 200 && ["__Host-perch=","Secure","HttpOnly","SameSite=Strict"].allSatisfy(header.contains) && phone.file.devices.first?.name == "iPhoneb" && phone.code.isEmpty,"pair with the code")
+    cookie = header.components(separatedBy:";")[0]
+    try check(call("/api/pair",["code":good]).status == 403 && !(String(contentsOf:PhoneFile.file,encoding:.utf8)).contains(String(cookie.dropFirst(13))),"a code works once and the key isn't stored")
+    check(call("/api/state").status == 200 && call("/api/state",login:"other@example.com").status == 403 && call("/api/state",with:"__Host-perch="+String(repeating:"a",count:43)).status == 401,"the key works only for its owner")
+
+    // Requests
+    var said = [(Bool,[String:String])]()
+    func ask(_ name:String,_ details:String = "npm test",_ questions:[Question] = []) {store.ask(Request(agent:.claude,folder:"/tmp/app",name:name,details:details,questions:questions,sessionID:"s1",command:details,canNote:true) {said.append(($0,$1))})}
+    ask("Bash");var state = call("/api/state")
+    let version = state.headers["X-Version"] as? String ?? ""
+    check(state.json.rows("requests").first?.str("details") == "npm test" && !version.isEmpty && call("/api/state?v="+version).status == 204,"show what an agent asks, and only when it changed")
+    let id = state.json.rows("requests")[0].str("id")
+    check(call("/api/answer",["id":id,"yes":true],origin:"https://evil.test").status == 403 && call("/api/answer",["id":id,"yes":true],with:"x=1").status == 401 && call("/api/answer",["id":id]).status == 400 && said.isEmpty,"other pages can't answer")
+    check(call("/api/answer",["id":id,"yes":true]).status == 200 && said.last?.0 == true && store.requests.isEmpty && call("/api/answer",["id":id,"yes":false]).status == 409 && said.count == 1,"allow once from the phone")
+    ask("Bash");_ = call("/api/answer",["id":store.requests[0].id.uuidString,"yes":false,"note":"Use pnpm"])
+    check(said.last?.0 == false && said.last?.1["__denial"] == "Use pnpm","deny with a note")
+    ask("Question","",[Question(id:"q",text:"Which?",options:["A","B"])]);let question = store.requests[0].id.uuidString
+    check(call("/api/answer",["id":question,"yes":true]).status == 400 && call("/api/answer",["id":question,"yes":true,"values":["q":"B","extra":"x"]]).status == 200 && said.last?.1 == ["q":"B"],"answer a question")
+    ask("Write",String(repeating:"x",count:Phone.longest+1));let long = store.requests[0].id.uuidString
+    state = call("/api/state")
+    check(state.json.rows("requests")[0]["whole"] as? Bool == false && call("/api/answer",["id":long,"yes":true]).status == 403 && call("/api/answer",["id":long,"yes":false]).status == 200,"what can't be read in full can't be allowed")
+
+    // Replies
+    let cli = base+"/claude"
+    try Data("#!/bin/sh\nread line; echo \"$line\" >> '\(base)/prompts'\nprintf '{\"type\":\"result\",\"session_id\":\"s1\",\"result\":\"ok\"}\\n'\n".utf8).write(to:URL(fileURLWithPath:cli))
+    try files.setAttributes([.posixPermissions:0o700],ofItemAtPath:cli)
+    for agent in Agent.allCases {Agent.standIns[agent] = "/usr/bin/true"};Agent.standIns[.claude] = cli;store.refreshProviders()
+    _ = waitUntil {store.installed.contains(.claude)}
+    var chat = Session(id:"s1",agent:.claude,folder:base);chat.title = "Fix it";chat.last = "Done";chat.phase = .finished
+    store.local.chats = [chat];store.merge();store.screen = .settings
+    check(call("/api/state").json.rows("sessions").first?["reply"] as? Bool == true && call("/api/reply",["session":"s1","text":" "]).status == 400 && call("/api/reply",["session":"none","text":"hi"]).status == 409,"offer a reply")
+    check(call("/api/reply",["session":"s1","text":"Now the docs"]).status == 200 && waitUntil {read("prompts").contains("Now the docs") && store.runs.isEmpty} && store.screen == .settings,"reply without changing what the Mac shows")
+
+    // Alerts
+    var sent = [URLRequest](), answer = 201
+    WebPush.deliver = { request,done in sent.append(request);done(answer) }
+    let phonePrivate = P256.KeyAgreement.PrivateKey(), auth = Phone.random(16)
+    let subscription: JSON = ["endpoint":"https://web.push.apple.com/abc","key":phonePrivate.publicKey.x963Representation.web64,"auth":auth.web64]
+    check(call("/api/alerts",["endpoint":"https://evil.test/a","key":phoneKey,"auth":auth.web64]).status == 400 && call("/api/alerts",subscription).status == 200 && sent.count == 1,"turn alerts on")
+    let parts = (sent[0].value(forHTTPHeaderField:"Authorization") ?? "").replacingOccurrences(of:"vapid t=",with:"").components(separatedBy:", k="), token = parts[0].components(separatedBy:".")
+    let claims = try JSONSerialization.jsonObject(with:Data(web64:token[1])!) as! JSON
+    let signature = try P256.Signing.ECDSASignature(rawRepresentation:Data(web64:token[2])!), signer = try P256.Signing.PublicKey(x963Representation:Data(web64:parts[1])!)
+    check(signer.isValidSignature(signature,for:Data((token[0]+"."+token[1]).utf8)) && claims.str("aud") == "https://web.push.apple.com" && parts[1] == call("/api/state").json.str("key"),"sign alerts")
+    phone.idle = {5};ask("Bash","secret-command")
+    check(sent.count == 1,"stay quiet while the Mac is in use")
+    store.remove(store.requests[0].id);phone.idle = {300};ask("Bash","secret-command")
+    let body = sent.last!.httpBody!, theirs = body[21..<86]
+    let shared = try phonePrivate.sharedSecretFromKeyAgreement(with:P256.KeyAgreement.PublicKey(x963Representation:theirs))
+    let secret = shared.hkdfDerivedSymmetricKey(using:SHA256.self,salt:auth,sharedInfo:Data("WebPush: info\0".utf8)+phonePrivate.publicKey.x963Representation+theirs,outputByteCount:32)
+    func derive(_ name:String,_ count:Int) -> Data {HKDF<SHA256>.deriveKey(inputKeyMaterial:secret,salt:body[0..<16],info:Data("Content-Encoding: \(name)\0".utf8),outputByteCount:count).withUnsafeBytes{Data($0)}}
+    let plain = String(decoding:try AES.GCM.open(AES.GCM.SealedBox(combined:derive("nonce",12)+body[86...]),using:SymmetricKey(data:derive("aes128gcm",16))),as:UTF8.self)
+    check(sent.count == 2 && plain.contains("needs you") && !plain.contains("secret-command"),"alert once the user is away, without the command")
+    answer = 410;ask("Bash")
+    check(waitUntil {phone.file.devices.first?.push == nil},"stop when the phone turned alerts off")
+    phone.forget(phone.file.devices[0])
+    check(call("/api/state").status == 401,"a removed phone is out at once")
+    phone.turn(on:false)
+    check(waitUntil {read("calls").contains("serve --https=8443 off")} && call("/").status == 0 && !PhoneFile.load().enabled,"turning it off closes the page")
+    for request in store.requests {store.remove(request.id)}
 }

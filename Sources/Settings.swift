@@ -77,6 +77,8 @@ struct SettingsView:View {
                 Divider()
                 MachinesView(store:store)
                 Divider()
+                PhoneSettings(store:store)
+                Divider()
                 Text("Terminal connections").font(.headline)
                 Text(store.ready ? "Optional for external CLI sessions. Keep Perch in this location after connecting." : "Terminal bridge unavailable. Chats started here still work.").foregroundStyle(muted)
                 if !connectionMessage.isEmpty { Text(connectionMessage).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true) }

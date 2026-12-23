@@ -104,6 +104,7 @@ extension Store {
     func finished(_ s:Session) {
         // The parent session is still working and reports the result itself.
         guard s.parent.isEmpty else {return}
+        phone.finished(s)
         if s.limited == true {
             let opens = opens(s).map { "It can continue "+PlanReader.moment($0)+"." } ?? "It can continue now."
             card(s.project+" · Stopped at a plan limit",opens,id:s.id)

@@ -42,6 +42,30 @@ See the [design sources, architecture and motion measurements](../Design/README.
 - **Simulator** needs full Xcode and a booted iOS runtime. Choose a device to view refreshed screenshots, change light or dark mode, save a screenshot or start and stop a video. Reveal capture opens the saved file’s folder. The view uses periodic simctl screenshots. Video uses simctl recordVideo.
 - **Compare** accepts two screenshots. Drag across them, use the slider, or enable Difference to see changed pixels. Use matching dimensions for accurate alignment.
 
+## Second accounts
+
+Open Claude Code or Codex under **Providers** and add an account, such as Work. Perch makes a private folder for it, such as `~/.claude-work`, and shows the sign-in command to run in Terminal. Perch never sees the password or key. Choose the account for a project in New chat. Follow-ups stay with the account that has the conversation. Usage shows each account's own limits. Budgets and token history cover the main account only. Removing an account from Perch leaves its folder and sign-in alone. Use accounts you are entitled to, and check your provider's terms.
+
+## Other computers
+
+Add a name from your SSH settings, or user@host, under **Settings → Other computers**. SSH must already work without typing a password, and Claude Code or Codex must be installed and signed in there. Then choose the computer in New chat and type the project folder.
+
+- The agent runs there with that account's permissions. Its requests come to Perch, and Stop ends it.
+- Sessions you start in a terminal there appear in Perch, but their approvals stay in that terminal.
+- Perch checks every two minutes, or every 30 seconds while an agent there works. It keeps private copies of the last 3 days of session logs on this Mac, at most 40 files, and deletes them when you remove the computer.
+- Changes, undo, tests, separate copies, pull requests, images, tasks and jobs work only for projects on this Mac.
+
+## Phone
+
+Install [Tailscale](https://tailscale.com/download) on your Mac and phone, and sign in to both with the same account. Its Personal plan is free for personal, non-commercial use. Turn on **Settings → Phone** and scan the code.
+
+- Tailscale may first ask you to turn on Serve and HTTPS for your account. HTTPS certificates are listed publicly, so your Mac's Tailscale name becomes public. The page itself does not.
+- The phone shows what needs you and your recent sessions. Allow once, deny, answer a question or reply. It can't make standing rules, and a request too long to read there must be allowed on the Mac.
+- For alerts on an iPhone, add the page to the Home Screen first, open it from there, then pair. Alerts travel encrypted through the phone's own browser service. They name the project and agent, not the command.
+- **Stay quiet while I use this Mac** holds alerts until the Mac has been idle for a minute.
+- The Mac must be awake with Perch open. Quitting Perch or turning this off closes the page.
+- Remove a lost phone in Settings. It is locked out at once.
+
 ## Agent setup
 
 Perch looks for CLIs in ~/.local/bin, ~/.opencode/bin, ~/.amp/bin, ~/.droid/bin, /opt/homebrew/bin, /usr/local/bin the Perch-specific folder under ~/Library/Application Support/Perch/Providers/bin and system locations. The Perch ZIP contains the widget and artwork. Each Mac needs its own CLI installations and provider accounts.
@@ -69,7 +93,7 @@ The last form runs the supplied program with its arguments and posts its exit st
 
 ## Local storage and scope
 
-The Unix socket under ~/Library/Application Support/Perch is limited to the signed-in macOS user. The app uses no Perch account, analytics or public listener. Agents still contact their providers. Perch itself contacts Linear only when you add a key and open its issue list. Local files include activity.json for cards, queued messages, rules, test commands, recurring jobs, linked issues and chat history, Restore for copies of changed files that undo needs, Paste-*.png for pasted images, Viewed-* for opt-in screenshots, and Captures for Simulator output. These files can contain private code and messages. Quit the app before manually clearing stored files. Other apps running as the same user may be able to access them.
+The Unix socket under ~/Library/Application Support/Perch is limited to the signed-in macOS user. The app uses no Perch account, analytics or public listener. Agents still contact their providers. Perch itself contacts Linear only when you add a key and open its issue list, other computers only when you add them, and a phone alert service only when you turn alerts on. Local files include activity.json for cards, queued messages, rules, test commands, recurring jobs, linked issues and chat history, Phone.json for paired phones, Remote for copies of session logs from other computers, Restore for copies of changed files that undo needs, Paste-*.png for pasted images, Viewed-* for opt-in screenshots, and Captures for Simulator output. These files can contain private code and messages. Quit the app before manually clearing stored files. Other apps running as the same user may be able to access them.
 
 **Site/index.html** is an offline interactive sample with a link to **Site/Perch.zip**. Build once to make the local app download available. See [Compatibility and validation](../COMPATIBILITY.md) for exact coverage and limitations.
 

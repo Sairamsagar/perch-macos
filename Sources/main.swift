@@ -75,6 +75,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(motionSettings),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         display()
         store.monitor()
+        store.phone.resume(store)
         watchActivity()
     }
 

@@ -30,7 +30,7 @@ extension AppController {
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
             ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
-            ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
+            ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
         ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Duo "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
@@ -92,6 +92,15 @@ extension AppController {
                 store.local.accounts = duo.isEmpty ? nil:duo
                 store.local.projectAccounts = duo.isEmpty ? nil:["claude|/Projects/Orchard":"/a/.claude-work"]
                 store.signIns = duo.isEmpty ? [:]:["/a/.claude-work":true,"/a/.codex-university":false]
+                // Other computers and a paired phone. Drawing must not connect to anything.
+                Remote.ssh = "/usr/bin/false"
+                let reach = name.hasPrefix("Reach")
+                store.local.machines = reach ? [Machine(host:"devbox"),Machine(host:"me@studio-mac.local")]:nil
+                store.machineStates = reach ? ["devbox":MachineState(agents:[.claude,.codex]),"me@studio-mac.local":MachineState(message:"studio-mac.local can’t be reached right now.")]:[:]
+                store.phone.show(reach)
+                store.machine = nil
+                if name == "Reach Chat" {store.choose(machine:"devbox");store.remoteFolder = "~/api-gateway"}
+                if name == "Reach Sessions" {store.sessions[1].folder = "devbox:/srv/api-gateway"}
                 if name == "Duo Accounts" {store.focusedAgent = .codex}
                 if name == "Duo Chat" {store.agent = .claude;store.folder = "/Projects/Orchard"}
                 store.local.plans = name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
@@ -133,7 +142,10 @@ extension AppController {
                     store.reviews[store.selected] = ReviewStatus(agent:.claude,running:false,message:"Claude left 1 note. Tick the ones to send.")
                 }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
-                let h = NSHostingView(rootView:isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                // These sections sit below the fold in Settings.
+                let sections = VStack(alignment:.leading,spacing:14) {MachinesView(store:store);Divider();PhoneSettings(store:store)}
+                    .font(.system(size:13)).foregroundStyle(.white).toggleStyle(.switch).tint(mint).padding(20).frame(width:size.width,height:size.height,alignment:.top).background(.black)
+                let h = NSHostingView(rootView:name == "Reach Settings" ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear

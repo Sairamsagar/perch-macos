@@ -92,6 +92,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var checkingPlans = Set<String>()
     var planErrors = [String:String]()
     @ObservationIgnored var planChecks = [String:Date]()
+    let phone = Phone()
     // Other computers, by host.
     var machineStates = [String:MachineState]()
     var remoteSessions = [String:[Session]]()
@@ -495,6 +496,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if local.rules.contains(where:{$0.matches(request)}) {request.decide(true,[:]);return}
         requests.append(request)
         merge()
+        phone.asked(request)
         if sounds { NSSound(named:"Glass")?.play() }
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
@@ -615,6 +617,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         jobTimer?.invalidate()
         taskTimer?.invalidate()
         remoteTimer?.invalidate()
+        phone.quit()
         for run in Array(reviewRuns.values) { run.finish(.stopped) }
         for check in checkProcesses.values { check.stop() }
         statusTimer?.invalidate()

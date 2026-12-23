@@ -33,6 +33,9 @@ If you run coding agents such as Codex, Claude Code or Gemini CLI, you probably 
 - **Changes.** Read what an agent changed in a Git folder and send comments back to it. Undo any turn, run your tests after each one, or open a pull request.
 - **Usage.** See plan limits and reset times for Claude Code, Codex, Antigravity and Grok Build, in the layout you like, plus tokens by project and budgets.
 - **Agent setup.** Share instructions, skills and connectors between Claude Code and Codex.
+- **Two accounts.** Keep a second Claude Code or Codex account signed in and choose one per project.
+- **Other computers.** Start, follow and answer Claude Code and Codex on a server or another Mac over SSH.
+- **Phone.** Allow, deny and reply from your phone over your own Tailscale network.
 - **Every display.** Show the strip on each screen and drag it where you like on displays without a notch.
 - **Extras.** Start local dev servers, view the iOS Simulator and compare two screenshots.
 
@@ -105,7 +108,7 @@ Features differ between agents. [Compatibility](COMPATIBILITY.md) lists what was
 
 ## Privacy and security
 
-- Perch has no account, analytics or public network listener.
+- Perch has no account, analytics or public network listener. The optional phone page is reachable only from your own Tailscale devices.
 - Your sessions, drafts and images stay on your Mac in `~/Library/Application Support/Perch`. They can contain private code, so treat that folder accordingly.
 - To show plan limits, Perch asks your installed CLIs, which use their own sign-in. It doesn't read your credentials. You can turn off the regular check in Settings.
 - Agents still send your prompts and attachments to their own providers, under your plan with them.

@@ -390,7 +390,7 @@ struct MachinesView: View {
                 Image(systemName:"server.rack").foregroundStyle(state.message.isEmpty && state.agents != nil ? mint:muted).frame(width:18)
                 VStack(alignment:.leading,spacing:2) {
                     Text(machine.host).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    Text(describe(state)).font(.caption).foregroundStyle(state.message.isEmpty ? muted:amber).fixedSize(horizontal:false,vertical:true)
+                    Text(describe(state)).font(.caption).foregroundStyle(state.message.isEmpty || state.checking ? muted:amber).fixedSize(horizontal:false,vertical:true)
                 }
                 Spacer(minLength:4)
                 Glyph("arrow.clockwise","Check this computer") {store.checkMachine(machine)}.disabled(state.checking)
