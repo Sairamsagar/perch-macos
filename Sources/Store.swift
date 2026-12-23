@@ -260,7 +260,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var sessions = [Session]()
     var requests = [Request]()
     var listeners = [Listener]()
-    var selected = ""
+    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {showingSteps = false}}}
+    /// The open session shows its steps instead of the conversation.
+    var showingSteps = false
     var folder = ""
     var agent = Agent.codex
     var draft = ""

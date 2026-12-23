@@ -70,6 +70,9 @@ extension Panel {
                     Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
                     Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
                 }
+                if store.hasTimeline(s) {
+                    Button(store.showingSteps ? "Reply":"Activity") {store.showingSteps.toggle()}.buttonStyle(Press()).help(store.showingSteps ? "Back to the conversation":"Every step this session took")
+                }
                 CopyMenu(store:store,session:s)
             }
             if let copy = store.workspace(for:s.folder) {
@@ -90,7 +93,7 @@ extension Panel {
                     Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
                 }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
-            SessionBody(store:store,s:s)
+            if store.showingSteps && store.hasTimeline(s) {StepsView(store:store,session:s)} else {SessionBody(store:store,s:s)}
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
             else if s.phase != .working && !store.stoppedAtLimit(s) { handOffMenu(s) }
             if s.agent.canReply && s.resumable {
