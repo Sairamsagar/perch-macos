@@ -35,6 +35,8 @@ final class MotionProbe:NSObject {
         app.store.sessions = (0..<150).map { i in
             Session(agent:Agent.allCases[i%Agent.allCases.count],folder:"/Projects/Orchard",title:"Gallery keyboard navigation",tokens:351+i,phase:i == 0 ? .working:.idle)
         }
+        // Where a refresh reads them, so opening a page keeps the samples.
+        app.store.disk = app.store.sessions
         app.store.reading = false
         app.store.hoverDelay = 0.5
         if CommandLine.arguments.contains("--displays") { testDisplays();return }
