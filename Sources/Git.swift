@@ -16,17 +16,22 @@ enum Git {
         guard ["diff","status","merge-tree"].contains(arguments.first) else {return run(arguments,[:],input)}
         // These three also run filters and merge drivers. One that the project itself names is
         // switched off. The user's own, such as Git LFS, keep working.
-        guard let listed = names(run(["config","--show-scope","--includes","--name-only","-z","--list"],[:],nil)) else {return nil}
-        return run(arguments,silenced(listed),input)
+        guard let listed = run(["config","--show-scope","--includes","--name-only","-z","--list"],[:],nil),listed.status == 0,!listed.truncated,
+              let off = silenced(listed.output) else {return nil}
+        return run(arguments,off,input)
     }
     /// Settings that switch off the programs a repository's own config names. `listed` has scopes and names in turn.
-    static func silenced(_ listed: [String]) -> [String:String] {
-        var off = [(String,String)](), seen = Set<String>()
-        for index in stride(from:0,to:listed.count-1,by:2) where ["local","worktree"].contains(listed[index]) {
-            let name = listed[index+1]
-            guard let kind = ["filter.","merge."].first(where:name.hasPrefix),let dot = name.lastIndex(of:"."),name.distance(from:name.startIndex,to:dot) >= kind.count else {continue}
-            let driver = String(name[..<dot])
-            guard seen.insert(driver).inserted else {continue}
+    /// Nil when one can't be named exactly. This compares bytes, because Swift sees some different names as the same text.
+    static func silenced(_ listed: Data) -> [String:String]? {
+        let parts = listed.split(separator:0,omittingEmptySubsequences:false).map { Array($0) }
+        var off = [(String,String)](), seen = Set<[UInt8]>()
+        for index in stride(from:0,to:parts.count-1,by:2) where [Array("local".utf8),Array("worktree".utf8)].contains(parts[index]) {
+            let name = parts[index+1]
+            guard let kind = ["filter.","merge."].first(where:{ name.starts(with:$0.utf8) }) else {continue}
+            guard let dot = name.lastIndex(of:UInt8(ascii:".")),dot >= kind.utf8.count else {continue}
+            let bytes = Array(name[..<dot])
+            guard seen.insert(bytes).inserted else {continue}
+            guard let driver = String(validatingUTF8:bytes.map { CChar(bitPattern:$0) }+[0]) else {return nil}
             off += kind == "filter." ? [(driver+".clean",""),(driver+".process",""),(driver+".required","false")]:[(driver+".driver","false")]
         }
         guard !off.isEmpty else {return [:]}

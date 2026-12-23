@@ -4,6 +4,7 @@ import SwiftUI
 /// chat starts. In Terminal they ask about a new folder first. Started by an app
 /// they don't, so Perch asks.
 struct TrustAsk {
+    /// Where a link leads, so the answer is for the folder that was shown.
     let folder: String
     /// The project's own agent settings, as far as Perch can see them.
     var found = [String]()
@@ -11,6 +12,18 @@ struct TrustAsk {
 
     static let files = [".claude/settings.json",".claude/settings.local.json",".claude/agents",".claude/skills",".mcp.json",".codex/config.toml",".codex/hooks.json",
                         ".gemini/settings.json",".grok/settings.json",".cursor/mcp.json","opencode.json",".opencode",".amp/settings.json",".factory"]
+    /// Settings in the folder and in those above it, up to the top of the repository. Agents read them too.
+    static func settings(_ folder: String) -> [String] {
+        var out = [String](), place = URL(fileURLWithPath:folder), up = ""
+        for _ in 0..<40 {
+            out += files.filter { FileManager.default.fileExists(atPath:place.path+"/"+$0) }.map { up+$0 }
+            // Outside a repository only the folder itself counts.
+            if FileManager.default.fileExists(atPath:place.path+"/.git") {return out}
+            guard place.path != "/",place.path != home else {break}
+            place.deleteLastPathComponent();up += "../"
+        }
+        return out.filter { !$0.hasPrefix("../") }
+    }
 }
 
 extension Store {
@@ -19,9 +32,10 @@ extension Store {
         Remote.split(folder) != nil ? folder:URL(fileURLWithPath:settingsFolder(folder)).resolvingSymlinksInPath().path
     }
     func trusts(_ folder: String) -> Bool { local.trusted?.contains(trustKey(folder)) == true }
-    func trust(_ folder: String) {
-        guard !trusts(folder) else {return}
-        local.trusted = ((local.trusted ?? [])+[trustKey(folder)]).sorted()
+    func trust(_ folder: String) {keep(trusted:trustKey(folder))}
+    private func keep(trusted place: String) {
+        guard local.trusted?.contains(place) != true else {return}
+        local.trusted = ((local.trusted ?? [])+[place]).sorted()
         local.save()
     }
     func distrust(_ folder: String) {
@@ -31,16 +45,18 @@ extension Store {
     /// Runs the step now for a folder the user trusts. For any other folder it asks first.
     func trusting(_ folder: String,_ then: @escaping ()->Void) {
         guard !trusts(folder) else {return then()}
-        let place = settingsFolder(folder)
-        let found = Remote.split(folder) != nil ? []:TrustAsk.files.filter { FileManager.default.fileExists(atPath:place+"/"+$0) }
+        // Another question never takes the place of one that is about to be answered.
+        guard trustAsk == nil else {notice = "Answer the open question first.";return}
+        let place = trustKey(folder)
         notice = ""
-        trustAsk = TrustAsk(folder:place,found:found,then:then)
+        trustAsk = TrustAsk(folder:place,found:Remote.split(folder) != nil ? []:TrustAsk.settings(place),then:then)
     }
     func answerTrust(_ yes: Bool) {
         guard let ask = trustAsk else {return}
         trustAsk = nil
         guard yes else {notice = "Nothing was started.";return}
-        trust(ask.folder)
+        keep(trusted:ask.folder)
+        // When a link moved in the meantime, this asks again about the new place.
         ask.then()
         startTasks()
     }

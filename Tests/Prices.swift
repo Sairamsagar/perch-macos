@@ -239,6 +239,17 @@ func testTrust() throws {
     try files.createSymbolicLink(atPath:work+"/link",withDestinationPath:work+"/app-two")
     store.trust(work+"/link");try files.removeItem(atPath:work+"/link");try files.createSymbolicLink(atPath:work+"/link",withDestinationPath:work)
     check(!store.trusts(work+"/link"),"a link that leads elsewhere is asked about again")
+    // The answer is for the folder that was shown.
+    try files.removeItem(atPath:work+"/link");try files.createDirectory(atPath:work+"/shown",withIntermediateDirectories:true);try files.createDirectory(atPath:work+"/other",withIntermediateDirectories:true)
+    try files.createSymbolicLink(atPath:work+"/link",withDestinationPath:work+"/shown")
+    var went = 0;store.trusting(work+"/link") {went += 1}
+    check(store.trustAsk?.folder == work+"/shown","show where a link leads")
+    store.trusting(work+"/other") {went += 10};check(store.trustAsk?.folder == work+"/shown","a second question doesn't replace the first")
+    try files.removeItem(atPath:work+"/link");try files.createSymbolicLink(atPath:work+"/link",withDestinationPath:work+"/other")
+    store.answerTrust(true);check(went == 1 && store.trusts(work+"/shown") && !store.trusts(work+"/other") && !store.trusts(work+"/link"),"a link that moves meanwhile isn't trusted")
+    try files.createDirectory(atPath:work+"/app/sub/deep",withIntermediateDirectories:true);try write(work+"/app/.mcp.json","{}")
+    check(TrustAsk.settings(work+"/app/sub/deep") == ["../../.claude/settings.json","../../.mcp.json"] && TrustAsk.settings(work+"/other").isEmpty,"name settings higher in the repository too")
+    try files.removeItem(atPath:work+"/app/sub");try files.removeItem(atPath:work+"/app/.mcp.json")
     store.local.workspaces = [Workspace(project:work+"/app",source:work+"/app",path:work+"/copy",folder:work+"/copy",branch:"b",base:"c")]
     check(store.trusts(work+"/copy"),"a separate copy shares its project's answer");store.local.workspaces = nil
     store.review(author,by:.claude,files:changed)
@@ -254,11 +265,28 @@ func testTrust() throws {
     git(app,"config","filter.odd.clean",trap);git(app,"config","filter.odd.process",trap);git(app,"config","filter.odd.required","true");git(app,"config","merge.mine.driver",trap+" %A")
     try write(work+"/extra","[filter \"in.cluded\"]\n\tclean = \(trap)\n");git(app,"config","include.path",work+"/extra")
     try write(app+"/b","* filter=in.cluded\n");try write(app+"/a","two\n")
-    check(Git.silenced(["global","filter.lfs.clean","local","filter.in.cluded.clean","local","filter.in.cluded.process","worktree","merge.x=y.driver","local","filter.clean","local"]) ==
+    check(Git.silenced(Data((["global","filter.lfs.clean","local","filter.in.cluded.clean","local","filter.in.cluded.process","worktree","merge.x=y.driver","local","filter.clean"].joined(separator:"\0")+"\0").utf8)) ==
         ["GIT_CONFIG_COUNT":"4","GIT_CONFIG_KEY_0":"filter.in.cluded.clean","GIT_CONFIG_VALUE_0":"","GIT_CONFIG_KEY_1":"filter.in.cluded.process","GIT_CONFIG_VALUE_1":"","GIT_CONFIG_KEY_2":"filter.in.cluded.required","GIT_CONFIG_VALUE_2":"false","GIT_CONFIG_KEY_3":"merge.x=y.driver","GIT_CONFIG_VALUE_3":"false"],"switch off only what the project names")
     let shown = GitReader.read(app), seen = Workspaces.dirty(app)
     guard case .success(let set) = shown else {return check(false,"read the changes")}
     check(set.files.contains{$0.path == "a" && $0.lines.contains{$0.text == "two"}} && seen?.contains("a") == true && !files.fileExists(atPath:work+"/sprung"),"looking at changes starts none of the project's programs")
+    // Names that Swift would read as something else
+    let plain = try Data(contentsOf:URL(fileURLWithPath:app+"/.git/config"))
+    func trapped(_ name:[UInt8]) -> Data { Data("[filter \"".utf8)+Data(name)+Data("\"]\n\tclean = \(trap)\n\tprocess = \(trap)\n".utf8) }
+    let marked:[UInt8] = [0xCC,0x81,0x78], joined = Array("\u{e9}".utf8), apart = Array("e\u{301}".utf8)
+    try (plain+trapped(marked)+trapped(joined)+trapped(apart)).write(to:URL(fileURLWithPath:app+"/.git/config"))
+    for (index,name) in [marked,joined,apart].enumerated() {
+        try write(app+"/n\(index)","one\n");try (Data("n\(index) filter=".utf8)+Data(name)+Data([10])).write(to:URL(fileURLWithPath:app+"/.gitattributes"))
+        _ = Git.act(app,["-c","filter.x.clean=","add","-N","n\(index)"]);try? files.removeItem(atPath:work+"/sprung")
+        check(Workspaces.dirty(app)?.contains("n\(index)") == true && !files.fileExists(atPath:work+"/sprung"),"switch off a driver with an unusual name, \(index+1) of 3")
+        _ = Command.run(GitReader.binary!,["-C",app,"diff"],environment:[:],input:nil,seconds:20,limit:100_000)
+        check(files.fileExists(atPath:work+"/sprung"),"plain Git does start it");try files.removeItem(atPath:work+"/sprung")
+    }
+    try (plain+trapped([0xFF,0x61])).write(to:URL(fileURLWithPath:app+"/.git/config"))
+    check(Workspaces.dirty(app) == nil && !files.fileExists(atPath:work+"/sprung"),"stop when a driver can't be named")
+    try plain.write(to:URL(fileURLWithPath:app+"/.git/config"));git(app,"rm","--cached","-fq","n0","n1","n2")
+    for index in 0..<3 {try? files.removeItem(atPath:app+"/n\(index)")}
+    try write(app+"/.gitattributes","a filter=od=d.na\\ me merge=mine\n* filter=odd\n");try write(app+"/a","six\n")
     _ = Command.run(GitReader.binary!,["-C",app,"status","--porcelain"],environment:[:],input:nil,seconds:20,limit:100_000)
     check(files.fileExists(atPath:work+"/sprung"),"the same project does start them in plain Git")
     for name in ["filter.odd.clean","filter.odd.process","filter.odd.required","include.path"] {git(app,"config","--unset",name)}
