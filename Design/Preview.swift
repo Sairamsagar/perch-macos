@@ -30,7 +30,7 @@ extension AppController {
             ("Next",.next,.home), ("Providers",.providers,.home), ("Sessions",.sessions,.home), ("Usage",.usage,.home),
             ("Chat",.providers,.composer), ("Settings",.providers,.settings),
             ("Agent",.providers,.provider), ("Approval",.sessions,.approval), ("Compact",.providers,.home), ("Peek",.providers,.home), ("Review",.providers,.approval), ("Idle",.providers,.home), ("Changes",.sessions,.changes), ("Undo",.sessions,.changes), ("Tests",.sessions,.changes), ("Pull",.sessions,.changes), ("Merge",.sessions,.changes), ("Checked",.sessions,.detail), ("Separate",.sessions,.composer), ("Issue",.sessions,.composer), ("Job",.sessions,.composer), ("Jobs",.chats,.home), ("Handoff",.sessions,.composer), ("Limit",.sessions,.detail), ("Notes",.sessions,.changes), ("Linear",.sessions,.composer), ("Edit",.sessions,.approval), ("Resting",.providers,.home),
-            ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Setup",.providers,.setup)
+            ("Reach Settings",.providers,.settings), ("Reach Chat",.providers,.composer), ("Reach Sessions",.sessions,.home), ("Duo Accounts",.providers,.provider), ("Duo Chat",.providers,.composer), ("Board",.chats,.home), ("Tokens",.usage,.home), ("Cost Estimate",.sessions,.detail), ("Cost Exact",.sessions,.detail), ("Cost Sessions",.sessions,.home), ("Cost Provider",.usage,.provider), ("Setup",.providers,.setup)
         ]+UsageDesign.allCases.flatMap { [("Usage "+$0.rawValue,Page.usage,Screen.home),("Hard "+$0.rawValue,.usage,.home),("Duo "+$0.rawValue,.usage,.home),("Compact "+$0.rawValue,.usage,.home)] }
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
@@ -41,10 +41,15 @@ extension AppController {
             "codex":PlanReport(agent:.codex,plan:"ChatGPT Business Premium",windows:[PlanWindow(label:"5-hour",minutes:300,used:64,reset:Date(timeIntervalSinceNow:-hour)),PlanWindow(label:"Week",minutes:10080,used:0,reset:Date(timeIntervalSinceNow:160*hour)),PlanWindow(label:"5-hour · codex-mini-research-preview",minutes:0,used:12,reset:Date(timeIntervalSinceNow:hour))]),
             "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · five hour",minutes:0,used:80,reset:nil),PlanWindow(label:"Claude and GPT Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))])]
         let day = Calendar.current.startOfDay(for:.now)
+        func sampleRow(_ day: Date,_ agent: Agent,_ folder: String,_ session: String,_ model: String,_ usage: PromptUsage) -> UsageRow {
+            var row = UsageRow(day:day,agent:agent,folder:folder,session:session,model:model,usage:.zero)
+            row.add(Cost(usage,model:model,request:0))
+            return row
+        }
         store.usageRows = (0..<30).flatMap { back -> [UsageRow] in
             let date = Calendar.current.date(byAdding:.day,value:-back,to:day)!, size = [0,40,75,20,90,60,8][back%7]*10_000
-            return size == 0 ? []:[UsageRow(day:date,agent:.claude,folder:"/Projects/Fieldnotes",session:"a\(back)",model:"sample-model-b",usage:PromptUsage(input:size*9,cached:size*8,output:size/3)),
-                                  UsageRow(day:date,agent:.codex,folder:back%3 == 0 ? "/Projects/Orchard":"/Projects/Tide",session:"b\(back)",model:"sample-model-a",usage:PromptUsage(input:size*5,cached:size*4,output:size/4))]
+            return size == 0 ? []:[sampleRow(date,.claude,"/Projects/Fieldnotes","a\(back)","claude-opus-5-6",PromptUsage(input:size*9,cached:size*8,output:size/3,written:size*3/4)),
+                                  sampleRow(date,.codex,back%3 == 0 ? "/Projects/Orchard":"/Projects/Tide","b\(back)","gpt-6.2-sol",PromptUsage(input:size*5,cached:size*4,output:size/4))]
         }
         store.usageLoaded = .now
         store.local.budgets = [Budget(agent:.claude,limit:20,holds:true),Budget(folder:"/Projects/Fieldnotes",limit:2_000_000)]
@@ -123,6 +128,19 @@ extension AppController {
                     try? files.createSymbolicLink(atPath:shared+"/release-notes",withDestinationPath:claude+"/skills/release-notes")
                     files.createFile(atPath:claude+"/CLAUDE.md",contents:Data("Use small commits.\n".utf8))
                     files.createFile(atPath:store.setupHome+"/.claude.json",contents:Data(#"{"mcpServers":{"docs":{"type":"http","url":"https://docs.example.com/mcp"},"tickets":{"command":"tickets-mcp","env":{"TICKETS_KEY":"x"}},"files":{"type":"sse","url":"https://files.example.com/sse"}}}"#.utf8))
+                }
+                if name.hasPrefix("Cost") {
+                    // Real prices, sample tokens.
+                    UserDefaults.standard.set(name == "Cost Estimate",forKey:"costDetails")
+                    let exact = name == "Cost Exact", last = exact ? 1:0
+                    var split = Cost(PromptUsage(input:54_120_400,cached:52_310_000,output:412_300,written:1_640_000,longWritten:1_640_000),model:"claude-opus-5-6")
+                    split.reported = 33.04
+                    store.sessions[1].started = Date(timeIntervalSinceNow:-8040);store.sessions[1].tokens = split.counted;store.sessions[1].setCosts(split)
+                    let codex = Cost(PromptUsage(input:8_868_400,cached:8_606_900,output:41_200),model:"gpt-6.2-sol")
+                    store.sessions[0].model = "gpt-6.2-sol";store.sessions[0].tokens = codex.counted;store.sessions[0].setCosts(codex)
+                    store.sessions[0].last = "The arrow keys now move through the gallery.";store.sessions[1].last = "The sync queue keeps edits made offline."
+                    store.selected = store.sessions[last].id
+                    if name == "Cost Provider" {store.focusedAgent = .claude}
                 }
                 store.separate = name == "Separate"
                 store.workspaceName = "";store.chosenIssue = nil;store.jobDraft = nil;store.continuing = nil;store.pickingIssue = name == "Linear";store.draft = "";store.reviews = [:]

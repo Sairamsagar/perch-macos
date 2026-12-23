@@ -161,11 +161,30 @@ struct CostTable: View {
     }
 }
 
+/// The same split on one line. Tokens stand in when no price is known.
+struct CostLine: View {
+    let cost: Cost
+    var body: some View {
+        let usage = cost.usage, written = usage.written ?? 0, priced = cost.estimate > 0
+        let parts = [("Input",max(0,usage.input-usage.cached-written),cost.input),("Cache write",written,cost.write),("Cache read",usage.cached,cost.read),("Output",usage.output,cost.output)]
+        HStack(spacing:0) {
+            ForEach(parts,id:\.0) { name,tokens,amount in
+                VStack(alignment:.leading,spacing:2) {
+                    Text(name).foregroundStyle(muted)
+                    Text(priced ? money(amount,exact:true):tokens.formatted(.number.notation(.compactName))).monospacedDigit()
+                }.font(.system(size:11.5)).lineLimit(1).frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
+            }
+        }
+    }
+}
+
 struct CostView: View {
     let session: Session
     let cost: Cost
     /// Codex subagents keep sessions of their own.
     var children = [Session]()
+    /// Folded, the split takes one line and leaves room for the conversation.
+    @AppStorage("costDetails") private var open = false
 
     private var source: String {
         let name = session.agent.rawValue
@@ -186,16 +205,19 @@ struct CostView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
-            HStack(alignment:.firstTextBaseline) {
+            Button {open.toggle()} label:{HStack(alignment:.firstTextBaseline) {
                 Caption(cost.exact ? "Cost":"Estimated cost")
+                Image(systemName:open ? "chevron.up":"chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(muted)
                 Spacer()
                 if let hits = cost.usage.hitRate {
                     Text(hits.formatted(.percent.precision(.fractionLength(0)))+" of input reused").font(.caption).foregroundStyle(muted)
                 }
                 Text(cost.total.map { money($0,exact:cost.exact) } ?? "Unknown").font(.system(size:15,weight:.semibold)).monospacedDigit()
-            }
-            CostTable(cost:cost)
-            Text(notes).font(.caption2).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            }.contentShape(Rectangle())}.buttonStyle(.plain).help(open ? "Show less":"Show tokens and where the numbers come from")
+            if open {
+                CostTable(cost:cost)
+                Text(notes).font(.caption2).foregroundStyle(muted).fixedSize(horizontal:false,vertical:true)
+            } else {CostLine(cost:cost)}
         }.padding(10).surface(10)
     }
 }
