@@ -85,14 +85,14 @@ extension Store {
 
 /// A short account of unfinished work for another agent.
 enum Handoff {
-    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]?) -> String {
+    static func brief(_ session: Session,earlier: [String],files: [ChangedFile]?,fresh: Bool = false) -> String {
         // Chats keep messages in pairs: what was asked, then the answer.
         let asked = stride(from:0,to:earlier.count,by:2).map { earlier[$0] }.filter { $0 != session.title && !$0.isEmpty }.suffix(4)
         func short(_ text: String,_ limit: Int) -> String {
             let text = text.trimmingCharacters(in:.whitespacesAndNewlines)
             return text.count > limit ? text.prefix(limit)+"…":text
         }
-        var parts = ["Take over this task from \(session.agent.rawValue), which stopped"+(session.limited == true ? " at its plan limit.":".")]
+        var parts = [fresh ? "Continue this task. An earlier chat did the first part, and this is its summary.":"Take over this task from \(session.agent.rawValue), which stopped"+(session.limited == true ? " at its plan limit.":".")]
         if !asked.isEmpty {parts.append("Earlier requests:\n"+asked.map { "- "+short($0,400) }.joined(separator:"\n"))}
         parts.append("The latest request:\n"+short(session.title.isEmpty ? "[Describe the task]":session.title,4000))
         if !session.last.isEmpty && session.limited != true {parts.append("Its last reply:\n"+short(session.last,3000))}
@@ -112,7 +112,7 @@ extension Store {
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             var files = [ChangedFile]()
             if session.host == nil,case .success(let changes) = GitReader.read(session.folder,since:session.started) {files = changes.files}
-            let brief = Handoff.brief(session,earlier:earlier,files:session.host == nil ? files:nil)
+            let brief = Handoff.brief(session,earlier:earlier,files:session.host == nil ? files:nil,fresh:agent == session.agent)
             DispatchQueue.main.async {
                 guard let self,self.screen == .detail,self.selected == session.id else {return}
                 self.startNew(agent)

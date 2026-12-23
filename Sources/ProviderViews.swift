@@ -185,14 +185,15 @@ extension Panel {
             HStack(spacing:7) {
                 Caption("Provider")
                 Spacer()
-                Text(store.agent.rawValue).fontWeight(.semibold)
+                Text(store.rivals.count > 1 ? "\(store.rivals.count) agents":store.agent.rawValue).fontWeight(.semibold)
                 Dot(color:store.machine != nil || store.installed.contains(store.agent) ? mint:amber)
             }
             let installed = store.installed
             HStack(spacing:2) {
                 ForEach(store.machine == nil ? Agent.allCases:Remote.agents){ a in
-                    let selected = a == store.agent
+                    let selected = store.rivals.isEmpty ? a == store.agent:store.rivals.contains(a)
                     Button {
+                        if !store.rivals.isEmpty {if installed.contains(a) {store.toggleRival(a)};return}
                         store.agent = a
                         if !a.images {store.attachment = nil}
                         store.notice = ""
@@ -218,8 +219,8 @@ extension Panel {
             }
             }
             if let from = store.continuing {
-                Text("Takes over from \(from.rawValue) in the same folder. Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-            } else if store.machine == nil && store.fork == nil {
+                Text((from == store.agent ? "A fresh chat in the same folder. ":"Takes over from \(from.rawValue) in the same folder. ")+" Edit the summary below before you send it.").font(.callout).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
+            } else if store.machine == nil && store.fork == nil && store.rivals.isEmpty {
                 HStack(spacing:8) {
                     VStack(alignment:.leading,spacing:2) {
                         Text("Work in a separate copy").fontWeight(.medium)
@@ -232,6 +233,7 @@ extension Panel {
                     Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
+            RivalToggle(store:store)
             if let issue = store.chosenIssue {
                 HStack(spacing:7) {
                     Text(issue.label).font(.system(size:11.5,design:.monospaced)).foregroundStyle(mint)
@@ -240,8 +242,8 @@ extension Panel {
                     Glyph("xmark","Remove this issue") {store.dropIssue()}
                 }.font(.system(size:12)).padding(.leading,10).padding(.trailing,4).frame(height:32).surface(9)
             }
-            if store.machine == nil && store.fork == nil {JobEditor(store:store)}
-            if store.machine == nil && store.fork == nil && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
+            if store.machine == nil && store.fork == nil && store.rivals.isEmpty {JobEditor(store:store)}
+            if store.machine == nil && store.fork == nil && store.rivals.isEmpty && store.jobDraft == nil && store.chosenIssue == nil && store.continuing == nil {
                 HStack(spacing:8) {
                     Button("Start from an issue…") {store.pickingIssue = true}.buttonStyle(Press())
                     Button("Repeat on a schedule…") {store.jobDraft = Job(agent:store.agent,folder:store.folder,text:"")}.buttonStyle(Press())

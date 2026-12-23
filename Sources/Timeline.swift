@@ -47,7 +47,7 @@ struct TimelineStep: Identifiable, Equatable {
 }
 
 struct Timeline: Equatable {
-    static let mostSteps = 3000, mostBytes: UInt64 = 80_000_000, longest = 6000
+    static let mostSteps = 3000, mostBytes: UInt64 = 80_000_000, longest = 6000, longestMessage = 60_000
     var steps = [TimelineStep]()
     /// Earlier steps were left out.
     var cut = false
@@ -121,14 +121,14 @@ struct TimelineReader {
         let text = e.str("timestamp")
         return text.isEmpty ? nil:precise.date(from:text) ?? plain.date(from:text)
     }
-    private func short(_ text: String) -> String {
-        text.count > Timeline.longest ? String(text.prefix(Timeline.longest))+"…":text
+    private func short(_ text: String,_ limit: Int) -> String {
+        text.count > limit ? String(text.prefix(limit))+"…":text
     }
     private static func first(_ text: String) -> String {
         String((text.split(whereSeparator:\.isNewline).first { !$0.trimmingCharacters(in:.whitespaces).isEmpty } ?? "").prefix(300))
     }
     private func step(_ kind: TimelineStep.Kind,_ title: String,_ detail: String,_ time: Date?) -> TimelineStep {
-        TimelineStep(kind:kind,time:time,title:title.isEmpty ? "Step":Self.first(title),detail:short(detail),helper:helper)
+        TimelineStep(kind:kind,time:time,title:title.isEmpty ? "Step":Self.first(title),detail:short(detail,[.message,.reply].contains(kind) ? Timeline.longestMessage:Timeline.longest),helper:helper)
     }
 
     mutating func consume(_ e: JSON) {

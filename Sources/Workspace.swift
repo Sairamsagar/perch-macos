@@ -22,8 +22,17 @@ enum Workspaces {
     #else
     static let discard: (URL) throws->Void = {try FileManager.default.trashItem(at:$0,resultingItemURL:nil)}
     #endif
+    #if PERCH_TEST
+    /// Test parts run side by side and share the defaults, so each can have its own place.
+    static var place: String?
+    #endif
     static var home: String {
-        get {UserDefaults.standard.string(forKey:"workspaceFolder") ?? standard}
+        get {
+            #if PERCH_TEST
+            if let place {return place}
+            #endif
+            return UserDefaults.standard.string(forKey:"workspaceFolder") ?? standard
+        }
         set {UserDefaults.standard.set(newValue == standard ? nil:newValue,forKey:"workspaceFolder")}
     }
     static let standard = FileManager.default.homeDirectoryForCurrentUser.path+"/.perch/workspaces"

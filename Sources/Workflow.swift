@@ -82,6 +82,10 @@ struct LocalStateFile:Codable {
     /// Model and effort for each session, and the ones used last with each agent.
     var options: [String:ChatOptions]?
     var defaults: [String:ChatOptions]?
+    var names: [String:String]?
+    var pins: [String]?
+    var prompts: [SavedPrompt]?
+    var contests: [Contest]?
     /// Sessions whose latest turn only planned.
     var planned: [String]?
     #if PERCH_TEST

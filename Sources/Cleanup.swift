@@ -62,7 +62,7 @@ enum Cleanup {
 extension Store {
     /// Sessions that something in Perch still needs.
     var keptSessions: Set<String> {
-        var kept = Set(local.queue.map(\.session.id)+(local.tasks ?? []).map(\.session)+owned.values.map(\.id)+requests.map(\.sessionID)+(local.pulls ?? []).map(\.session))
+        var kept = Set(local.queue.map(\.session.id)+(local.tasks ?? []).map(\.session)+owned.values.map(\.id)+requests.map(\.sessionID)+(local.pulls ?? []).map(\.session)+(local.pins ?? [])+(local.contests ?? []).flatMap(\.entries))
         for session in sessions where session.status == .working || stoppedAtLimit(session) {kept.insert(session.id)}
         return kept
     }

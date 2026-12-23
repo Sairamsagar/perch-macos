@@ -286,3 +286,73 @@ func testChatWays() throws {
     check(wait {store.runs.isEmpty} && store.current?.phase == .failed,"refuse an id that looks like an option")
     check(RichText.read("# A\n\nText\nmore\n- one\n  - two\n1. x\n```sh\nls\n```\n---\n> q") == [.heading("A",1),.text("Text\nmore"),.item("•","one",0),.item("•","two",1),.item("1.","x",0),.code("ls"),.rule,.quote("q")],"lay out an agent's text")
 }
+
+func testChatTools() throws {
+    let files = FileManager.default
+    let top = files.temporaryDirectory.appendingPathComponent("perch-tools-"+UUID().uuidString).resolvingSymlinksInPath()
+    defer {try? files.removeItem(at:top);Agent.standIns = [:]}
+    let app = top.path+"/app"
+    try files.createDirectory(atPath:app,withIntermediateDirectories:true)
+    try "one\n".write(toFile:app+"/a.txt",atomically:true,encoding:.utf8)
+    check(sh(app,"init","-q") && sh(app,"add","-A") && sh(app,"commit","-qm","one"),"prepare a project for the chat tools")
+    func answer(_ id:String) -> String {"read line\necho two >> a.txt\necho '{\"type\":\"result\",\"session_id\":\"'\(id)'\",\"result\":\"done\"}'\n"}
+    Agent.standIns[.claude] = try standIn(top,"claude",answer("c$$"))
+    Agent.standIns[.codex] = try standIn(top,"codex","""
+    while read line; do case "$line" in
+    *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
+    *'"id":2,'*|*'"id":2}'*) echo two >> a.txt; echo '{"id":2,"result":{"thread":{"id":"t'$$'"},"model":"m"}}';;
+    *'"id":3,'*|*'"id":3}'*) echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;
+    esac; done
+
+    """)
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.separate = false;store.spaceID = nil;store.trust(app)
+
+    // Names and pins
+    var a = Session(id:"a",agent:.claude,folder:app,title:"First",phase:.finished), b = Session(id:"b",agent:.codex,folder:app,title:"Second",phase:.finished)
+    a.time = Date(timeIntervalSinceNow:-90);b.time = Date(timeIntervalSinceNow:-30)
+    store.sessions = [b,a]
+    store.rename(a,"  Checkout\n");store.pin(a)
+    check(store.name(a) == "Checkout" && store.pinnedFirst(store.sessions).map(\.id) == ["a","b"] && store.keptSessions.contains("a"),"name a session and keep it at the top, safe from cleanup")
+    store.move("a",to:Session(id:"a2",agent:.claude,folder:app))
+    check(store.local.names == ["a2":"Checkout"] && store.local.pins == ["a2"],"a new ID keeps the name and pin")
+    store.rename(Session(id:"a2",agent:.claude)," ");store.pin(Session(id:"a2",agent:.claude))
+    check(store.local.names?.isEmpty == true && store.local.pins?.isEmpty == true,"take a name and pin back")
+
+    // Saved messages
+    store.savePrompt("Review this\nin detail");store.savePrompt("Review this\nin detail ");store.savePrompt(" ")
+    check(store.local.prompts?.map(\.name) == ["Review this"],"save a message once")
+    store.draft = "";store.insert("Hello");store.insert("there");store.insert("x\ny")
+    check(store.draft == "Hello there\n\nx\ny","add a saved message to the draft")
+    store.local.messages["b"] = ["Older one","reply","Newer one","reply"]
+    check(store.recentMessages == ["Second","Newer one","Older one","First"],"list recent messages, newest first")
+
+    // Conversation and export
+    store.local.messages["b"] = ["Q1","A1","Q2","A2"]
+    check(store.keptMessages(b).map(\.detail) == ["Q1","A1","Q2","A2"],"show what Perch kept when there is no log")
+    var steps = [TimelineStep(kind:.message,title:"Fix",detail:"Fix it"),TimelineStep(kind:.command,title:"npm test",detail:"npm test"),TimelineStep(kind:.edit,title:"a.swift"),TimelineStep(kind:.reply,title:"Done",detail:"**Done**"),TimelineStep(kind:.reply,title:"x",detail:"helper text",helper:"Look")]
+    steps[1].failed = true;steps[2].path = "a.swift";steps[2].added = 3
+    let short = SavedChat.markdown(b,name:"My chat",steps:steps,all:false), long = SavedChat.markdown(b,name:nil,steps:steps,all:true)
+    check(short.hasPrefix("# My chat\n") && short.contains("## You\n\nFix it") && short.contains("## Codex\n\n**Done**") && !short.contains("npm test") && !short.contains("helper"),"save a conversation as Markdown")
+    check(long.hasPrefix("# Second\n") && long.contains("- Command: `npm test`, failed\n- Edit: `a.swift` (+3 −0)") && long.contains("- Look: Reply: `x`"),"save every step when asked")
+    check(SavedChat.filename("a/b:c\nd.") == "a-b-c-d.md","make a safe file name")
+
+    // A fresh start
+    let fresh = Handoff.brief(b,earlier:["Q1","A1"],files:[],fresh:true)
+    check(fresh.hasPrefix("Continue this task.") && fresh.contains("Q1") && fresh.contains("Second") && !fresh.contains("Take over"),"a fresh chat gets a summary of the old one")
+
+    // Several agents
+    Workspaces.place = top.path+"/copies"
+    defer {Workspaces.place = nil}
+    store.sessions = [];store.startNew(.claude);store.folder = app;store.rivals = [.claude]
+    store.toggleRival(.codex);store.toggleRival(.claude)
+    check(store.rivals == [.codex] && store.agent == .codex,"the chat follows the chosen agents")
+    store.toggleRival(.claude);store.draft = "Add two";store.send()
+    check(wait {store.screen == .contest && store.runs.isEmpty && store.contest?.entries.count == 2},"give one task to two agents")
+    let entries = store.contest.map { made in made.entries.compactMap { id in store.sessions.first { $0.id == id } } } ?? []
+    check(entries.count == 2 && Set(entries.map(\.agent)) == [.claude,.codex] && Set(entries.map(\.folder)).count == 2 && entries.allSatisfy { store.workspace(for:$0.folder) != nil && store.contest(of:$0) != nil },"each agent has its own copy and stays in the comparison")
+    check((try? String(contentsOfFile:app+"/a.txt",encoding:.utf8)) == "one\n" && entries.allSatisfy { (try? String(contentsOfFile:$0.folder+"/a.txt",encoding:.utf8)) == "one\ntwo\n" },"the project itself stays as it was")
+    let plain = top.path+"/plain"
+    try files.createDirectory(atPath:plain,withIntermediateDirectories:true);store.trust(plain)
+    store.startNew(.claude);store.folder = plain;store.rivals = [.claude,.codex];store.draft = "x";store.send()
+    check(wait {!store.preparing} && store.notice.contains("needs a Git project") && store.local.contests?.count == 1,"say why no agent could start")
+}

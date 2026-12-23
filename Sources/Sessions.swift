@@ -1,14 +1,17 @@
 import SwiftUI
 struct SessionRow:View {
     let s:Session
+    var name:String? = nil
+    var pinned = false
     @LocalState private var hover = false
     var body:some View {
         HStack(spacing:11) {
             AgentIcon(agent:s.agent)
             VStack(alignment:.leading,spacing:5) {
                 HStack(spacing:6) {
-                    Text(s.project).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                    Text(s.agent.rawValue+(s.host.map { " on "+Machine(host:$0).title } ?? "")).font(.caption).foregroundStyle(muted).lineLimit(1)
+                    if pinned {Image(systemName:"pin.fill").font(.system(size:9)).foregroundStyle(mint).accessibilityLabel("Pinned")}
+                    Text(verbatim:name ?? s.project).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    Text((name == nil ? "":s.project+" · ")+s.agent.rawValue+(s.host.map { " on "+Machine(host:$0).title } ?? "")).font(.caption).foregroundStyle(muted).lineLimit(1)
                     Spacer()
                     if s.status == .working { Dot();Text("Working").foregroundStyle(mint).font(.caption) }
                     else { ActivityAge(date:s.time).font(.caption).foregroundStyle(muted).lineLimit(1) }
@@ -38,11 +41,11 @@ struct SessionList:View {
         }
     }
     var body:some View {
-        let filtered = store.sessions.filter { s in
+        let filtered = store.pinnedFirst(store.sessions.filter { s in
             store.shows(s) &&
             (store.providerFilter == nil || s.agent == store.providerFilter) &&
-            (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary).localizedCaseInsensitiveContains(store.query))
-        }
+            (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary+" "+(store.name(s) ?? "")).localizedCaseInsensitiveContains(store.query))
+        })
         HStack(spacing:7) {
             Image(systemName:"magnifyingglass").foregroundStyle(muted)
             TextField("Search sessions",text:$store.query).textFieldStyle(.plain).onSubmit(searchInside)
@@ -83,10 +86,10 @@ struct SessionList:View {
                     ForEach(filtered) { s in
                         Button {store.selected = s.id;store.screen = .detail;store.notice = ""} label:{
                             VStack(alignment:.leading,spacing:4) {
-                                SessionRow(s:s)
+                                SessionRow(s:s,name:store.name(s),pinned:store.isPinned(s))
                                 if searched == store.query,let text = hits[s.id] {Text(verbatim:text).font(.system(size:11.5)).foregroundStyle(mint).lineLimit(2).padding(.horizontal,11)}
                             }
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).contextMenu {Button(store.isPinned(s) ? "Unpin":"Pin to the top") {store.pin(s)}}
                         #if PERCH_MOTION
                         .onAppear {MotionProbe.probe?.visibleRows.insert(s.id)}
                         #endif

@@ -60,7 +60,10 @@ extension Panel {
             HStack {
                 AgentIcon(agent:s.agent)
                 VStack(alignment:.leading) {
-                    Text(s.project).font(.headline).lineLimit(1)
+                    HStack(spacing:5) {
+                        if store.isPinned(s) {Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(mint)}
+                        Text(verbatim:store.name(s) ?? s.project).font(.headline).lineLimit(1)
+                    }
                     Text(s.folder).font(.caption).foregroundStyle(muted).lineLimit(1).truncationMode(.middle).help(s.folder)
                 }
                 Spacer()
@@ -70,10 +73,18 @@ extension Panel {
                     Glyph("macwindow","Go to the window running this session") {store.jump(s)}.disabled(store.jumping)
                     Glyph("folder","Open project") { NSWorkspace.shared.open(URL(fileURLWithPath:s.folder)) }
                 }
-                if store.hasTimeline(s) {
-                    Button(store.showingSteps ? "Reply":"Activity") {store.showingSteps.toggle()}.buttonStyle(Press()).help(store.showingSteps ? "Back to the conversation":"Every step this session took")
-                }
                 CopyMenu(store:store,session:s)
+                SessionMenu(store:store,session:s,naming:$naming)
+            }
+            if naming {RenameField(store:store,session:s,naming:$naming).id(s.id)}
+            HStack(spacing:5) {
+                ForEach(DetailTab.allCases,id:\.self) { tab in
+                    if tab != .steps || store.hasTimeline(s) {Button(tab.rawValue) {store.detailTab = tab}.buttonStyle(Press(primary:store.detailTab == tab)).help(tab.hint)}
+                }
+                Spacer(minLength:4)
+                if let contest = store.contest(of:s) {
+                    Button("Compare \(contest.entries.count) agents") {store.contestID = contest.id;store.screen = .contest}.buttonStyle(Press())
+                }
             }
             if let copy = store.workspace(for:s.folder) {
                 HStack(spacing:8) {
@@ -100,7 +111,18 @@ extension Panel {
                     Button("Carry out the plan") {store.carryOut(s)}.buttonStyle(Press(primary:true)).disabled(!store.reachable(s.agent,s.host))
                 }.padding(10).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
-            if store.showingSteps && store.hasTimeline(s) {StepsView(store:store,session:s)} else {SessionBody(store:store,s:s)}
+            if s.contextFull && s.phase != .working && s.agent.canReply && !store.stoppedAtLimit(s) {
+                HStack(spacing:8) {
+                    Text("This chat is long: \(s.contextText ?? "its context is nearly full"). A fresh one with a summary costs less and forgets less.").font(.system(size:12)).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:4)
+                    Button("Start fresh") {store.handOff(s,to:s.agent)}.buttonStyle(Press())
+                }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+            }
+            switch store.detailTab {
+            case .steps where store.hasTimeline(s): StepsView(store:store,session:s)
+            case .conversation: ConversationView(store:store,session:s)
+            default: SessionBody(store:store,s:s)
+            }
             if let run = store.active { Button("Stop agent") {run.finish(.stopped)}.buttonStyle(Press()) }
             else if s.phase != .working && !store.stoppedAtLimit(s) { handOffMenu(s) }
             if s.agent.canReply && s.resumable {
@@ -132,6 +154,7 @@ extension Panel {
                     Glyph("paperclip","Attach a screenshot") { if let u = store.pick() { store.attachment = u } }
                     Glyph("doc.on.clipboard","Paste screenshot"){if !store.pasteImage(){store.notice = "No image on clipboard"}}
                 }
+                PromptMenu(store:store)
                 if let file = store.attachment {
                     Text(file.lastPathComponent).lineLimit(1).font(.caption)
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
@@ -142,7 +165,7 @@ extension Panel {
                 if store.screen == .detail,store.steering(store.current) != nil {
                     Button("Send now  ⇧⌘↵") {store.steer()}.keyboardShortcut(.return,modifiers:[.command,.shift]).buttonStyle(Press()).disabled(locked).help("The agent reads it before its next step")
                 }
-                if store.screen == .composer && job == nil && store.machine == nil && store.fork == nil {
+                if store.screen == .composer && job == nil && store.machine == nil && store.fork == nil && store.rivals.isEmpty {
                     Button(store.editingTask == nil ? "Add to tasks":"Save task") {store.addTask()}.buttonStyle(Press())
                         .disabled(store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         .help("Perch starts it when there is room on the board")

@@ -33,7 +33,7 @@ struct Listener: Identifiable {
 enum Page: String, CaseIterable {
     case next = "Next", sessions = "Sessions", providers = "Providers", inbox = "Inbox", chats = "Tasks", usage = "Usage", ports = "Servers", simulator = "Simulator", compare = "Compare"
 }
-enum Screen { case home, settings, composer, detail, approval, provider, changes, setup }
+enum Screen { case home, settings, composer, detail, approval, provider, changes, setup, contest }
 
 @Observable final class Store {
     var local = LocalStateFile.read()
@@ -263,9 +263,11 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var sessions = [Session]()
     var requests = [Request]()
     var listeners = [Listener]()
-    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {showingSteps = false}}}
-    /// The open session shows its steps instead of the conversation.
-    var showingSteps = false
+    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {detailTab = .latest}}}
+    var detailTab = DetailTab.latest
+    /// Agents that get the same new task. Empty for a normal chat.
+    var rivals = [Agent]()
+    var contestID: UUID?
     var folder = ""
     var agent = Agent.codex
     var draft = ""
@@ -580,7 +582,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func goHome() {
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
-        also = [];planFirst = false;fork = nil
+        also = [];planFirst = false;fork = nil;rivals = []
     }
     func pick(_ directory:Bool = false) -> URL? {
         choosing = true
@@ -616,6 +618,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             guard fork.session.folder == project,fork.session.agent == kind else {notice = "A fork stays with its agent and folder.";return}
             launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return
         }
+        if old == nil && rivals.count > 1 {startContest(text);return}
         if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,options:composed);return}
         launch(kind,project,text,attachment,old,foreground:true,options:old.map(nextOptions) ?? composed)
     }
@@ -651,11 +654,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         let update = { [weak self,weak run] in
             guard let self,let run else { return }
             if let previous = self.owned[key]?.id,previous != run.session.id {
-                if self.selected == previous {self.selected = run.session.id}
-                if let issue = self.local.issues?.removeValue(forKey:previous) {self.link(issue,to:run.session.id)}
-                if let options = self.local.options?.removeValue(forKey:previous) {self.setOptions(options,for:run.session.id)}
-                for i in (self.local.tasks ?? []).indices where self.local.tasks?[i].session == previous {self.local.tasks?[i].session = run.session.id;self.local.save()}
-                for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
+                self.move(previous,to:run.session)
             }
             self.owned[key] = run.session
             self.merge()

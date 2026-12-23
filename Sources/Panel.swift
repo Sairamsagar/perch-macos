@@ -35,6 +35,7 @@ struct Panel:View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @LocalState var split:CGFloat = 0.5
     @LocalState var difference = false
+    @LocalState var naming = false
     var body:some View {
         let reviewing = store.screen == .approval
         let dashboard = store.screen == .home || reviewing
@@ -72,6 +73,9 @@ struct Panel:View {
                                 else {empty("clock","Session unavailable","Return to Sessions to choose another one.")}
                             }
                             if store.screen == .setup {SetupView(store:store)}
+                            if store.screen == .contest {
+                                if let contest = store.contest {ContestView(store:store,contest:contest)} else {empty("clock","Comparison unavailable","Return to Sessions to choose a chat.")}
+                            }
                             if store.screen == .provider,let a = store.focusedAgent {
                                 ProviderDetails(store:store,agent:a).id(a)
                                     .environment(\.activityClock,visible && store.page == .usage ? playback:nil)
@@ -119,6 +123,7 @@ struct Panel:View {
         .onChange(of:read.map { ReadMark(id:$0.id,time:$0.time) }) { _, mark in
             if mark != nil,let read {store.markReviewed([read])}
         }
+        .onChange(of:store.selected) {naming = false}
         .onDisappear { if layout.expanded { playback.setAgeUpdates(false) } }
     }
     private func bar(review:Bool)->some View {
@@ -173,6 +178,7 @@ struct Panel:View {
         case .provider:return store.focusedAgent?.rawValue ?? "Provider"
         case .detail:return store.current?.agent.rawValue ?? "Session"
         case .approval:return "Review request"
+        case .contest:return "Compare agents"
         case .changes:return "Changes · "+(store.current?.project ?? "")
         case .home:return store.page.rawValue
         }
