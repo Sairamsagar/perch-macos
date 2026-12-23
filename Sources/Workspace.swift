@@ -192,7 +192,7 @@ extension Store {
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
     /// With `started`, the chat begins without taking over the screen and reports back.
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
         if started == nil {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"
@@ -209,11 +209,11 @@ extension Store {
                     self.local.workspaces = [made.workspace]+(self.local.workspaces ?? [])
                     self.local.save()
                     if let started {
-                        started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false)))
+                        started(.success(self.launch(kind,made.workspace.folder,text,image,nil,foreground:false,options:options)))
                         return
                     }
                     self.workspaceName = ""
-                    self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer)
+                    self.launch(kind,made.workspace.folder,text,image,nil,foreground:self.screen == .composer,options:options)
                     UserDefaults.standard.set(project,forKey:"project")
                     if made.copied > 0 {self.notice = "Copied \(made.copied) file"+(made.copied == 1 ? "":"s")+" from .worktreeinclude"}
                 }

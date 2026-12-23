@@ -128,6 +128,7 @@ extension Panel {
                     Text(file.lastPathComponent).lineLimit(1).font(.caption)
                     Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
                 }
+                ModelMenu(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)
                 Spacer()
                 if store.screen == .composer && job == nil && store.machine == nil {
                     Button(store.editingTask == nil ? "Add to tasks":"Save task") {store.addTask()}.buttonStyle(Press())

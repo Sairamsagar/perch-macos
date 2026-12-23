@@ -16,6 +16,7 @@ struct Job: Identifiable, Codable, Equatable {
     /// Runs due before this time are settled.
     var settled = Date()
     var note = ""
+    var options: ChatOptions?
 
     static let latest = 6*3600.0
 
@@ -43,7 +44,7 @@ struct Job: Identifiable, Codable, Equatable {
 extension Store {
     func saveJob() {
         guard var job = jobDraft else {return}
-        job.agent = agent;job.folder = folder;job.separate = separate
+        job.agent = agent;job.folder = folder;job.separate = separate;job.options = usualOptions(agent)
         job.text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         job.settled = Date();job.note = "";job.enabled = true
         guard !job.text.isEmpty,!job.folder.isEmpty,!job.days.isEmpty else {return}
@@ -56,7 +57,7 @@ extension Store {
     }
     func edit(_ job: Job) {
         startNew(job.agent)
-        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job
+        folder = job.folder;draft = job.text;separate = job.separate;jobDraft = job;options = job.options ?? ChatOptions()
     }
     func update(_ job: Job) {
         guard let index = local.jobs?.firstIndex(where:{ $0.id == job.id }) else {return}
@@ -108,14 +109,14 @@ extension Store {
         }
         if job.separate {
             let id = job.id, title = job.title
-            startSeparate(job.agent,job.folder,job.text,nil,name:title) { [weak self] result in
+            startSeparate(job.agent,job.folder,job.text,nil,name:title,options:job.options) { [weak self] result in
                 switch result {
                 case .success(let run): self?.jobRuns[id] = run?.key
                 case .failure(let failure): self?.card("Recurring job skipped",title+"\n"+failure.message,expand:false)
                 }
             }
         }
-        else {jobRuns[job.id] = launch(job.agent,job.folder,job.text,nil,nil,foreground:false)?.key}
+        else {jobRuns[job.id] = launch(job.agent,job.folder,job.text,nil,nil,foreground:false,options:job.options)?.key}
     }
 
     func scheduleJobs() {

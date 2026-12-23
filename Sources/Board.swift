@@ -15,6 +15,7 @@ struct BoardTask: Identifiable, Codable, Equatable {
     var session = ""
     /// Why it hasn't started, or why it couldn't.
     var note = ""
+    var options: ChatOptions?
 
     var title: String { issue?.title ?? text.split(whereSeparator:\.isNewline).first.map(String.init) ?? "Task" }
 }
@@ -53,6 +54,7 @@ extension Store {
         guard !text.isEmpty,!folder.isEmpty else {return}
         guard trusts(folder) else {trusting(folder) { [weak self] in self?.addTask() };return}
         var task = BoardTask(agent:agent,folder:folder,text:text,image:attachment,separate:separate && continuing == nil,issue:chosenIssue)
+        task.options = usualOptions(agent)
         var all = local.tasks ?? []
         if let editingTask,let index = all.firstIndex(where:{ $0.id == editingTask && $0.started == nil }) {
             task.id = editingTask;task.created = all[index].created
@@ -65,7 +67,7 @@ extension Store {
     func edit(_ task: BoardTask) {
         startNew(task.agent)
         folder = task.folder;draft = task.text;attachment = task.image;separate = task.separate
-        chosenIssue = task.issue;editingTask = task.id
+        chosenIssue = task.issue;editingTask = task.id;options = task.options ?? ChatOptions()
     }
     func removeTask(_ task: BoardTask) {
         local.tasks?.removeAll { $0.id == task.id };local.save()
@@ -138,8 +140,8 @@ extension Store {
             }
             self.local.save()
         }
-        if task.separate {startSeparate(task.agent,task.folder,task.text,task.image,name:task.title,started:started)}
-        else {started(.success(launch(task.agent,task.folder,task.text,task.image,nil,foreground:false)))}
+        if task.separate {startSeparate(task.agent,task.folder,task.text,task.image,name:task.title,options:task.options,started:started)}
+        else {started(.success(launch(task.agent,task.folder,task.text,task.image,nil,foreground:false,options:task.options)))}
     }
 }
 

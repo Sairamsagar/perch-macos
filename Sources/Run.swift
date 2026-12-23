@@ -48,12 +48,14 @@ final class Run {
     private let resume: String?
     /// A reviewer. It can read the project and change nothing.
     private let reading: Bool
+    let options: ChatOptions
     private var process: Process?
     private var errors = Data()
     private var diffs = [String:[JSON]]()
     private var ended = false
     private var refreshScheduled = false
-    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false, account:String? = nil) {
+    init(agent:Agent, folder:String, prompt:String, image: URL? = nil, resume:String? = nil, reading:Bool = false, options:ChatOptions = ChatOptions(), account:String? = nil) {
+        self.options = options
         self.reading = reading
         self.prompt = prompt; self.image = image; self.resume = resume
         session = Session(id:resume ?? UUID().uuidString, agent:agent, account:account, folder:folder, title:prompt, phase:.working)
@@ -99,6 +101,8 @@ final class Run {
         case .claude:
             var args = ["--print","--verbose","--input-format","stream-json","--output-format","stream-json","--permission-mode","default","--permission-prompt-tool","stdio"]
             if let resume {args += ["--resume",resume]}
+            if let model = ChatOptions.valid(options.model) {args += ["--model",model]}
+            if let effort = ChatOptions.valid(options.effort) {args += ["--effort",effort]}
             // A reviewer only reads, so the project's own hooks stay out of it too.
             if reading {args += ["--tools","Read,Grep,Glob","--strict-mcp-config","--no-session-persistence","--setting-sources","user"]}
             p.arguments = args
@@ -293,6 +297,7 @@ final class Run {
                 send(["method":"initialized"])
                 var config:JSON = ["cwd":Remote.path(session.folder),"approvalPolicy":"on-request","sandbox":"workspace-write"]
                 if reading { config["approvalPolicy"] = "never"; config["sandbox"] = "read-only"; config["ephemeral"] = true }
+                if let model = options.model { config["model"] = model }
                 if let resume { config["threadId"] = resume; config["excludeTurns"] = true }
                 send(["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config])
             case 2:
@@ -302,7 +307,9 @@ final class Run {
                 session.model = result.str("model")
                 var parts: [JSON] = [["type":"text","text":prompt]]
                 if let image { parts.append(["type":"localImage","path":image.path]) }
-                send(["id":3,"method":"turn/start","params":["threadId":thread,"input":parts] as JSON])
+                var turn:JSON = ["threadId":thread,"input":parts]
+                if let effort = options.effort { turn["effort"] = effort }
+                send(["id":3,"method":"turn/start","params":turn])
             default: break
             }
             return

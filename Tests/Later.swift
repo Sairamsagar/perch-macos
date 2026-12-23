@@ -117,3 +117,49 @@ func testBatchSix() throws {
     if let space = store.local.spaces?.first {store.spaceID = space.id;store.remove(space)}
     check(store.space == nil && store.spaceID == nil && store.projects().count == 2,"removing a space keeps its projects")
 }
+
+/// A stand-in CLI that writes down its arguments and what it is sent, then answers each message with a script's lines.
+func standIn(_ top:URL,_ name:String,_ body:String) throws -> String {
+    let url = top.appendingPathComponent(name)
+    try ("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '\(top.path)/\(name).args'\n"+body).write(to:url,atomically:true,encoding:.utf8)
+    try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:url.path)
+    return url.path
+}
+
+func testChatOptions() throws {
+    let files = FileManager.default
+    let top = files.temporaryDirectory.appendingPathComponent("perch-options-"+UUID().uuidString).resolvingSymlinksInPath()
+    defer {try? files.removeItem(at:top);Agent.standIns = [:]}
+    let shop = top.path+"/shop"
+    try files.createDirectory(atPath:shop,withIntermediateDirectories:true)
+    func read(_ name:String) -> String { (try? String(contentsOfFile:top.path+"/"+name,encoding:.utf8)) ?? "" }
+
+    let claude = ModelList.parse(.claude,["response":["models":[["value":"default","displayName":"Default","supportedEffortLevels":["low","max"]],["value":"opus","displayName":"Opus"],["value":"--evil"]]]])
+    check(claude.map(\.id) == ["default","opus"] && claude[0].standard && claude[0].efforts == ["low","max"],"list Claude Code's models")
+    let codex = ModelList.parse(.codex,["result":["data":[["model":"gpt-x","displayName":"X","isDefault":true,"supportedReasoningEfforts":[["reasoningEffort":"high"]]],["model":"old","hidden":true]]]])
+    check(codex == [ModelChoice(id:"gpt-x",name:"X",efforts:["high"],standard:true)],"list Codex's models without hidden ones")
+    check(ChatOptions.valid("opus[1m]") != nil && ChatOptions.valid("a b") == nil && ChatOptions.valid("-x") == nil && ChatOptions.valid("$(id)") == nil,"a model name can't add to the command")
+
+    Agent.standIns[.claude] = try standIn(top,"claude","while read line; do printf '%s\\n' \"$line\" >> '\(top.path)/claude.in'\necho '{\"type\":\"result\",\"session_id\":\"c1\",\"result\":\"done\"}'; done\n")
+    Agent.standIns[.codex] = try standIn(top,"codex","""
+    while read line; do printf '%s\\n' "$line" >> '\(top.path)/codex.in'
+    case "$line" in
+    *'"id":1,'*|*'"id":1}'*) echo '{"id":1,"result":{}}';;
+    *'"id":2,'*|*'"id":2}'*) echo '{"id":2,"result":{"thread":{"id":"t1"},"model":"m"}}';;
+    *'"id":3,'*|*'"id":3}'*) echo '{"id":3,"result":{"turn":{"id":"u1"}}}'; echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';;
+    esac; done
+
+    """)
+    let store = Store();store.local = LocalStateFile();store.alerts = false;store.trust(shop)
+    store.startNew(.claude);store.folder = shop;store.separate = false;store.draft = "Hello"
+    store.options = ChatOptions(model:"opus",effort:"high")
+    store.send()
+    check(wait {store.runs.isEmpty} && read("claude.args").contains("--model opus --effort high") && store.options(for:"c1") == ChatOptions(model:"opus",effort:"high"),"start a chat with its model and effort, and keep them with the session")
+    store.selected = "c1";store.screen = .detail
+    store.options.model = "haiku";store.draft = "More";store.send()
+    check(wait {store.runs.isEmpty} && read("claude.args").split(separator:"\n").last?.contains("--resume c1 --model haiku --effort high") == true && store.usualOptions(.claude)?.model == "opus","change them for one session's next message")
+    store.startNew(.codex);store.folder = shop;store.options = ChatOptions(model:"gpt-x",effort:"low");store.draft = "Hi";store.send()
+    check(wait {store.runs.isEmpty} && read("codex.in").contains(#""model":"gpt-x""#) && read("codex.in").contains(#""effort":"low""#),"tell Codex too")
+    store.local.options = nil;store.startNew(.codex);store.options = ChatOptions();store.draft = "Hi";store.send()
+    check(wait {store.runs.isEmpty} && !(read("codex.in").split(separator:"\n").last?.contains("effort") ?? true) && store.options(for:"t1") == ChatOptions(),"without a choice the CLI's own settings apply")
+}

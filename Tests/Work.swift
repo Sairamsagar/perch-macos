@@ -115,7 +115,7 @@ let agentStandIn = work.appendingPathComponent("claude-stand-in")
 try Data("#!/bin/sh\nread line\nn=$(($(cat count)+1)); [ -f idle ] || echo $n > count\nprintf '%s\\n' \"$line\" >> '\(work.path)/sent'\necho '{\"type\":\"result\",\"session_id\":\"loop\",\"result\":\"done\"}'\n".utf8).write(to:agentStandIn)
 try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:agentStandIn.path)
 Agent.standIns[.claude] = agentStandIn.path
-let looping = Store()
+let looping = Store();looping.restorePoints = true
 looping.local = LocalStateFile();looping.alerts = false;looping.trust(fixRepo.path)
 looping.setCheck(fixRepo.path,ProjectCheck(command:"test $(cat count) -ge 3",enabled:true,tries:3))
 looping.launch(.claude,fixRepo.path,"Count to three",nil,nil,foreground:true)

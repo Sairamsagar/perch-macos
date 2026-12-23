@@ -304,6 +304,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var spaceID = UserDefaults.standard.string(forKey:"space").flatMap(UUID.init) {
         didSet {UserDefaults.standard.set(spaceID?.uuidString,forKey:"space")}
     }
+    /// The models each CLI offers, asked once.
+    var models = [Agent:[ModelChoice]]()
+    var loadingModels = Set<Agent>()
     /// The list of old sessions to put away.
     var cleaning = false
     var show: (Bool)->Void = { _ in }
@@ -603,13 +606,13 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName);return}
         launch(kind,project,text,attachment,old,foreground:true)
     }
-    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false) -> Run? {
+    @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil) -> Run? {
         let host = Remote.split(project)?.host
         guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
         // Every way in asks before this. A follow-up continues a chat that already ran here.
         guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
         // A follow-up stays with the account that has the conversation.
-        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,account:old != nil ? old?.account:host == nil ? account(kind,in:project)?.folder:nil)
+        let run = Run(agent:kind,folder:project,prompt:text,image:image,resume:old?.id,options:options ?? (old.map { self.options(for:$0.id) } ?? usualOptions(kind)) ?? ChatOptions(),account:old != nil ? old?.account:host == nil ? account(kind,in:project)?.folder:nil)
         if let old,!correction {
             checkProcesses.removeValue(forKey:old.id)?.stop()
             checkRuns[old.id] = nil;checksSent[old.id] = nil
@@ -617,6 +620,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if old == nil && foreground && host == nil { UserDefaults.standard.set(project,forKey:"project") }
         let key = run.key
         runs[key] = run
+        if old == nil {setOptions(run.options,for:run.session.id)}
         if foreground {
             selected = run.session.id
             draft = ""; attachment = nil; notice = ""; screen = .detail
@@ -633,6 +637,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if let previous = self.owned[key]?.id,previous != run.session.id {
                 if self.selected == previous {self.selected = run.session.id}
                 if let issue = self.local.issues?.removeValue(forKey:previous) {self.link(issue,to:run.session.id)}
+                if let options = self.local.options?.removeValue(forKey:previous) {self.setOptions(options,for:run.session.id)}
                 for i in (self.local.tasks ?? []).indices where self.local.tasks?[i].session == previous {self.local.tasks?[i].session = run.session.id;self.local.save()}
                 for i in self.local.queue.indices where self.local.queue[i].session.id == previous { self.local.queue[i].session = run.session }
             }

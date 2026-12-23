@@ -79,6 +79,9 @@ struct LocalStateFile:Codable {
     /// Folders the user said an agent may start in.
     var trusted: [String]?
     var spaces: [Space]?
+    /// Model and effort for each session, and the ones used last with each agent.
+    var options: [String:ChatOptions]?
+    var defaults: [String:ChatOptions]?
     #if PERCH_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
