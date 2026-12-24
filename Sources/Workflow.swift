@@ -105,6 +105,8 @@ struct LocalStateFile:Codable {
     var projectColors: [String:String]?
     /// Old project folder to new one, after the user moved it.
     var movedFolders: [String:String]?
+    /// The same moves with what went along, to undo them.
+    var folderMoves: [FolderMove]?
     /// What a reviewer should look for, by project folder.
     var reviewGuides: [String:String]?
     /// A command that prints the diff to show, by project folder.
@@ -315,6 +317,8 @@ extension Store {
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}
             // The check may send the agent back to work.
             if checkProcesses[s.id] != nil {continue}
+            // Its project moved, and the user hasn't trusted the new folder.
+            if untrusted(s) != nil {local.queue[i].held = true;local.save();continue}
             guard s.phase != .working, !runs.values.contains(where:{$0.session.id == s.id}),
                   !requests.contains(where:{$0.sessionID == s.id}) else {continue}
             local.queue.remove(at:i);local.save()

@@ -22,7 +22,13 @@ struct ApprovalView:View {
                 }
                 if let expires = request.expires {Countdown(until:expires)} else {Text("Needs you").foregroundStyle(amber).bold()}
             }
-            Text(request.name).font(.title3.bold())
+            HStack {
+                Text(request.name).font(.title3.bold())
+                if !request.plan.isEmpty {
+                    Spacer(minLength:4)
+                    Button("Copy plan") {store.copy(request.plan)}.buttonStyle(Press())
+                }
+            }.onAppear {OfferedPlan.note(request,title:store.sessions.first { $0.id == request.sessionID }?.title ?? "")}
             ScrollView {
                 VStack(alignment:.leading,spacing:10) {
                     if !qs.isEmpty {

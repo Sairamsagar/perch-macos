@@ -827,7 +827,7 @@ if CommandLine.arguments.contains("--windows") {
         let kind:String
         switch target {
         case .link:kind = "link";case .terminal(let b,_,_):kind = "tab in "+b;case .editor(let a,_):kind = "folder in "+a.lastPathComponent
-        case .app(let a):kind = "app "+a.lastPathComponent;case nil:kind = "none"
+        case .app(let a):kind = "app "+a.lastPathComponent;case .tmux:kind = "tmux pane";case nil:kind = "none"
         }
         print("Window",session.agent.rawValue,kind,String(format:"%.0f ms",Date().timeIntervalSince(begun)*1000))
     }

@@ -49,7 +49,7 @@ struct NextSteps {
                 detail:turn.automatic ? Self.line(turn.session.project,"Stopped at a plan limit",turn.at.map { $0 > now ? "resets "+PlanReader.moment($0,now:now):"it has reset" } ?? ""):Self.line(turn.session.project,"“"+turn.text+"”",name.isEmpty ? "":"for “\(name)”"),action:"Review"))
         }
         let paused = Set(held.map(\.session.id))
-        let day = Calendar.current.startOfDay(for:now)
+        let day = Calendar.current.startOfDay(for:now), archived = store.archivedIDs(at:now)
         for session in store.sessions {
             // A subagent reports to its parent, which is still working.
             guard session.parent.isEmpty else {continue}
@@ -61,7 +61,7 @@ struct NextSteps {
             let throwaway = Cleanup.temporary(session.folder)
             if session.phase == .finished && !throwaway && session.time >= day {finishedToday += 1}
             let reminded = store.notes(session).reminder
-            guard reminded || now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
+            guard reminded || now.timeIntervalSince(session.time) < Self.window, !archived.contains(session.id), !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
             if store.stoppedAtLimit(session,now:now) {
                 let opens = store.opens(session,now:now)
@@ -171,11 +171,12 @@ extension Store {
 
     /// Return a paused message to the editor. Sending stays the user's step.
     func review(_ turn: Turn) {
-        if sessions.contains(where:{ $0.id == turn.session.id }) {
+        // One whose project moved may not take messages any more.
+        if sessions.contains(where:{ $0.id == turn.session.id && ($0.resumable || movedFrom[$0.id] == nil) }) {
             selected = turn.session.id
             screen = .detail
         } else {
-            // The session is gone. Keep the text in a new chat for that project.
+            // The session can't take it. Keep the text in a new chat for that project.
             startNew(turn.session.agent)
             if let remote = Remote.split(turn.session.folder) {
                 if machines.contains(where:{ $0.host == remote.host }) {choose(machine:remote.host);agent = turn.session.agent;remoteFolder = remote.path}

@@ -212,9 +212,7 @@ extension Panel {
             if store.machine != nil {
                 TextField("~/project",text:$store.remoteFolder).textFieldStyle(.plain).font(.system(size:12.5,design:.monospaced)).padding(12).surface(11).accessibilityLabel("Project folder")
             } else {
-            Button { if let url = store.pick(true) { store.folder = url.path } } label:{
-                HStack { Image(systemName:"folder").foregroundStyle(mint); Text(store.folder.isEmpty ? "Choose project folder":store.folder).lineLimit(1).truncationMode(.middle); Spacer(); Image(systemName:"chevron.down").foregroundStyle(muted) }.padding(12).surface(11)
-            }.buttonStyle(.plain)
+            ProjectFolder(store:store)
             if store.continuing == nil {AlsoFolders(store:store)}
             AccountMenu(store:store,agent:store.agent,folder:store.folder)
             }

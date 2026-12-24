@@ -327,13 +327,12 @@ private struct DisplaySettings:View {
             }
             if display.movable {
                 HStack {
-                    Text("Larger panel")
+                    Text("Panel size")
                     Spacer()
-                    Toggle("Larger panel on "+display.name,isOn:Binding(
-                        get:{store.displayPreferences[display.key].roomy == true},
-                        set:{store.displayPreferences[display.key].roomy = $0 ? true:nil}
-                    )).labelsHidden()
-                }.help("Use more of this display for reading. The panel stays clear of the menu bar and Dock.")
+                    Picker("Panel size on "+display.name,selection:$store.displayPreferences[display.key].size) {
+                        ForEach(PanelSize.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                }.help("Larger has more room for reading and stays clear of the menu bar and Dock. Smaller covers less of what is behind it.")
             }
             if display.movable && !others.isEmpty {
                 Button("Use on every display without a notch") {

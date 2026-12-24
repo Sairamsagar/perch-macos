@@ -41,6 +41,11 @@ enum StripVisibility: String, Codable, CaseIterable {
     }
 }
 
+/// How much of a display without a camera the open panel takes.
+enum PanelSize: String, CaseIterable {
+    case standard = "Standard", larger = "Larger", smaller = "Smaller"
+}
+
 struct DisplayPreference: Codable, Equatable {
     var visibility = StripVisibility.always
     var anchor: StripAnchor?
@@ -48,6 +53,10 @@ struct DisplayPreference: Codable, Equatable {
     var roomy: Bool?
     /// A lower, narrower tray. `roomy` wins if both are set.
     var small: Bool?
+    var size: PanelSize {
+        get { roomy == true ? .larger:small == true ? .smaller:.standard }
+        set { roomy = newValue == .larger ? true:nil;small = newValue == .smaller ? true:nil }
+    }
 }
 
 /// Keyed by the display's own UUID. A CGDirectDisplayID can change after a

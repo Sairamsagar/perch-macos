@@ -19,6 +19,8 @@ extension Store {
     func isPinned(_ session: Session) -> Bool { local.pins?.contains(session.id) == true }
     func pin(_ session: Session) {
         let on = !isPinned(session)
+        // One the user wants on top doesn't belong in the archive.
+        if on && local.archived?[session.id] != nil {local.archived?[session.id] = nil}
         local.pins = (local.pins ?? []).filter { $0 != session.id }+(on ? [session.id]:[])
         local.save()
     }
@@ -27,15 +29,29 @@ extension Store {
         let there = session.host.flatMap { machineStates[$0]?.agents } ?? []
         return Agent.allCases.filter { $0 != session.agent && (session.host == nil ? installed.contains($0):there.contains($0)) }
     }
-    /// Pinned sessions first. The rest keep their order.
+    /// Pinned sessions first, in the order the user gave them. The rest keep theirs.
     func pinnedFirst(_ list: [Session]) -> [Session] {
         guard let pins = local.pins,!pins.isEmpty else {return list}
-        let chosen = Set(pins)
-        return list.filter { chosen.contains($0.id) }+list.filter { !chosen.contains($0.id) }
+        let places = Dictionary(pins.enumerated().map { ($1,$0) }) { a,_ in a }
+        return list.filter { places[$0.id] != nil }.sorted { places[$0.id]! < places[$1.id]! }+list.filter { places[$0.id] == nil }
+    }
+    /// The pins with one moved past its neighbor in `shown`. Nil at either end. Pins out of sight don't count as a step.
+    static func pins(_ pins: [String],moving id: String,up: Bool,among shown: Set<String>) -> [String]? {
+        guard let i = pins.firstIndex(of:id),let other = up ? pins[..<i].lastIndex(where:shown.contains):pins[(i+1)...].firstIndex(where:shown.contains) else {return nil}
+        var pins = pins
+        pins.remove(at:i)
+        pins.insert(id,at:other)
+        return pins
+    }
+    func movePin(_ session: Session,up: Bool,among shown: Set<String>) {
+        guard let next = Self.pins(local.pins ?? [],moving:session.id,up:up,among:shown) else {return}
+        local.pins = next
+        local.save()
     }
     /// A chat starts under an ID of Quindeo's own until its CLI names it. What belongs to it moves along.
     func move(_ old: String,to new: Session) {
         moveDraft(old,to:new)
+        if let notes = replyNotes.removeValue(forKey:old) {replyNotes[new.id] = notes}
         if let notes = local.sessionNotes?.removeValue(forKey:old) {local.sessionNotes?[new.id] = notes}
         if selected == old {selected = new.id}
         if let issue = local.issues?.removeValue(forKey:old) {link(issue,to:new.id)}
@@ -55,12 +71,19 @@ struct SessionMenu: View {
     let store: Store
     let session: Session
     @Binding var naming: Bool
+    @LocalState private var fact: FolderFact?
     var body: some View {
+        let project = store.settingsFolder(session.folder)
         Menu {
             Button("Rename or tag…") {naming = true}
             ReminderButton(store:store,session:session)
-            Button(store.isPinned(session) ? "Unpin":"Pin to the top of Sessions") {store.pin(session)}
+            PinButtons(store:store,session:session,shown:store.isPinned(session) ? Set(store.sessions.map(\.id)):[])
+            ArchiveButton(store:store,session:session,archived:store.archivedIDs().contains(session.id))
+            ProjectColorMenu(store:store,folder:session.folder)
+            MovedFolderButtons(store:store,folder:project,missing:fact?.missing == true) {store.notice = $0.text}
             Divider()
+            let problem = store.asideProblem(session)
+            Button("Ask on the side…"+(problem.map { " ("+$0+")" } ?? "")) {store.askAside(session)}.disabled(problem != nil)
             if store.canFork(session) {Button("Fork this chat") {store.fork(session)}}
             if session.phase != .working {
                 Button("Start fresh with a summary") {store.handOff(session,to:session.agent)}
@@ -70,7 +93,25 @@ struct SessionMenu: View {
             Button("Save the conversation…") {store.export(session,steps:false)}
             if store.hasTimeline(session) {Button("Save it with every step…") {store.export(session,steps:true)}}
         } label:{Image(systemName:"ellipsis.circle").font(.system(size:13,weight:.medium)).foregroundStyle(muted).frame(width:26,height:26).contentShape(Rectangle())}
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Rename, pin, fork, hand off or save").accessibilityLabel("More")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("Rename, pin, archive, fork, hand off or save").accessibilityLabel("More")
+            .reading(project,after:session.time,into:$fact)
+    }
+}
+
+struct PinButtons: View {
+    let store: Store
+    let session: Session
+    /// The sessions in view, whose order the user sees.
+    let shown: Set<String>
+    var body: some View {
+        Button(store.isPinned(session) ? "Unpin":"Pin to the top of Sessions") {store.pin(session)}
+        if store.isPinned(session),let pins = store.local.pins {
+            let up = Store.pins(pins,moving:session.id,up:true,among:shown) != nil, down = Store.pins(pins,moving:session.id,up:false,among:shown) != nil
+            if up || down {
+                Button("Move up") {store.movePin(session,up:true,among:shown)}.disabled(!up)
+                Button("Move down") {store.movePin(session,up:false,among:shown)}.disabled(!down)
+            }
+        }
     }
 }
 

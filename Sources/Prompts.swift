@@ -20,6 +20,7 @@ extension Store {
     func remove(_ prompt: SavedPrompt) {local.prompts?.removeAll { $0.id == prompt.id };local.save()}
     /// Adds to what is already written.
     func insert(_ text: String) {
+        if PopOuts.shared.insert(text) {return}
         let blank = draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         draft = blank ? text:draft+(draft.last?.isWhitespace == true ? "":draft.contains("\n") || text.contains("\n") ? "\n\n":" ")+text
     }

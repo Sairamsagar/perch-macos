@@ -46,7 +46,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         willSet { if page != newValue {resignEditor()} }
     }
     private func resignEditor() {
-        if let window = NSApp?.keyWindow,window.firstResponder is NSTextView {
+        if let window = NSApp?.keyWindow,window.firstResponder is NSTextView,!(window is PopOutWindow) {
             window.makeFirstResponder(nil)
         }
     }
@@ -318,6 +318,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if providerFilter != nil {providerFilter = nil}
         tagFilter = nil
         if activityRange != .all {activityRange = .all}
+        if showArchived {showArchived = false}
         if !query.isEmpty {query = ""}
         if projectFilter != nil {projectFilter = nil}
         if !notice.isEmpty {notice = ""}
@@ -417,6 +418,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var quitting = false
     let history = History()
     var disk = [Session]()
+    /// The folder each log names, for sessions whose project moved.
+    var movedFrom = [String:String]()
     var owned = [UUID:Session]()
     var runs = [UUID:Run]()
     let queue = DispatchQueue(label:"quindeo.history",qos:.utility)
@@ -444,6 +447,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func monitor() {
         ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive,report:usageReport)
         monitoring = true
+        Terminals.sweep(olderThan:0)
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName:NSWorkspace.didWakeNotification, object:nil, queue:.main
         ) { [weak self] _ in
@@ -553,7 +557,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 let first = usageLoaded == nil
                 loadingUsage = false
                 usageLoaded = .now
-                if rows != usageRows {usageRows = rows}
+                let counted = placed(rows)
+                if counted != usageRows {usageRows = counted}
                 if subagents != subagentCosts {subagentCosts = subagents;merge()}
                 checkBudgets()
                 if first && monitoring {runDueJobs();startTasks()}
@@ -644,7 +649,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if requests.contains(where:{$0.sessionID == s.id}) {return 0}
             switch s.status {case .working:return 1;case .finished,.failed:return 2;default:return 3}
         }
-        let ranked = all.values.map{ (rank($0),$0) }.sorted {
+        let ranked = placed(Array(all.values)).map{ (rank($0),$0) }.sorted {
             if $0.0 != $1.0 {return $0.0 < $1.0}
             if $0.1.time == $1.1.time {return $0.1.id < $1.1.id}
             return $0.1.time > $1.1.time
@@ -666,6 +671,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         merge()
         phone.asked(request)
         call(for:request)
+        guard expands(for:request) else {return}
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }
@@ -704,6 +710,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         guard !text.isEmpty else {return}
         if old == nil,let machine {startRemote(kind,machine,remoteFolder,text);return}
         guard !project.isEmpty else {return}
+        if let old,let place = untrusted(old) {trusting(place) { [weak self] in self?.send() };return}
         guard kind.images || attachment == nil else {notice = "Remove the image for this CLI.";return}
         if let old,old.phase == .working {
             local.queue.append(Turn(session:old,text:text,image:attachment))
@@ -721,8 +728,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil,fork:Fork? = nil) -> Run? {
         let host = Remote.split(project)?.host
         guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
-        // Every way in asks before this. A follow-up continues a chat that already ran here.
-        guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
+        // Every way in asks before this. A follow-up continues a chat that already ran here, unless its project moved.
+        guard old.map({ untrusted($0) == nil }) ?? trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
         let options = options ?? old.map { self.options(for:$0.id) } ?? usualOptions(kind) ?? ChatOptions()
         let more = host == nil ? options.also ?? []:[]
         guard old != nil || more.allSatisfy(trusts) else {notice = "Trust every folder before you start a chat in it.";return nil}
@@ -797,6 +804,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
         flushDraft()
+        stopForwards()
         quitting = true
         awake.set(false)
         historyEvents = nil

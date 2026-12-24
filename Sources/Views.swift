@@ -157,26 +157,42 @@ struct SessionBody:View {
     var s:Session
     @LocalState private var showSchedule = false
     @LocalState private var expanded = false
+    @LocalState private var splitting = false
+    @LocalState private var editing: UUID?
+    @LocalState private var place = ScrollPlace()
     private var facts:[String] {
         var facts = [s.duration,s.tokenText]
         if let account = store.account(s.account) {facts.insert(account.name,at:0)}
-        if let context = s.contextText {facts.append(context)}
+        // One can look into the context where Quindeo can read the log. Elsewhere it is only a number.
+        if let context = s.contextText,!store.hasTimeline(s) {facts.append(context)}
         if let cost = s.costText {facts.append(cost)}
         return facts
     }
     var body:some View {
+        ScrollViewReader { proxy in
+            page.overlay(alignment:.bottom) {NewBelow(place:place) {proxy.scrollTo("reply",anchor:.bottom)}}
+        }
+        NoteTray(store:store,session:s,editing:$editing)
+    }
+    private var page:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
                 HStack {
                     Text(facts.joined(separator:"  ·  ")).font(.caption).foregroundStyle(muted)
+                    if let context = s.contextText,store.hasTimeline(s) {
+                        Button {splitting.toggle()} label:{
+                            HStack(spacing:4) {Text(context);Image(systemName:splitting ? "chevron.up":"chevron.down").font(.system(size:8,weight:.semibold))}.font(.caption).foregroundStyle(muted).contentShape(Rectangle())
+                        }.buttonStyle(.plain).fixedSize().help(splitting ? "Hide what fills the context":"Show roughly what fills the context").accessibilityValue(splitting ? "Open":"Closed")
+                    }
                     Spacer()
                     if s.resumable && s.agent.canReply {
-                        if !s.handoff.isEmpty {Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}}
+                        if !s.handoff.isEmpty,s.resumable || store.movedFrom[s.id] == nil {Glyph("terminal","Copy Terminal resume command"){store.copy(s.handoff)}}
                         if [.codex,.claude].contains(s.agent) && s.phase != .working {
                             Button("Autopilot"){showSchedule.toggle()}.buttonStyle(Press())
                         }
                     }
                 }
+                if splitting,s.contextText != nil,store.hasTimeline(s) {ContextSplitView(store:store,session:s)}
                 if showSchedule {
                     let report = store.liveLimits(s.agent,store.account(s.account))
                     let future = (report?.limits ?? []).filter{$0.reset>Date()}
@@ -191,24 +207,26 @@ struct SessionBody:View {
                 QueueView(store:store,id:s.id)
                 if !children.isEmpty || !s.subagents.isEmpty {
                     DisclosureGroup("Subagents") {
-                        ForEach(children) { child in
-                            Button {store.selected = child.id} label:{SessionRow(s:child)}.buttonStyle(.plain)
-                        }
-                        ForEach(s.subagents.indices,id:\.self) { i in Text(s.subagents[i]).font(.caption).foregroundStyle(muted) }
+                        if !children.isEmpty {HelperTreeView(store:store,root:s.id)}
+                        ForEach(s.subagents.indices,id:\.self) { i in Text(verbatim:s.subagents[i]).font(.caption).foregroundStyle(muted) }
                     }
                 }
                 if let messages = store.local.messages[s.id],messages.count > 2 {
                     DisclosureGroup("Earlier messages",isExpanded:$expanded) {
                         ForEach(0..<max(0,messages.count-(s.phase == .working ? 0:2)),id:\.self) { i in
-                            Text(verbatim:messages[i]).foregroundStyle(i%2 == 0 ? mint:Color.white).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                            SidedText(text:messages[i]).font(.system(size:store.readingSize)).foregroundStyle(i%2 == 0 ? mint:Color.white).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                         }
                     }
                 }
-                if !s.title.isEmpty { Text(verbatim:s.title).fontWeight(.medium).padding(10).background(card,in:RoundedRectangle(cornerRadius:10)).textSelection(.enabled) }
+                if !s.title.isEmpty { SidedText(text:s.title).font(.system(size:store.readingSize,weight:.medium)).padding(10).background(card,in:RoundedRectangle(cornerRadius:10)).textSelection(.enabled) }
                 if s.status == .working && !s.activity.isEmpty { Text(s.activity).lineLimit(2).foregroundStyle(mint) }
-                Text(verbatim:s.last.isEmpty ? (s.status == .working ? "Working…":"No response recorded yet."):s.last).lineSpacing(3).textSelection(.enabled)
-            }.frame(maxWidth:.infinity,alignment:.leading)
-        }
+                if s.last.isEmpty {Text(s.status == .working ? "Working…":"No response recorded yet.")}
+                else {ReplyText(store:store,text:s.last,tools:store.replyTools(s,s.last) {editing = $0}).id("reply")}
+            }.frame(maxWidth:.infinity,alignment:.leading).reports(to:place)
+        }.onChange(of:s.id) {place.reset();editing = nil;splitting = false}
+            .onChange(of:[s.id,s.last]) { old,new in
+                if !store.followReplies,old[0] == new[0],!new[1].isEmpty {place.arrived()}
+            }
     }
 }
 struct ChatList:View {

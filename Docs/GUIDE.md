@@ -19,6 +19,15 @@ See the [design sources, architecture and motion measurements](../Design/README.
 - **Usage → Tokens and budgets** — Select the date range and agent, then use the export button on the token chart. Save a JSON file containing all matching projects and models, including local project names. Project numbers distinguish same-name folders within that export. The file omits prompts, full paths and session IDs. Unpriced tokens appear separately. API estimates are separate from plan charges.
 - **Settings → Expand when a session finishes** — Choose 7 seconds (the default), 15, 30, 60 or **Until dismissed**. The next completion restarts a running countdown. Interacting with the panel stops it. Approvals keep the panel open.
 
+- **A session** — Quindeo keeps an unsent reply for each session until you send or clear it. The three-dot menu tags, colors, archives or marks a session unread, and asks a question on the side. The window icon opens the session in a small window of its own.
+- **Conversation** — Bookmark a message, jump between your prompts with ⌥↑ and ⌥↓, or show the raw text with #. Hover over part of a reply to comment on it. **Add to message** collects the comments and sends nothing.
+- **Sessions** — Use the arrow keys or Control-N and Control-P, then Return. The tag menu filters across projects. The box icon shows archived sessions. Archiving only hides them in Quindeo.
+- **Changes** — Compare the working tree, the commits since another branch, or the output of your own command. Hide whitespace or show more lines around a change. These previews are read-only.
+- **New chat** — A separate copy can start from any local branch. You can also pick a worktree you already have.
+- **Message field** — Settings can make Return send and check spelling. Save a model and effort as a preset in the model menu and choose it with ⌃1 to ⌃9.
+- **Settings** — Choose the text size, what opens the panel by itself, a menu bar icon, the panel size for each external display, a terminal for resume commands and a prefix for new branches. **Other computers** can open a remote port on this Mac.
+- **Moved project** — In Projects, choose **Find the moved folder…** on a project whose folder is gone. You trust the new folder again before an agent runs there.
+
 ## What each page does
 
 - **Next** opens first and answers one question: what should I do now? A request that blocks an agent comes first, then failed runs, paused messages, finished replies from the last 12 hours, and plan windows above 85%. Opening a session marks its reply as read. Use the check mark or **Clear replies** to dismiss them, and a newer reply brings a session back.

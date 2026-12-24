@@ -78,6 +78,18 @@ struct ConversationView: View {
     @LocalState private var loadedSession = ""
     @LocalState private var jump: String?
     @LocalState private var query = ""
+    @LocalState private var place = ScrollPlace()
+    /// The message a jump went to, marked for a moment.
+    @LocalState private var lit: String?
+    @LocalState private var editing: UUID?
+    private func go(_ id: String) {place.aim(id);lit = id;jump = id}
+    /// The user's previous or next message among those shown.
+    @discardableResult private func step(_ forward: Bool,_ shown: [ConversationMessage]) -> Bool {
+        let at = place.reading(shown.map(\.id))
+        guard let index = PromptJump.target(shown.map { $0.step.kind == .message },from:at?.index,inside:at?.inside ?? false,forward:forward) else {return false}
+        go(shown[index].id)
+        return true
+    }
     var body: some View {
         let words = query.trimmingCharacters(in:.whitespaces).lowercased()
         let all = loadedSession == session.id ? (messages ?? []):[]
@@ -90,12 +102,19 @@ struct ConversationView: View {
                 Image(systemName:"magnifyingglass").foregroundStyle(muted)
                 TextField("Find in this conversation",text:$query).textFieldStyle(.plain)
                 if !words.isEmpty {Text("\(shown.count) of \(all.count)").font(.caption).foregroundStyle(muted);Glyph("xmark.circle.fill","Clear") {query = ""}}
+                if shown.contains(where:{ $0.step.kind == .message }) {
+                    HStack(spacing:0) {
+                        Glyph("chevron.up","Your previous message (⌥↑)") {step(false,shown)}
+                        Glyph("chevron.down","Your next message (⌥↓)") {step(true,shown)}
+                    }
+                }
+                Glyph("number",store.rawReplies ? "Show replies laid out":"Show replies as raw text",store.rawReplies ? mint:muted) {store.rawReplies.toggle()}
                 if !saved.isEmpty && loadedSession == session.id {
                     Menu {
                         ForEach(bookmarked) { message in
                             Button {
                                 query = ""
-                                jump = message.id
+                                go(message.id)
                             } label: {
                                 Text(verbatim:(message.step.kind == .message ? "You":session.agent.short)+" · "+message.step.detail.shortened(54))
                             }
@@ -120,30 +139,51 @@ struct ConversationView: View {
                             ForEach(shown) { message in
                                 HStack(alignment:.top,spacing:4) {
                                     row(message.step).frame(maxWidth:.infinity,alignment:.leading)
+                                        .overlay {if lit == message.id {RoundedRectangle(cornerRadius:11).strokeBorder(mint.opacity(0.7)).allowsHitTesting(false)}}
                                     let chosen = saved.contains(message.id)
                                     Glyph(chosen ? "bookmark.fill":"bookmark",chosen ? "Remove bookmark":"Bookmark this message",chosen ? mint:muted) {
                                         store.toggleBookmark(message.id,in:session)
                                     }
                                 }
+                                .onGeometryChange(for:CGFloat.self) { $0.frame(in:.scrollView(axis:.vertical)).minY } action:{ place.tops[message.id] = $0 }
+                                .onDisappear {place.tops[message.id] = nil}
                             }
-                        }.padding(.trailing,4)
-                    }.defaultScrollAnchor(words.isEmpty ? .bottom:.top)
+                        }.padding(.trailing,4).reports(to:place)
+                    }.starts(at:words.isEmpty ? .bottom:.top,place)
+                        .overlay(alignment:.bottom) {NewBelow(place:place) {if let last = shown.last {proxy.scrollTo(last.id,anchor:.bottom)}}}
                         .onChange(of:jump,initial:true) { _,key in
                             if let key {proxy.scrollTo(key,anchor:.top);jump = nil}
                         }
                 }
             }
+            NoteTray(store:store,session:session,editing:$editing)
         }.frame(maxHeight:.infinity,alignment:.top)
+        .background(PromptKeys { forward in
+            guard store.screen == .detail,store.trustAsk == nil,!store.choosing else {return false}
+            return step(forward,shown)
+        })
+        .task(id:lit) {
+            guard lit != nil else {return}
+            try? await Task.sleep(for:.seconds(1.2))
+            if !Task.isCancelled {lit = nil}
+        }
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
-            if loadedSession != session.id {jump = nil;query = "";messages = nil}
+            if loadedSession != session.id {jump = nil;lit = nil;query = "";messages = nil;editing = nil;place.reset()}
             #if QUINDEO_PREVIEW
             if let sample = store.sampleSteps {messages = ConversationMessage.index(sample);loadedSession = session.id;return}
             #endif
             let read = await store.conversation(session)
             guard !Task.isCancelled else {return}
             let indexed = await Task.detached(priority:.userInitiated) {ConversationMessage.index(read)}.value
-            if !Task.isCancelled {messages = indexed;loadedSession = session.id}
+            guard !Task.isCancelled else {return}
+            if !store.followReplies,loadedSession == session.id,let old = messages,Self.arrived(old,indexed,query) {place.arrived()}
+            messages = indexed;loadedSession = session.id
         }
+    }
+    /// Whether the list on screen gets something new. A reply that grew counts too.
+    static func arrived(_ old: [ConversationMessage],_ new: [ConversationMessage],_ query: String) -> Bool {
+        let known = Set(old.map(\.id)), words = query.trimmingCharacters(in:.whitespaces).lowercased()
+        return new.contains { !known.contains($0.id) && (words.isEmpty || $0.step.detail.lowercased().contains(words)) }
     }
     @ViewBuilder private func row(_ step: TimelineStep) -> some View {
         if step.kind == .message {
@@ -154,13 +194,11 @@ struct ConversationView: View {
                     if let time = step.time {Text(time.formatted(date:Calendar.current.isDateInToday(time) ? .omitted:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(secondaryInk)}
                     Glyph("arrow.uturn.left","Use this message again") {store.insert(step.detail)}
                 }
-                Text(verbatim:step.detail).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                SidedText(text:step.detail).font(.system(size:store.readingSize)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             }.padding(.horizontal,11).padding(.bottom,10).padding(.top,3).background(card,in:RoundedRectangle(cornerRadius:11))
         } else {
-            RichText(step.detail).contextMenu {
-                Button("Copy") {store.copy(CleanText.tidy(step.detail))}
-                if !step.mark.isEmpty,store.canFork(session) {Button("Fork from this reply…") {store.fork(session,at:step)}}
-            }
+            let fork = !step.mark.isEmpty && store.canFork(session) ? [BlockTools.More("Fork from this reply…") {store.fork(session,at:step)}]:[]
+            ReplyText(store:store,text:step.detail,tools:store.replyTools(session,step.detail,more:fork) {editing = $0})
         }
     }
 }

@@ -36,7 +36,7 @@ These choices came from public issues in other notch apps, checked December 22, 
 
 ## Numbered feature requests
 
-The [request tracker](REQUESTS.md) preserves the original 50 updates, documents local prototypes 51–54 and ranks proposals 55–65 with source links.
+The [request tracker](REQUESTS.md) preserves the original 50 updates, and documents local prototypes 51–100 with source links.
 
 ## Candidates for the next round
 

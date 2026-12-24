@@ -80,7 +80,29 @@ enum Workspaces {
         ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Quindeo left it alone. Run git status there to see why.")
     }
 
-    static func create(_ source: String,name: String,from choice: CopyBranch? = nil,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
+    /// The first free name for a copy and its branch, or nil when there is none. `refs` are the full names of the project's refs.
+    static func free(_ slug: String,prefix: String,refs: [String],taken: (String)->Bool) -> (label: String,branch: String)? {
+        // A Mac's disk usually ignores case, and Git stores a branch as a file.
+        let refs = Set(refs.map { $0.lowercased() })
+        var prefix = prefix
+        // A branch "me" leaves no room for "me/task", whatever the number.
+        let parts = prefix.lowercased().split(separator:"/",omittingEmptySubsequences:false).dropLast()
+        if parts.indices.contains(where:{ refs.contains("refs/heads/"+parts[...$0].joined(separator:"/")) }) {prefix = prefix.replacingOccurrences(of:"/",with:"-")}
+        var parents = Set<String>()
+        for ref in refs where ref.hasPrefix("refs/heads/") {
+            var place = ref[...]
+            while let slash = place.lastIndex(of:"/") {place = place[..<slash];parents.insert(String(place))}
+        }
+        for count in 1..<1000 {
+            let label = count == 1 ? slug:slug+"-\(count)", branch = prefix+label, low = branch.lowercased()
+            // Without a prefix, Git could read the name as a tag or as HEAD instead.
+            let clash = low == "head" || refs.contains("refs/heads/"+low) || refs.contains("refs/tags/"+low) || refs.contains("refs/"+low) || parents.contains("refs/heads/"+low)
+            if !clash && !taken(label) {return (label,branch)}
+        }
+        return nil
+    }
+
+    static func create(_ source: String,name: String,from choice: CopyBranch? = nil,prefix: String = BranchPrefix.standard,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
         func fail(_ text: String) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {.failure(ChangeFailure(message:text))}
         guard let root = Git.root(source) else {return fail("A separate copy needs a Git project. Turn the option off to work in this folder.")}
         if let choice,!choice.matches(root) {return fail("The starting branch changed or disappeared. Refresh local branches and choose again.")}
@@ -93,13 +115,10 @@ enum Workspaces {
         let project = common.hasSuffix("/.git") ? URL(fileURLWithPath:common).deletingLastPathComponent().lastPathComponent:URL(fileURLWithPath:root).lastPathComponent
         let parent = home+"/"+project, slug = slug(name)
         guard (try? FileManager.default.createDirectory(atPath:parent,withIntermediateDirectories:true)) != nil else {return fail("Quindeo can’t write to \(home). Choose another workspace folder in Settings.")}
-        var label = slug, count = 1
-        while FileManager.default.fileExists(atPath:parent+"/"+label) || Git.read(root,["show-ref","--verify","--quiet","refs/heads/quindeo/"+label])?.status == 0 {
-            count += 1
-            guard count < 1000 else {return fail("Choose another name for this copy.")}
-            label = slug+"-\(count)"
-        }
-        let path = parent+"/"+label, branch = "quindeo/"+label
+        guard let refs = Git.text(Git.read(root,["for-each-ref","--format=%(refname)","refs/heads","refs/tags","refs/stash"])) else {return fail("Quindeo could not read this project’s branches.")}
+        guard let (label,branch) = free(slug,prefix:BranchPrefix.valid(prefix) ?? BranchPrefix.standard,refs:refs.split(separator:"\n").map(String.init),
+                                        taken:{ FileManager.default.fileExists(atPath:parent+"/"+$0) }) else {return fail("Choose another name for this copy.")}
+        let path = parent+"/"+label
         let made = Git.act(root,["worktree","add","-b",branch,path,base])
         guard made?.status == 0,Git.root(path) != nil else {return .failure(Git.reason(made,"Git could not make a separate copy."))}
         let inner = real.hasPrefix(top+"/") ? String(real.dropFirst(top.count)):""
@@ -108,7 +127,7 @@ enum Workspaces {
     }
 
     /// A copy of each project one chat works in. It looks at all of them before it makes the first.
-    static func create(_ sources: [String],name: String,from choice: CopyBranch? = nil,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
+    static func create(_ sources: [String],name: String,from choice: CopyBranch? = nil,prefix: String = BranchPrefix.standard,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
         if sources.count > 1 {
             for source in sources where Git.root(source).flatMap(head) == nil {
                 return .failure(ChangeFailure(message:"\(URL(fileURLWithPath:source).lastPathComponent) needs Git and a first commit for a separate copy. Turn the option off to work in the folders themselves."))
@@ -116,7 +135,7 @@ enum Workspaces {
         }
         var made = [(workspace: Workspace,copied: Int)]()
         for source in sources {
-            switch create(source,name:name,from:made.isEmpty ? choice:nil,in:home) {
+            switch create(source,name:name,from:made.isEmpty ? choice:nil,prefix:prefix,in:home) {
             case .success(let one): made.append(one)
             case .failure(let failure):
                 let left = made.isEmpty ? "":" The copy in "+made.map(\.workspace.path).joined(separator:", ")+" was already made."
@@ -239,8 +258,9 @@ extension Store {
             guard !preparing else {return}
             preparing = true;notice = "Making a separate copy…"
         }
+        let prefix = branchPrefix
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let result = Workspaces.create([project]+(options?.also ?? []),name:name,from:choice)
+            let result = Workspaces.create([project]+(options?.also ?? []),name:name,from:choice,prefix:prefix)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
                 copied?()

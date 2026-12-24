@@ -41,7 +41,8 @@ extension AppController {
             ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
             ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
             ("New Options",.providers,.settings),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings),
-            ("New Draft",.sessions,.detail),("New Bookmarks",.sessions,.detail),("New Tags",.sessions,.home),("New Branch",.providers,.composer),("New Range",.sessions,.changes),("Larger",.sessions,.home)]
+            ("New Draft",.sessions,.detail),("New Bookmarks",.sessions,.detail),("New Tags",.sessions,.home),("New Branch",.providers,.composer),("New Range",.sessions,.changes),("Larger",.sessions,.home),
+            ("Smaller",.sessions,.home),("New Small Reply",.sessions,.detail),("New Raw",.sessions,.detail),("New Notes",.sessions,.detail),("New Hebrew",.sessions,.detail),("New Helpers",.sessions,.detail),("New Colors",.sessions,.home),("New Archive",.sessions,.home),("New Open Steps",.sessions,.detail),("New Choices",.providers,.settings),("New Presets",.providers,.composer)]
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -95,7 +96,7 @@ extension AppController {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow,roomy:name == "Larger")
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow,roomy:name == "Larger",small:["Smaller","New Small Reply"].contains(name))
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)
@@ -215,7 +216,8 @@ extension AppController {
                     for index in steps.indices {steps[index].id = index}
                     store.sampleSteps = steps
                 }
-                store.activityRange = .all
+                store.activityRange = .all;store.rawReplies = false;store.expandSteps = false;store.readingSize = Reading.standard;store.replyNotes = [:];store.showArchived = false;store.attachment = nil
+                store.local.archived = nil;store.local.projectColors = nil;store.local.presets = nil;PresetDesk.shared.close()
                 let previousQueue = store.local.queue, previousDisplays = store.displays
                 switch name {
                 case "Completion timing": store.displays = [];store.alerts = true
@@ -257,14 +259,30 @@ extension AppController {
                 case "New Branch":
                     store.folder = sample;store.separate = true
                     store.copyBranch = CopyBranch.list(sample).first
+                case "New Raw": store.rawReplies = true;store.detailTab = .conversation
+                case "New Notes": store.replyNotes[store.sessions[1].id] = [ReplyNote(quote:"It retries three times",text:"Make this a setting, with three as the default for new projects"),ReplyNote(quote:"Then it asks you",text:"Only once a day")]
+                case "New Hebrew":
+                    store.sessions[1].last = "התור שומר עריכות שנעשו במצב לא מקוון.\n\n- הוא מנסה שוב **שלוש** פעמים\n- ואז הוא שואל אותך\n\n```\nnpm run sync\n```\n\nThe rest stays in English.";store.readingSize = 16
+                case "New Helpers":
+                    for (index,row) in [("h1",1),("h2",-1),("h3",-2)].enumerated() {
+                        var child = Session(started:Date(timeIntervalSinceNow:-300),agent:.claude,folder:"/Projects/Fieldnotes",title:"Check part \(index+1) of the queue",tokens:4200*(index+1),phase:index == 0 ? .working:.finished,time:Date(timeIntervalSinceNow:-60))
+                        child.id = row.0;child.parent = index == 0 ? store.sessions[1].id:"h\(index)"
+                        store.sessions.append(child)
+                    }
+                case "New Colors": store.local.projectColors = ["/Projects/Orchard":"green","/Projects/Fieldnotes":"blue","/Projects/Harbor":"red"]
+                case "New Archive": store.local.archived = [store.sessions[1].id:Date(),store.sessions[3].id:Date()];store.showArchived = true
+                case "New Open Steps": store.expandSteps = true;store.detailTab = .steps
+                case "New Presets":
+                    store.local.presets = [ModelPreset(name:"Deep review",agent:.claude,model:"claude-opus-5-6",effort:"high"),ModelPreset(name:"Quick fixes with a longer name",agent:.codex)]
+                    PresetDesk.shared.part = .list
                 case "New Range": store.sessions[1].folder = sample
                 case "New Pins": store.local.names = [store.sessions[3].id:"Snapshot baseline"];store.local.pins = [store.sessions[3].id]
                 default: break
                 }
                 // These sections sit below the fold in Settings.
-                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "New Options" {BackupSetting(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
+                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "New Choices" {PanelSettings(store:store);Divider();ReadingSettings(store:store);ProjectSettings(store:store);TerminalSetting(store:store)} else if name == "New Options" {BackupSetting(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
                     .font(.system(size:13)).foregroundStyle(.white).toggleStyle(.switch).tint(mint).padding(20).frame(width:size.width,height:size.height,alignment:.top).background(.black)
-                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes","New Options"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes","New Options","New Choices"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
@@ -285,6 +303,8 @@ extension AppController {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
                 }
+                // An open window keeps drawing and slows every page after it.
+                win.isReleasedWhenClosed = false;win.contentView = nil;win.close()
                 store.local.queue = previousQueue;store.queueDrafts = [:];store.displays = previousDisplays
                 store.sessions = original;store.tasksTab = .board
             }

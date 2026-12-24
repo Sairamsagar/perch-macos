@@ -4,7 +4,10 @@ struct SessionRow:View {
     var name:String? = nil
     var pinned = false
     var notes = SessionNotes()
+    var color: ProjectColor?
+    var archived = false
     @LocalState private var hover = false
+    @LocalState private var fact: FolderFact?
     var body:some View {
         HStack(spacing:11) {
             AgentIcon(agent:s.agent)
@@ -13,6 +16,7 @@ struct SessionRow:View {
                     if notes.reminder {Circle().fill(mint).frame(width:6,height:6).accessibilityLabel("Marked unread")}
                     if pinned {Image(systemName:"pin.fill").font(.system(size:9)).foregroundStyle(mint).accessibilityLabel("Pinned")}
                     Text(verbatim:name ?? s.project).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                    if archived {Text("Archived").font(.caption2.weight(.medium)).foregroundStyle(muted).padding(.horizontal,5).padding(.vertical,1).background(Color.white.opacity(0.08),in:Capsule()).fixedSize()}
                     Text((name == nil ? "":s.project+" · ")+s.agent.rawValue+(s.host.map { " on "+Machine(host:$0).title } ?? "")).font(.caption).foregroundStyle(muted).lineLimit(1)
                     Spacer()
                     if s.status == .working { Dot();Text("Working").foregroundStyle(mint).font(.caption) }
@@ -22,12 +26,16 @@ struct SessionRow:View {
                     Text(s.duration+" · "+s.tokenText+(s.costText.map{" · "+$0} ?? "")).foregroundStyle(muted)
                     if !notes.tags.isEmpty {Text(verbatim:notes.tags.map { "#"+$0 }.joined(separator:" ")).foregroundStyle(mint)}
                     if !notes.bookmarks.isEmpty {Label("\(notes.bookmarks.count)",systemImage:"bookmark.fill").foregroundStyle(mint)}
+                    // The last answer fills the row at once when it scrolls back in.
+                    BranchLabel(fact:fact ?? FolderFacts.known(s.folder))
                 }.font(.caption2).lineLimit(1)
                 Text(s.summary).foregroundStyle(Color(white:0.75)).lineLimit(1).font(.system(size:12))
             }
             Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
         }.padding(11).surface(14,hover:hover)
+            .overlay(alignment:.leading) {ColorBar(color:color).padding(.vertical,12).padding(.leading,4)}
             .contentShape(Rectangle()).onHover { hover = $0 }
+            .reading(s.folder,after:s.time,into:$fact)
     }
 }
 
@@ -86,7 +94,10 @@ struct SessionList:View {
     }
     var body:some View {
         let now = store.activityRange == .all ? Date.now : (clock?.ageReference ?? .now)
-        let filtered = store.pinnedFirst(store.recentSessions(at:now).filter { s in
+        let archived = store.archivedIDs(at:now)
+        // A search also finds what is in the archive.
+        let listed = store.query.isEmpty || store.showArchived ? store.listed(at:now,archived):store.recentSessions(at:now)
+        let filtered = store.pinnedFirst(listed.filter { s in
             store.shows(s) &&
             (store.providerFilter == nil || s.agent == store.providerFilter) &&
             (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary+" "+(store.name(s) ?? "")).localizedCaseInsensitiveContains(store.query))
@@ -107,10 +118,11 @@ struct SessionList:View {
                 }.contentShape(Rectangle())
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Provider")
             if !store.sessionTags.isEmpty {tagMenu}
-            Glyph("archivebox","Clean up old sessions") {store.cleaning = true}
+            Glyph("trash","Clean up old sessions") {store.cleaning = true}
         }.padding(.horizontal,10).frame(height:36).surface(10)
             // Subagents have logs of their own, and their cost belongs to the session.
             .onAppear {store.loadUsage(olderThan:300)}
+        ArchiveLine(store:store)
         if let tag = store.tagFilter {
             HStack {
                 Label(tag,systemImage:"tag.fill").font(.caption).foregroundStyle(mint).lineLimit(1)
@@ -129,19 +141,22 @@ struct SessionList:View {
         if filtered.isEmpty {
             VStack(spacing:10) {
                 Image(systemName:"rectangle.stack").font(.title).foregroundStyle(muted)
-                Text(store.reading ? "Reading sessions…":"No matching sessions").font(.headline)
+                Text(store.reading ? "Reading sessions…":store.showArchived && archived.isEmpty ? "The archive is empty":"No matching sessions").font(.headline)
                 if store.activityRange != .all && !store.reading {
                     Button("Show all time") {store.activityRange = .all}.buttonStyle(Press())
+                } else if store.showArchived {
+                    Button("Hide archived sessions") {store.showArchived = false}.buttonStyle(Press())
                 } else {
                     Text("Start a chat or change the filters.").foregroundStyle(muted)
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         } else {
+            let pins = Set(filtered.lazy.filter { store.isPinned($0) }.map(\.id))
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing:7) {
                     ForEach(filtered) { s in
-                        sessionButton(s)
+                        sessionButton(s,archived:archived.contains(s.id),pins:pins)
                         #if QUINDEO_MOTION
                         .onAppear {MotionProbe.probe?.visibleRows.insert(s.id)}
                         #endif
@@ -165,19 +180,22 @@ struct SessionList:View {
             }
         }
     }
-    private func sessionButton(_ s: Session) -> some View {
+    private func sessionButton(_ s: Session,archived: Bool,pins: Set<String>) -> some View {
         let selected = highlighted == s.id && listFocused && active
         return Button {open(s)} label:{
             VStack(alignment:.leading,spacing:4) {
-                SessionRow(s:s,name:store.name(s),pinned:store.isPinned(s),notes:store.notes(s))
+                SessionRow(s:s,name:store.name(s),pinned:store.isPinned(s),notes:store.notes(s),color:store.projectColor(s.folder),archived:archived)
                 if searched == store.query,let text = hits[s.id] {Text(verbatim:text).font(.system(size:11.5)).foregroundStyle(mint).lineLimit(2).padding(.horizontal,11)}
             }
         }.buttonStyle(.plain)
             .overlay {if selected {RoundedRectangle(cornerRadius:14).strokeBorder(mint,lineWidth:1.5).allowsHitTesting(false)}}
             .accessibilityAddTraits(selected ? .isSelected:[])
             .contextMenu {
-                Button(store.isPinned(s) ? "Unpin":"Pin to the top") {store.pin(s)}
+                PinButtons(store:store,session:s,shown:pins)
                 ReminderButton(store:store,session:s)
+                ArchiveButton(store:store,session:s,archived:archived)
+                Divider()
+                ProjectColorMenu(store:store,folder:s.folder)
             }
     }
 }

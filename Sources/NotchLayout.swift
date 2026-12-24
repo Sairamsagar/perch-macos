@@ -49,13 +49,13 @@ struct NotchLayout: Equatable {
         return StripAnchor(x:(strip.minX-room.minX)/max(1,room.width-strip.width),
                            y:(room.maxY-strip.maxY)/max(1,room.height-strip.height))
     }
-    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false, row:CGFloat = 0, roomy:Bool = false) {
+    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false, row:CGFloat = 0, size:PanelSize = .standard) {
         self.init(screen:screen.frame,scale:screen.backingScaleFactor,inset:screen.safeAreaInsets.top,
                   left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded,
-                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide,row:row,roomy:roomy,visibleFrame:screen.visibleFrame)
+                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide,row:row,roomy:size == .larger,small:size == .smaller,visibleFrame:screen.visibleFrame)
     }
-    init(screen full:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false,row wanted:CGFloat = 0,roomy:Bool = false,visibleFrame:CGRect? = nil) {
-        let larger = roomy && inset == 0
+    init(screen full:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false,row wanted:CGFloat = 0,roomy:Bool = false,small:Bool = false,visibleFrame:CGRect? = nil) {
+        let larger = roomy && inset == 0, lower = small && !roomy && inset == 0
         let visible = full.intersection(visibleFrame ?? full)
         let screen = larger && !visible.isEmpty ? visible:full
         usable = screen
@@ -86,8 +86,9 @@ struct NotchLayout: Equatable {
         let added = mounted ? 0:min(max(0,wanted),max(0,screen.width*0.4))
         row = expanded ? 0:added
         let side = expanded ? 142.0 : (mounted ? max(38,head+8):46)+extra
-        let panelWidth = larger ? min(900,max(720,(screen.width*0.48).rounded())):min(634,max(558,(screen.width*0.38).rounded()))
-        let panelHeight = larger ? min(800,max(628,(screen.height*0.72).rounded())):min(548,max(488,(screen.height*0.505).rounded()))
+        // The smaller tray is mostly lower. A page is still as wide as on the smallest MacBook scale.
+        let panelWidth = lower ? 558:larger ? min(900,max(720,(screen.width*0.48).rounded())):min(634,max(558,(screen.width*0.38).rounded()))
+        let panelHeight = lower ? 430:larger ? min(800,max(628,(screen.height*0.72).rounded())):min(548,max(488,(screen.height*0.505).rounded()))
         let desired = min(screen.width-12, expanded ? max(panelWidth+2*flare,space+2*(side+flare)) : space+2*(side+flare)+added)
         // AppKit rounds an NSWindow origin to whole points, even on Retina.
         // Extend both wings equally to preserve the exact camera center.
@@ -107,12 +108,12 @@ struct NotchLayout: Equatable {
         wing = (w-2*flare-space-row)/2
     }
     /// Representative logical resolutions for offline layout regression tests.
-    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false,row:CGFloat = 0,roomy:Bool = false,visibleFrame:CGRect? = nil)->Self {
+    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false,row:CGFloat = 0,roomy:Bool = false,small:Bool = false,visibleFrame:CGRect? = nil)->Self {
         let screen = CGRect(origin:origin,size:CGSize(width:width,height:height))
         let side = (width-gap)/2
         let l = CGRect(x:screen.minX,y:screen.maxY-inset,width:side,height:inset)
         let r = CGRect(x:screen.maxX-side,y:screen.maxY-inset,width:side,height:inset)
-        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide,row:row,roomy:roomy,visibleFrame:visibleFrame)
+        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide,row:row,roomy:roomy,small:small,visibleFrame:visibleFrame)
     }
 }
 

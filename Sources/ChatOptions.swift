@@ -122,6 +122,8 @@ struct ModelMenu: View {
                         if let effort = store.options.effort,!model.efforts.contains(effort) {store.options.effort = nil}
                     }.help(model.note)
                 }
+                Divider()
+                PresetItems(store:store,saving:true)
             }.onAppear {store.loadModels(agent)}.onChange(of:agent) { _, agent in store.loadModels(agent) }
             if !efforts.isEmpty || options.effort != nil {
                 menu(options.effort.map(ModelList.title) ?? "Usual effort","How long the model thinks. More uses more of your plan") {
@@ -130,6 +132,9 @@ struct ModelMenu: View {
                     ForEach(efforts,id:\.self) { effort in Button((options.effort == effort ? "✓ ":"")+ModelList.title(effort)) {store.options.effort = effort} }
                 }.fixedSize()
             }
+        } else if store.screen == .composer,!store.presets.isEmpty {
+            // Choosing one switches to an agent that has models.
+            menu("Presets","Saved models") {PresetItems(store:store,saving:false)}
         }
     }
 }

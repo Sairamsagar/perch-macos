@@ -189,6 +189,6 @@ struct Peek:View {
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .accessibilityElement(children:.ignore)
         .accessibilityLabel("\(summary.title), \(summary.detail). Open Quindeo")
-        .accessibilityAddTraits(.isButton).accessibilityAction {store.show(true)}
+        .accessibilityAddTraits(.isButton).accessibilityAction {store.raiseRequest();store.show(true)}
     }
 }

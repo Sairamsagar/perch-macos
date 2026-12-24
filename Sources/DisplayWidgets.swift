@@ -27,8 +27,8 @@ struct DisplayPlacement: Equatable {
 
     init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: CGFloat = 0) {
         guard let id = Self.identifier(screen) else {return nil}
-        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row,roomy:preference.roomy == true),
-                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row,roomy:preference.roomy == true),
+        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row,size:preference.size),
+                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row,size:preference.size),
                   key:key,visibility:preference.visibility)
     }
 
@@ -36,6 +36,29 @@ struct DisplayPlacement: Equatable {
         displays.first { $0.compact.screen.contains(point) } ??
         displays.first { $0.compact.attached } ??
         displays.first
+    }
+
+    /// The displays that need a widget. With the menu bar icon, even a hidden one can open the panel.
+    /// Without it one strip always stays, so unplugging a display never leaves Quindeo unreachable.
+    static func kept(_ displays: [Self], icon: Bool) -> [Self] {
+        let shown = displays.filter { $0.visibility != .hidden }
+        return icon ? displays:shown.isEmpty ? Array(displays.prefix(1)):shown
+    }
+
+    /// Whether the strip is on screen while its panel is closed.
+    func resting(icon: Bool, activity: Bool) -> Bool {
+        switch visibility {
+        case .always: return true
+        case .active: return activity
+        case .hidden: return !icon
+        }
+    }
+
+    /// Where the panel opens. A hidden strip gives way to a visible one, unless the user clicked the icon
+    /// on that display or every strip is hidden.
+    static func target(in displays: [Self], at point: CGPoint, clicked: Bool = false) -> Self? {
+        let shown = displays.filter { $0.visibility != .hidden }
+        return preferred(in:clicked || shown.isEmpty ? displays:shown,at:point)
     }
 }
 
