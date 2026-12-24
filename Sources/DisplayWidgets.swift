@@ -25,7 +25,7 @@ struct DisplayPlacement: Equatable {
         return CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay ? id:nil
     }
 
-    init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: CGFloat = 0) {
+    init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: StripRow = .none) {
         guard let id = Self.identifier(screen) else {return nil}
         self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row,size:preference.size),
                   expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row,size:preference.size),

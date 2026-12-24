@@ -243,7 +243,7 @@ private func testRoomyDisplays() throws {
     let visible = CGRect(x:-725,y:-36,width:725,height:612)
     for point in [nil,StripAnchor(x:0,y:0),StripAnchor(x:1,y:1),StripAnchor(x:0.37,y:0.51)] {
         func layout(_ open: Bool) -> NotchLayout {
-            .fixture(800,700,0,0,expanded:open,origin:origin,anchor:point,wide:true,row:158,roomy:true,visibleFrame:visible)
+            .fixture(800,700,0,0,expanded:open,origin:origin,anchor:point,wide:true,row:StripRow(count:4,cell:AgentRow.cell),roomy:true,visibleFrame:visible)
         }
         let panel = layout(true), strip = layout(false)
         check(visible.contains(panel.frame) && panel.frame.contains(PeekLayout(strip).frame) && panel.frame.contains(strip.frame),"the large panel and hover stay inside a scaled display’s usable area")
@@ -267,11 +267,11 @@ private func testStripCycle() {
     store.stripUsage = "auto";store.showTopAgents = true;store.topAgents = [.claude,.codex]
     check(store.stripCycleSources.map(\.key) == ["claude",key,"codex"],"skip expired and unreported percentages")
     store.cycleStrip()
-    check(store.stripUsage == "claude" && store.stripRow == 0,"a specific provider replaces the automatic agent row")
+    check(store.stripUsage == "claude" && store.stripRow == .none,"a specific provider replaces the automatic agent row")
     store.cycleStrip()
     check(store.stripUsage == key && store.stripLimit?.source.account == account,"cycle through each account separately")
     store.cycleStrip();store.cycleStrip()
-    check(store.stripUsage == "auto" && store.stripRow > 0,"cycle back to automatic and restore the agent row")
+    check(store.stripUsage == "auto" && store.stripRow.count == 2,"cycle back to automatic and restore the agent row")
     store.signIns[account.folder] = false;store.planErrors["codex"] = "Offline"
     check(store.stripCycleSources.map(\.key) == ["claude"],"skip signed-out and unavailable sources")
     store.stripUsage = key;store.cycleStrip()
@@ -281,5 +281,5 @@ private func testStripCycle() {
     store.screen = .home;store.choosing = true;store.cycleStrip()
     check(store.stripUsage == "auto","the shortcut leaves open dialogs alone")
     store.choosing = false;store.stripUsage = "off";store.local.plans = [:];store.cycleStrip()
-    check(store.stripUsage == "off" && store.stripRow > 0,"no active percentages leaves a hidden plan hidden")
+    check(store.stripUsage == "off" && store.stripRow.count == 2,"no active percentages leaves a hidden plan hidden")
 }

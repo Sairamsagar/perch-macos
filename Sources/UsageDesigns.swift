@@ -760,7 +760,7 @@ struct StripUsage: View {
                 }.fixedSize()
             case .rings:
                 ZStack {Ring(used:limit.used,size:20,width:2.3);AgentIcon(agent:agent,size:11,tile:false)}
-                number(limit)
+                number(limit).font(.system(size:10))
             case .pace where limit.elapsed != nil:
                 AgentIcon(agent:agent,size:13,tile:false)
                 VStack(spacing:2) {

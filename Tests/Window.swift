@@ -71,7 +71,7 @@ private func testSmallerPanel() throws {
     check(NotchLayout.fixture(1920,1080,0,0,roomy:true,small:true) == NotchLayout.fixture(1920,1080,0,0,roomy:true),"larger wins in the layout too")
     let origin = CGPoint(x:-1920,y:140)
     for spot in StripAnchor.presets.map(\.anchor)+[StripAnchor(x:0.31,y:0.62)] {
-        func layout(_ open: Bool,_ small: Bool = true) -> NotchLayout {.fixture(1920,1080,0,0,expanded:open,origin:origin,anchor:spot,wide:true,row:158,small:small)}
+        func layout(_ open: Bool,_ small: Bool = true) -> NotchLayout {.fixture(1920,1080,0,0,expanded:open,origin:origin,anchor:spot,wide:true,row:StripRow(count:4,cell:AgentRow.cell),small:small)}
         let strip = layout(false), panel = layout(true), peek = PeekLayout(strip).frame
         check(strip.frame == layout(false,false).frame && strip.usable == panel.usable && strip.home == layout(false,false).home,"the strip stays put when the panel gets smaller, "+StripAnchor.name(spot))
         check(strip.screen.contains(panel.frame) && panel.frame.contains(peek) && peek.contains(strip.frame),"the smaller panel opens around its strip and preview, "+StripAnchor.name(spot))

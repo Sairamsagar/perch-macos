@@ -34,13 +34,13 @@ extension AppController {
             ("Command",.sessions,.approval), ("Cleanup",.sessions,.home), ("Causes",.usage,.home), ("Sounds",.providers,.settings), ("Reply",.sessions,.detail),
         ]
         let usageScreens:[(String,Page,Screen)] = UsageDesign.allCases.flatMap { design -> [(String,Page,Screen)] in
-            ["Usage ","Hard ","Duo ","Compact "].map { ($0+design.rawValue,Page.usage,Screen.home) }
+            ["Usage ","Hard ","Duo ","Compact ","Compact Full "].map { ($0+design.rawValue,Page.usage,Screen.home) }
         }
         let newer:[(String,Page,Screen)] = [
             ("New Activity",.sessions,.detail),("New Conversation",.sessions,.detail),("New Working",.sessions,.detail),("New Planned",.sessions,.detail),("New Menu",.sessions,.detail),
             ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
             ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
-            ("New Options",.providers,.settings),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings),
+            ("New Options",.providers,.settings),("Compact Waiting",.providers,.home),("Compact Two",.providers,.home),("Compact One",.providers,.home),("Compact Icons",.providers,.home),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings),
             ("New Draft",.sessions,.detail),("New Bookmarks",.sessions,.detail),("New Tags",.sessions,.home),("New Branch",.providers,.composer),("New Range",.sessions,.changes),("Larger",.sessions,.home),
             ("Smaller",.sessions,.home),("New Small Reply",.sessions,.detail),("New Raw",.sessions,.detail),("New Notes",.sessions,.detail),("New Hebrew",.sessions,.detail),("New Helpers",.sessions,.detail),("New Colors",.sessions,.home),("New Archive",.sessions,.home),("New Open Steps",.sessions,.detail),("New Choices",.providers,.settings),("New Presets",.providers,.composer)]
         // A third argument draws only the screens whose names contain it.
@@ -51,6 +51,8 @@ extension AppController {
             "claude":PlanReport(agent:.claude,plan:"Max 20x",windows:[PlanWindow(label:"5-hour",minutes:300,used:100,reset:Date(timeIntervalSinceNow:2.2*hour)),PlanWindow(label:"Week",minutes:10080,used:97,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Opus",minutes:0,used:71,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Sonnet",minutes:0,used:3,reset:Date(timeIntervalSinceNow:61*hour))],notes:["Extra usage 40% of its monthly limit"]),
             "codex":PlanReport(agent:.codex,plan:"ChatGPT Business Premium",windows:[PlanWindow(label:"5-hour",minutes:300,used:64,reset:Date(timeIntervalSinceNow:-hour)),PlanWindow(label:"Week",minutes:10080,used:0,reset:Date(timeIntervalSinceNow:160*hour)),PlanWindow(label:"5-hour · codex-mini-research-preview",minutes:0,used:12,reset:Date(timeIntervalSinceNow:hour))]),
             "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · five hour",minutes:0,used:80,reset:nil),PlanWindow(label:"Claude and GPT Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))])]
+        // The widest numbers in the strip.
+        let spent = Dictionary(uniqueKeysWithValues:PlanReader.agents.map { ($0.cli,PlanReport(agent:$0,plan:"Sample",windows:[PlanWindow(label:"5-hour",minutes:300,used:100,reset:Date(timeIntervalSinceNow:2.2*hour)),PlanWindow(label:"Week",minutes:10080,used:100,reset:Date(timeIntervalSinceNow:61*hour))])) })
         let day = Calendar.current.startOfDay(for:.now)
         func sampleRow(_ day: Date,_ agent: Agent,_ folder: String,_ session: String,_ model: String,_ usage: PromptUsage) -> UsageRow {
             var row = UsageRow(day:day,agent:agent,folder:folder,session:session,model:model,usage:.zero)
@@ -94,7 +96,8 @@ extension AppController {
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] where sizes.isEmpty || sizes.contains(label) {
             for (name,page,scr) in screens+usageScreens+newer where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
-                store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
+                store.topAgents = name == "Compact Two" ? [.claude,.codex]:[.claude,.codex,.agy,name == "Compact Pace" ? .opencode:.grok]
+                store.stripUsage = ["Compact One":"claude","Compact Icons":"off"][name] ?? "auto"
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
                 let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow,roomy:name == "Larger",small:["Smaller","New Small Reply"].contains(name))
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
@@ -142,7 +145,7 @@ extension AppController {
                 if name == "Reach Sessions" {store.sessions[1].folder = "devbox:/srv/api-gateway"}
                 if name == "Duo Accounts" {store.focusedAgent = .codex}
                 if name == "Duo Chat" {store.agent = .claude;store.folder = "/Projects/Orchard"}
-                store.local.plans = name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
+                store.local.plans = name.hasPrefix("Compact Full") ? spent:name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
                     "claude@/a/.claude-work":PlanReport(agent:.claude,account:"/a/.claude-work",plan:"Team",windows:[PlanWindow(label:"5-hour",minutes:300,used:41,reset:Date(timeIntervalSinceNow:3*hour)),PlanWindow(label:"Week",minutes:10080,used:62,reset:Date(timeIntervalSinceNow:90*hour))]),
                     "codex@/a/.codex-university":PlanReport(agent:.codex,account:"/a/.codex-university",plan:"ChatGPT Edu",windows:[PlanWindow(label:"5-hour",minutes:300,used:7,reset:Date(timeIntervalSinceNow:4*hour)),PlanWindow(label:"Week",minutes:10080,used:18,reset:Date(timeIntervalSinceNow:130*hour))])]) { a, _ in a }
                 store.planErrors = name.hasPrefix("Hard") ? [Agent.codex.cli:"Codex did not answer in time."]:[:]
@@ -220,6 +223,12 @@ extension AppController {
                 store.local.archived = nil;store.local.projectColors = nil;store.local.presets = nil;PresetDesk.shared.close()
                 let previousQueue = store.local.queue, previousDisplays = store.displays
                 switch name {
+                case _ where name.hasPrefix("Compact Full"):
+                    for index in 0..<12 {
+                        var busy = Session(agent:.codex,folder:"/Projects/Orchard",title:"Task \(index)",phase:.working);busy.id = "busy\(index)"
+                        store.sessions.append(busy)
+                    }
+                case "Compact Waiting": store.requests = [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]
                 case "Completion timing": store.displays = [];store.alerts = true
                 case "Queue order","Queue editor":
                     store.local.queue = ["Add a keyboard shortcut","Keep the existing shortcut too","Update the tests"].map { Turn(session:store.sessions[0],text:$0) }

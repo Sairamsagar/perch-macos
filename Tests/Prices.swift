@@ -180,11 +180,22 @@ func testTopAgents() throws {
     check(use([(.codex,[9,10,11,12,13]),(.claude,[0,1])]).top(2,installed:installed,now:now) == [.claude,.codex],"recent days count more than many old ones")
     check(AgentUse().top(installed:[],now:now).isEmpty,"no agents, no row")
 
-    let slim = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true), row = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true,row:158)
-    check(row.frame.width-slim.frame.width == 158 && row.wing == slim.wing && row.row == 158 && abs(row.frame.midX-slim.frame.midX) <= 1,"the row widens the strip around its center")
-    check(NotchLayout.fixture(1512,982,185,32,expanded:false,wide:true,row:158) == .fixture(1512,982,185,32,expanded:false,wide:true),"the strip beside a camera stays as it is")
+    let slim = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true), four = StripRow(count:4,cell:AgentRow.cell), row = NotchLayout.fixture(1920,1080,0,0,expanded:false,wide:true,row:four)
+    check(row.frame.width-slim.frame.width == 4*AgentRow.cell-50 && row.wing == slim.wing && row.row == 4*AgentRow.cell-50 && abs(row.frame.midX-slim.frame.midX) <= 1,"the row widens the strip around its center")
+    for (w,h,cut,inset) in [(1280,800,160,27),(1512,982,185,32),(1728,1117,185,32),(2056,1329,223,38)] as [(CGFloat,CGFloat,CGFloat,CGFloat)] {
+        for count in 2...4 {
+            for cell in [AgentRow.cell,AgentRow.small] {
+                let strip = NotchLayout.fixture(w,h,cut,inset,expanded:false,wide:true,row:StripRow(count:count,cell:cell)), open = NotchLayout.fixture(w,h,cut,inset,expanded:true,wide:true,row:four), peek = PeekLayout(strip)
+                let mirrored = strip.frame.minX+strip.shoulder+strip.wing == strip.camera.minX && strip.frame.maxX-strip.shoulder-strip.wing == strip.camera.maxX
+                // The status needs 29 points and 7 of margin next to the agents on its side.
+                check(mirrored && strip.row == 0 && strip.split >= count-strip.split && strip.wing-CGFloat(strip.split)*cell >= 36,"\(count) agents fit around the camera at \(Int(w))")
+                check(peek.frame.contains(strip.frame) && open.frame.contains(peek.frame),"the preview and the tray cover the row at \(Int(w))")
+            }
+        }
+    }
+    check(NotchLayout.fixture(1512,982,185,32,expanded:false,wide:true,row:.none) == .fixture(1512,982,185,32,expanded:false,wide:true),"one limit beside the camera keeps the small strip")
     for corner in [StripAnchor(x:0,y:0),StripAnchor(x:1,y:1),StripAnchor(x:0.3,y:0.8)] {
-        let strip = NotchLayout.fixture(1920,1080,0,0,expanded:false,anchor:corner,wide:true,row:158), open = NotchLayout.fixture(1920,1080,0,0,expanded:true,anchor:corner,wide:true,row:158)
+        let strip = NotchLayout.fixture(1920,1080,0,0,expanded:false,anchor:corner,wide:true,row:four), open = NotchLayout.fixture(1920,1080,0,0,expanded:true,anchor:corner,wide:true,row:four)
         check(NotchLayout.roaming(strip.screen).contains(strip.frame) && open.frame.contains(strip.frame) && PeekLayout(strip).frame.contains(strip.frame),"a moved strip with the row stays on its display, inside the preview and the tray")
     }
 
@@ -207,7 +218,7 @@ func testTopAgents() throws {
     store.local.chats = [];store.merge();store.rankAgents()
     check(Array(store.topAgents.prefix(2)) == [.opencode,.amp],"remember use after the sessions are gone")
     store.showTopAgents = false
-    check(changed == 1 && store.stripRow == 0,"the row can be turned off")
+    check(changed == 1 && store.stripRow == .none,"the row can be turned off")
     store.showTopAgents = true
 }
 

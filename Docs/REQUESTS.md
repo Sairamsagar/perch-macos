@@ -1,6 +1,6 @@
 # Quindeo feature requests
 
-**December 23, 2026** · [New requests 51–65](#new-requests-5165) · [New requests 66–100](#new-requests-66100) · [Original requests 1–50](#original-requests-150)
+**December 23, 2026** · [New requests 51–65](#new-requests-5165) · [New requests 66–101](#new-requests-66101) · [Original requests 1–50](#original-requests-150)
 
 The original Claude document *Quindeo 2.0: what changed and what to build next* numbers 50 requests. Its tables, recovered from the earlier project session, record 49 built and one deferred. The numbers belong to this tracker and are independent of GitHub issue and pull request numbers.
 
@@ -69,7 +69,7 @@ These ideas come from public requests in comparable tools, checked against the Q
 
 ### First four prototypes
 
-Requests 51–100 are built in the feature lab. None has been pushed, installed or released. The first two address mistakes during parallel work. The next two extend existing usage and alert controls.
+Requests 51–101 are built in the feature lab. None has been pushed, installed or released. The first two address mistakes during parallel work. The next two extend existing usage and alert controls.
 
 | ID | User need and proposed behavior | Evidence | Effort | Status |
 |---:|---|---|---|---|
@@ -108,7 +108,7 @@ A user switching between agents can lose a draft or forget a reply that still ne
 - **53** — Choose seven days and one provider. Compare daily new tokens with the chart. Check two projects with identical names and one unpriced model. The saved file contains project and model names, so review before sharing.
 - **54** — Try two completions in quick succession. Interact with the panel, then open an approval. Neither should close on the old timer. Confirm that a manual open stays open and an older settings file still loads.
 
-## New requests 66–100
+## New requests 66–101
 
 The same method found these on December 23. Each linked issue was open on that day. All 35 are local prototypes with automated checks. [What still needs a person](#checks-by-hand-for-55100) lists the parts no test here covers.
 
@@ -171,8 +171,9 @@ The same method found these on December 23. Each linked issue was open on that d
 | 94 | **Open the whole panel on hover.** Leaves the keyboard with your editor until you click. | [Open Island #701](https://github.com/Octane0411/open-vibe-island/issues/701) | Medium | [Local prototype](../Sources/HoverStay.swift) |
 | 95 | **Choose what opens the panel.** Separate switches for approvals and questions. | [Open Island #622](https://github.com/Octane0411/open-vibe-island/issues/622) | Small | [Local prototype](../Sources/Alerts.swift) |
 | 100 | **Session windows.** Follow up to four sessions in small floating windows and reply from there. | [Codex #13036](https://github.com/openai/codex/issues/13036) | Large | [Local prototype](../Sources/PopOut.swift) |
+| 101 | **Four agents beside the camera.** The strip on a MacBook display shows the four most used agents, as on other displays, each with its own limit. | Requested directly | Small | [Local prototype](../Sources/TopAgents.swift) |
 
-### Checks by hand for 55–100
+### Checks by hand for 55–101
 
 - **55** — Quit with a half-written reply and an image, move the image, then reopen the session.
 - **57, 75, 77** — Start a real chat from another branch and in an existing worktree, then merge the copy.
@@ -182,4 +183,5 @@ The same method found these on December 23. Each linked issue was open on that d
 - **64, 92–95** — Use an external display. Hide every strip, then open Quindeo from the menu bar, the shortcut and a request.
 - **96, 97** — Try each terminal you support. Only Terminal and iTerm2 can select an exact tab.
 - **98** — Forward a port from a real computer, then quit Quindeo and confirm that ssh ended.
+- **101** — Open an app with many menus and check which menu bar items the wider strip covers.
 - **100** — Reply from a session window while the main panel holds a different draft. “Fork from this reply” there still opens in the main panel.

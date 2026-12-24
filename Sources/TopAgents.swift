@@ -84,21 +84,32 @@ extension Store {
             }
         }
     }
-    /// How much wider the strip is on a display without a camera.
-    var stripRow: CGFloat {
-        guard showTopAgents,topAgents.count > 1,stripUsage == "auto" || stripUsage == "off" else {return 0}
-        let cell = stripUsage == "off" ? AgentRow.small:AgentRow.cell
-        return CGFloat(topAgents.count)*cell+10-(stripIsWide ? 60:46)
+    var stripRow: StripRow {
+        guard showTopAgents,topAgents.count > 1,stripUsage == "auto" || stripUsage == "off" else {return .none}
+        return StripRow(count:topAgents.count,cell:stripUsage == "off" ? AgentRow.small:AgentRow.cell)
     }
 }
 
-/// Four agents in the strip, each with its tightest limit or how long ago it was used.
+/// The room a row of agents needs in the strip.
+struct StripRow: Equatable {
+    static let none = StripRow(count:0,cell:0)
+    var count: Int
+    var cell: CGFloat
+    /// Beside a camera the first half of the row sits on the left and the rest on the right.
+    var left: Int { (count+1)/2 }
+    var side: CGFloat { CGFloat(left)*cell }
+    /// How much wider the strip gets on a display without a camera.
+    func added(wide: Bool) -> CGFloat { count == 0 ? 0:CGFloat(count)*cell+10-(wide ? 60:46) }
+}
+
+/// The agents in the strip, each with its tightest limit. One that reports no limit shows its icon.
 struct AgentRow: View {
-    static let cell: CGFloat = 52, small: CGFloat = 24
+    static let cell: CGFloat = 54, small: CGFloat = 24
     let store: Store
+    let agents: ArraySlice<Agent>
     var body: some View {
         HStack(spacing:0) {
-            ForEach(store.topAgents) { agent in
+            ForEach(agents) { agent in
                 HStack(spacing:3) {
                     if store.stripUsage == "off" {icon(agent)}
                     else if let limit = store.stripLimit(for:agent) {StripUsage(store:store,source:limit.source,window:limit.window)}

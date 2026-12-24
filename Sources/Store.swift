@@ -117,7 +117,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var signIns = [String:Bool]()
     @ObservationIgnored var planTimer: Timer?
     @ObservationIgnored var limitTimer: Timer?
-    /// The agents used most lately, for the strip on displays without a camera.
+    /// The agents used most lately, for the strip.
     var topAgents = [Agent]()
     @ObservationIgnored var tracedUse = [(Agent,Date)]()
     @ObservationIgnored var tracedAt = Date.distantPast

@@ -67,9 +67,9 @@ struct SettingsView:View {
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
-                HStack {Text("Show your four most used agents on external displays");Spacer();Toggle("Show your four most used agents on external displays",isOn:$store.showTopAgents).labelsHidden()}
+                HStack {Text("Show your four most used agents in the strip");Spacer();Toggle("Show your four most used agents in the strip",isOn:$store.showTopAgents).labelsHidden()}
                 HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
-                Text("Automatic follows the working agent, or the limit closest to running out. Press ⌥⌘U in the panel to cycle available plans. Selecting one replaces the external agent row until you return to Automatic.").font(.caption).foregroundStyle(muted)
+                Text("Automatic shows the four agents you used most lately. With those off, it follows the working agent, or the limit closest to running out. Press ⌥⌘U in the panel to cycle available plans. Selecting one replaces the four agents until you return to Automatic.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
