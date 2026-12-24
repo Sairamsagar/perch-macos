@@ -30,6 +30,7 @@ func testCosts() throws {
     check(near(long.input,0.4) && near(long.read,0.04) && near(long.output,0.15),"long OpenAI requests use the long prices")
     let unknown = Cost(mixed,model:"mystery")
     check(unknown.total == nil && unknown.unpriced == 1_100_000 && unknown.usage == mixed,"tokens without a price are counted, not guessed")
+    try testUsageExport()
 
     // Claude Code
     func said(_ id: String,_ hour: Int,_ model: String,_ usage: String) -> String {
@@ -136,6 +137,31 @@ func testCosts() throws {
     var old = try JSONSerialization.jsonObject(with:JSONEncoder().encode(s)) as! JSON
     old["costs"] = nil;old["promptUsage"] = ["input":5,"cached":1,"output":2]
     check(try JSONDecoder().decode(Session.self,from:JSONSerialization.data(withJSONObject:old)).promptUsage?.input == 5,"chats saved by older versions still open")
+}
+
+private func testUsageExport() throws {
+    let zone = TimeZone(secondsFromGMT:9*3600)!
+    let first = Date(timeIntervalSince1970:-9*3600), last = first.addingTimeInterval(86400)
+    func row(_ path: String,_ day: Date,_ id: String,agent: Agent = .codex,model: String = "gpt-5.4") -> UsageRow {
+        let usage = PromptUsage(input:100,cached:30,output:20,written:10)
+        return UsageRow(day:day,agent:agent,folder:path,session:id,model:model,usage:usage,cost:Cost(usage,model:model))
+    }
+    let a = "/private/a/web", b = "/private/b/web"
+    let rows = [row(a,first,"secret1"), row("/private/copy",first,"secret2"), row(b,first,"secret3"),
+                row(a,last,"secret4",model:"/private/models/unknown"), row(a,last,"secret5",agent:.claude),
+                row(a,first.addingTimeInterval(-86400),"outside"), row(a,last.addingTimeInterval(86400),"future")]
+    let selection = UsageSelection(rows,days:first...last,agent:.codex)
+    let report = UsageExport(selection,folder:{ $0 == "/private/copy" ? a:$0 },zone:zone)
+    let data = try report.json(), text = String(decoding:data,as:UTF8.self)
+    let parsed = try JSONSerialization.jsonObject(with:data) as? [String:Any]
+    let saved = parsed?["rows"] as? [[String:Any]]
+    check(report.fromDay == "1970-01-01" && report.throughDay == "1970-01-02" && selection.rows.count == 4 && saved?.count == 3,"export only the selected local days and agent")
+    let combined = report.rows[0]
+    check(combined.project == "web" && report.rows[1].project == "web" && combined.projectNumber != report.rows[1].projectNumber && combined.projectNumber == report.rows[2].projectNumber,"group a copy with its project and distinguish same-name projects across days")
+    check(combined.newTokens == 180 && combined.cacheReadTokens == 60 && combined.cacheWriteTokens == 20 && combined.estimatedAPIUSD == rows[0].cost.estimate*2,"export new tokens, cache totals and estimated API cost")
+    check(report.rows[2].unpricedTokens == 120 && saved?[2]["estimatedAPIUSD"] == nil && !text.contains("private") && !text.contains("secret"),"omit unknown prices, paths and session IDs from JSON")
+    let all = UsageSelection(rows,days:first...last,agent:nil)
+    check(all.rows.count == 5 && all.rows.contains { $0.agent == .claude },"export both agents with the all-agents filter")
 }
 
 /// The four agents in the strip.
