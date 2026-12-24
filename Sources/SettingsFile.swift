@@ -27,6 +27,20 @@ struct SettingsFile: Codable, Equatable {
     var models: [String:ChatOptions]?
     var messages: [SavedPrompt]?
     var spaces: [Space]?
+    var readingSize: Double?
+    var rawReplies: Bool?
+    var expandSteps: Bool?
+    var expandDiffs: Bool?
+    var followReplies: Bool?
+    var returnSends: Bool?
+    var checkSpelling: Bool?
+    var expandForApprovals: Bool?
+    var expandForQuestions: Bool?
+    var hoverOpens: Bool?
+    var menuBarIcon: Bool?
+    var archiveDays: Int?
+    var branchPrefix: String?
+    var presets: [ModelPreset]?
 
     static func read(_ data: Data) -> SettingsFile? {
         guard data.count < 2_000_000,let file = try? JSONDecoder().decode(Self.self,from:data),(file.quindeo ?? file.perch) == 1 else {return nil}
@@ -45,7 +59,9 @@ extension Store {
             limitAlerts:limitAlerts,alertLevels:alertLevels,expandWhenFinished:alerts,completionDuration:completionDuration.rawValue,
             sounds:Dictionary(uniqueKeysWithValues:sounds.map { ($0.key.rawValue,$0.value) }),
             quietWhenLooking:quietWhenLooking,companion:useCompanion,bird:bird,separateCopies:separate,keepAwake:keepAwake,taskLimit:taskLimit,
-            models:local.defaults?.mapValues { ChatOptions(model:$0.model,effort:$0.effort) },messages:local.prompts,spaces:local.spaces)
+            models:local.defaults?.mapValues { ChatOptions(model:$0.model,effort:$0.effort) },messages:local.prompts,spaces:local.spaces,
+            readingSize:readingSize,rawReplies:rawReplies,expandSteps:expandSteps,expandDiffs:expandDiffs,followReplies:followReplies,returnSends:returnSends,checkSpelling:checkSpelling,
+            expandForApprovals:expandForApprovals,expandForQuestions:expandForQuestions,hoverOpens:hoverOpens,menuBarIcon:menuBarIcon,archiveDays:archiveDays,branchPrefix:branchPrefix,presets:local.presets)
     }
     /// Applies what is valid. With `replace`, saved messages and spaces become exactly those in the file.
     func apply(_ file: SettingsFile,replace: Bool = false) {
@@ -68,6 +84,24 @@ extension Store {
         if let value = file.separateCopies {separate = value}
         if let value = file.keepAwake {keepAwake = value}
         if let value = file.taskLimit,Self.taskSlots.contains(value) {taskLimit = value}
+        if let value = file.rawReplies {rawReplies = value}
+        if let value = file.expandSteps {expandSteps = value}
+        if let value = file.expandDiffs {expandDiffs = value}
+        if let value = file.followReplies {followReplies = value}
+        if let value = file.returnSends {returnSends = value}
+        if let value = file.checkSpelling {checkSpelling = value}
+        if let value = file.expandForApprovals {expandForApprovals = value}
+        if let value = file.expandForQuestions {expandForQuestions = value}
+        if let value = file.hoverOpens {hoverOpens = value}
+        if let value = file.menuBarIcon {menuBarIcon = value}
+        if let value = file.readingSize {readingSize = Reading.size(value)}
+        if let value = file.archiveDays,(0...3650).contains(value) {archiveDays = value}
+        if let value = file.branchPrefix.flatMap(BranchPrefix.valid) {branchPrefix = value}
+        if let value = file.presets {
+            let clean = value.prefix(9).filter { !$0.name.isEmpty }.map { ModelPreset(name:String($0.name.prefix(40)),agent:$0.agent,model:$0.model.flatMap(ChatOptions.valid),effort:$0.effort.flatMap(ChatOptions.valid)) }
+            let have = Set((local.presets ?? []).map(\.name))
+            local.presets = replace ? clean:Array(((local.presets ?? [])+clean.filter { !have.contains($0.name) }).prefix(9))
+        } else if replace {local.presets = nil}
         if let value = file.models {
             var kept = replace ? [:]:local.defaults ?? [:]
             for agent in ChatOptions.agents {

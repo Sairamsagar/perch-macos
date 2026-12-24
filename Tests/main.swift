@@ -44,6 +44,11 @@ if CommandLine.arguments.dropFirst().first == "--ways" {try testChatWays();exit(
 if CommandLine.arguments.dropFirst().first == "--tools" {try testChatTools();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--helpers" {try testHelpers();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--forges" {try testForges();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--reading" {try testReading();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--diffs" {try testDiffs();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--sorting" {try testSorting();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--writing" {try testWriting();exit(0)}
+if CommandLine.arguments.dropFirst().first == "--window" {try testWindow();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--five" {try testBatchFive();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--costs" {try testCosts();exit(0)}
 if CommandLine.arguments.dropFirst().first == "--accounts" {try testAccounts();exit(0)}

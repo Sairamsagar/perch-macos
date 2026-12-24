@@ -47,7 +47,11 @@ struct SettingsView:View {
                         }.labelsHidden().pickerStyle(.menu).fixedSize()
                     }
                 }
+                PanelSettings(store:store)
                 SoundSettings(store:store)
+                Divider()
+                ReadingSettings(store:store)
+                Divider()
                 HStack {
                     Text("Show plan usage in the strip")
                     Spacer()
@@ -75,6 +79,8 @@ struct SettingsView:View {
                 TrustSetting(store:store)
                 RestoreSetting(store:store)
                 WorkspaceSetting()
+                ProjectSettings(store:store)
+                TerminalSetting(store:store)
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Quindeo’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
@@ -89,6 +95,7 @@ struct SettingsView:View {
                 }
                 Divider()
                 MachinesView(store:store)
+                ForwardsView(store:store)
                 Divider()
                 PhoneSettings(store:store)
                 Divider()

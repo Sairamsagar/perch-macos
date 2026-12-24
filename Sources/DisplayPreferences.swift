@@ -46,6 +46,8 @@ struct DisplayPreference: Codable, Equatable {
     var anchor: StripAnchor?
     /// Nil keeps the original tray size and decodes preferences saved before this choice.
     var roomy: Bool?
+    /// A lower, narrower tray. `roomy` wins if both are set.
+    var small: Bool?
 }
 
 /// Keyed by the display's own UUID. A CGDirectDisplayID can change after a

@@ -221,6 +221,66 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         didSet {UserDefaults.standard.set(keepAwake,forKey:"keepAwake");updateAwake()}
     }
     @ObservationIgnored let awake = Awake()
+    // Requests 66 to 100. Settings first, then what lasts only while Quindeo runs.
+    /// Points for replies and messages. The rest of the panel keeps its size.
+    var readingSize = Reading.size(UserDefaults.standard.object(forKey:"readingSize") as? Double ?? Reading.standard) {
+        didSet {UserDefaults.standard.set(readingSize,forKey:"readingSize")}
+    }
+    /// Replies as the agent wrote them, with every Markdown sign.
+    var rawReplies = UserDefaults.standard.bool(forKey:"rawReplies") {
+        didSet {UserDefaults.standard.set(rawReplies,forKey:"rawReplies")}
+    }
+    /// Every step in Activity starts open.
+    var expandSteps = UserDefaults.standard.bool(forKey:"expandSteps") {
+        didSet {UserDefaults.standard.set(expandSteps,forKey:"expandSteps")}
+    }
+    /// Every file in Changes starts open.
+    var expandDiffs = UserDefaults.standard.bool(forKey:"expandDiffs") {
+        didSet {UserDefaults.standard.set(expandDiffs,forKey:"expandDiffs")}
+    }
+    /// Conversation and Activity scroll to what is new.
+    var followReplies = !UserDefaults.standard.bool(forKey:"stayPut") {
+        didSet {UserDefaults.standard.set(!followReplies,forKey:"stayPut")}
+    }
+    /// Return sends, and Shift-Return starts a line. Off means Command-Return sends.
+    var returnSends = UserDefaults.standard.bool(forKey:"returnSends") {
+        didSet {UserDefaults.standard.set(returnSends,forKey:"returnSends")}
+    }
+    /// Red lines under misspelled words while writing.
+    var checkSpelling = UserDefaults.standard.bool(forKey:"checkSpelling") {
+        didSet {UserDefaults.standard.set(checkSpelling,forKey:"checkSpelling")}
+    }
+    /// An approval opens the panel by itself.
+    var expandForApprovals = !UserDefaults.standard.bool(forKey:"quietApprovals") {
+        didSet {UserDefaults.standard.set(!expandForApprovals,forKey:"quietApprovals")}
+    }
+    /// A question from an agent opens the panel by itself.
+    var expandForQuestions = !UserDefaults.standard.bool(forKey:"quietQuestions") {
+        didSet {UserDefaults.standard.set(!expandForQuestions,forKey:"quietQuestions")}
+    }
+    /// Resting on the strip opens the whole panel instead of the preview.
+    var hoverOpens = UserDefaults.standard.bool(forKey:"hoverOpens") {
+        didSet {UserDefaults.standard.set(hoverOpens,forKey:"hoverOpens")}
+    }
+    /// An icon in the menu bar opens Quindeo too.
+    var menuBarIcon = UserDefaults.standard.bool(forKey:"menuBarIcon") {
+        didSet {UserDefaults.standard.set(menuBarIcon,forKey:"menuBarIcon");displaysChanged()}
+    }
+    /// Days without activity before a session moves to the archive. Zero never does.
+    var archiveDays = max(0,UserDefaults.standard.integer(forKey:"archiveDays")) {
+        didSet {UserDefaults.standard.set(archiveDays,forKey:"archiveDays")}
+    }
+    /// What a new separate copy's branch starts with.
+    var branchPrefix = UserDefaults.standard.string(forKey:"branchPrefix") ?? BranchPrefix.standard {
+        didSet {UserDefaults.standard.set(branchPrefix,forKey:"branchPrefix")}
+    }
+    /// The app that opens a resume command. Empty copies it instead.
+    var resumeTerminal = UserDefaults.standard.string(forKey:"resumeTerminal") ?? "" {
+        didSet {UserDefaults.standard.set(resumeTerminal,forKey:"resumeTerminal")}
+    }
+    var showArchived = false
+    /// Notes on parts of a reply, by session, until they are added to a message.
+    var replyNotes = [String:[ReplyNote]]()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }

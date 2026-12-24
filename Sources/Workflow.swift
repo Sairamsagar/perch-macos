@@ -99,6 +99,18 @@ struct LocalStateFile:Codable {
     var contests: [Contest]?
     /// Sessions whose latest turn only planned.
     var planned: [String]?
+    /// Sessions the user put away, or that went quiet. The value is when, so newer work brings one back.
+    var archived: [String:Date]?
+    /// Color names by project folder.
+    var projectColors: [String:String]?
+    /// Old project folder to new one, after the user moved it.
+    var movedFolders: [String:String]?
+    /// What a reviewer should look for, by project folder.
+    var reviewGuides: [String:String]?
+    /// A command that prints the diff to show, by project folder.
+    var diffCommands: [String:String]?
+    var presets: [ModelPreset]?
+    var forwards: [PortForward]?
     #if QUINDEO_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
