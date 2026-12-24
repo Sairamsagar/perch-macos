@@ -2,10 +2,26 @@ import AppKit
 
 /// The page the phone opens. Everything an agent or project wrote is set as text, never as HTML.
 enum PhonePage {
-    static let files: [String:(type: String,text: String)] = [
-        "/":("text/html; charset=utf-8",html),"/app.css":("text/css; charset=utf-8",css),"/app.js":("text/javascript; charset=utf-8",script),
-        "/sw.js":("text/javascript; charset=utf-8",worker),"/manifest.webmanifest":("application/manifest+json",manifest)
-    ]
+    typealias Files = [String:(type: String,text: String)]
+    /// Empty when a script is missing, so that phone access says so instead of serving a blank page.
+    static var files = load(from:folder) ?? [:]
+    /// The scripts are files of their own so that the security scan can read them. Only the tests take them from the source folder.
+    static var folder: URL {
+        #if QUINDEO_TEST
+        URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Assets/Phone")
+        #else
+        Bundle.main.resourceURL!.appendingPathComponent("Assets/Phone")
+        #endif
+    }
+    static func load(from folder: URL) -> Files? {
+        func script(_ name: String) -> String? {
+            guard let text = try? String(contentsOf:folder.appendingPathComponent(name),encoding:.utf8),!text.isEmpty else {return nil}
+            return text
+        }
+        guard let page = script("app.js"),let worker = script("sw.js") else {return nil}
+        return ["/":("text/html; charset=utf-8",html),"/app.css":("text/css; charset=utf-8",css),"/app.js":("text/javascript; charset=utf-8",page),
+                "/sw.js":("text/javascript; charset=utf-8",worker),"/manifest.webmanifest":("application/manifest+json",manifest)]
+    }
     static let icon: Data = {
         let size = 512
         guard let image = NSApp?.applicationIconImage ?? NSImage(named:NSImage.applicationIconName),
@@ -47,17 +63,4 @@ enum PhonePage {
     .hint{color:var(--muted);font-size:14px}.warn{color:var(--amber);font-size:14px}.code{font:600 24px ui-monospace,Menlo,monospace;letter-spacing:3px;text-align:center;text-transform:uppercase}
     :focus-visible{outline:2px solid var(--mint);outline-offset:2px}
     """##
-    static let script = load("app.js")
-    static let worker = load("sw.js")
-    private static func load(_ name: String) -> String {
-        let roots = [
-            Bundle.main.resourceURL?.appendingPathComponent("Assets/Phone"),
-            URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Assets/Phone"),
-            URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("Assets/Phone")
-        ].compactMap { $0 }
-        for root in roots {
-            if let text = try? String(contentsOf:root.appendingPathComponent(name),encoding:.utf8) {return text}
-        }
-        return ""
-    }
 }
