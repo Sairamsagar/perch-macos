@@ -12,6 +12,13 @@ Click a strip or move the pointer to that display and press **Control Option Spa
 
 See the [design sources, architecture and motion measurements](../Design/README.md) or open the [offline preview](../Site/index.html) to compare 14-inch and 16-inch layouts.
 
+## Trying the local prototypes
+
+- **Inbox or a session’s Latest tab** — Choose the pencil beside a queued follow-up. The queue for that chat waits until you choose **Save** or **Keep original**. The arrows change the order within one chat. Paused messages still require review and automatic continuations keep their scheduled time. Unsaved edits disappear on quit. The original waits for review on relaunch.
+- **Sessions and Projects** — The clock menu filters by the last 24 hours, 3 days, 7 days or 30 days. The filter follows you between the two views. Choose **All time** to reset. Active work, requests and pending follow-ups stay visible. Projects with pending tasks also stay in the list.
+- **Usage → Tokens and budgets** — Select the date range and agent, then use the export button on the token chart. Save a JSON file containing all matching projects and models, including local project names. Project numbers distinguish same-name folders within that export. The file omits prompts, full paths and session IDs. Unpriced tokens appear separately. API estimates are separate from plan charges.
+- **Settings → Expand when a session finishes** — Choose 7 seconds (the default), 15, 30, 60 or **Until dismissed**. The next completion restarts a running countdown. Interacting with the panel stops it. Approvals keep the panel open.
+
 ## What each page does
 
 - **Next** opens first and answers one question: what should I do now? A request that blocks an agent comes first, then failed runs, paused messages, finished replies from the last 12 hours, and plan windows above 85%. Opening a session marks its reply as read. Use the check mark or **Clear replies** to dismiss them, and a newer reply brings a session back.

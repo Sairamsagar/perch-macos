@@ -40,7 +40,7 @@ extension AppController {
             ("New Activity",.sessions,.detail),("New Conversation",.sessions,.detail),("New Working",.sessions,.detail),("New Planned",.sessions,.detail),("New Menu",.sessions,.detail),
             ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
             ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
-            ("New Options",.providers,.settings)]
+            ("New Options",.providers,.settings),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings)]
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -214,7 +214,16 @@ extension AppController {
                     for index in steps.indices {steps[index].id = index}
                     store.sampleSteps = steps
                 }
+                store.activityRange = .all
+                let previousQueue = store.local.queue, previousDisplays = store.displays
                 switch name {
+                case "Completion timing": store.displays = [];store.alerts = true
+                case "Queue order","Queue editor":
+                    store.local.queue = ["Add a keyboard shortcut","Keep the existing shortcut too","Update the tests"].map { Turn(session:store.sessions[0],text:$0) }
+                    if name == "Queue editor" {store.editQueued(store.local.queue[1].id)}
+                case "Recent projects":
+                    store.sessionsTab = .projects;store.activityRange = .threeDays
+                    store.local.spaces = [Space(name:"Client work",folders:["/Projects/Harbor"])]
                 case "New Activity": store.detailTab = .steps
                 case "New Conversation": store.detailTab = .conversation
                 case "New Working": store.selected = store.sessions[0].id;store.draft = "Also keep the old shortcut"
@@ -263,6 +272,7 @@ extension AppController {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
                 }
+                store.local.queue = previousQueue;store.queueDrafts = [:];store.displays = previousDisplays
                 store.sessions = original;store.tasksTab = .board
             }
         }
