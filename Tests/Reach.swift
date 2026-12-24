@@ -267,7 +267,7 @@ func testPhone() throws {
         return result ?? (0,[:],[:],"")
     }
     let front = call("/")
-    check(front.status == 200 && front.text.contains("/app.js") && (front.headers["Content-Security-Policy"] as? String)?.contains("default-src 'none'") == true && ["/app.js","/app.css","/sw.js","/manifest.webmanifest"].allSatisfy{call($0).status == 200},"serve the page with a strict policy")
+    check(front.status == 200 && front.text.contains("/app.js") && (front.headers["Content-Security-Policy"] as? String)?.contains("default-src 'none'") == true && ["/app.js","/app.css","/sw.js","/manifest.webmanifest"].allSatisfy{ let r = call($0); return r.status == 200 && !r.text.isEmpty },"serve the page with a strict policy")
     check(call("/api/state").status == 401 && call("/api/state",login:nil).status == 403 && call("/api/state",login:"other@example.com").status == 403 && call("/../Phone.json").status == 404,"nothing without pairing, or for anyone else")
     let first = phone.code
     check(call("/api/pair",["code":first],login:nil).status == 403 && call("/api/pair",["code":first],origin:"https://evil.test").status == 403 && call("/api/pair",["code":first],origin:nil).status == 403 && phone.code == first,"pair only from its own page")
