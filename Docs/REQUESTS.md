@@ -175,13 +175,25 @@ The same method found these on December 23. Each linked issue was open on that d
 
 ### Checks by hand for 55–101
 
-- **55** — Quit with a half-written reply and an image, move the image, then reopen the session.
-- **57, 75, 77** — Start a real chat from another branch and in an existing worktree, then merge the copy.
-- **62, 66, 84, 85, 87** — Try the keys with a Japanese or Chinese input method and with VoiceOver.
+Tried on 24 December 2026 on a MacBook with macOS 27, with real Claude Code and Codex chats in a throwaway project:
+
+- **55** — A draft and its image came back in a new store. A missing image is noticed, and nothing is sent without it.
+- **57, 75, 77** — Chats started from another branch and in an existing worktree, and the copy was merged.
+- **74** — After a project moved, its Codex chat went on at the new place.
+- **64, 93** — Strips and the panel on a second, virtual display, also after unplugging it.
+- **84** — Return during an open composition sends nothing. The composition was made by the test, not by an input method.
+- **96, 97** — Terminal, and tmux with and without a window that shows it.
+- **98** — A port through a real SSH connection to the same Mac. Every ssh ended on quit.
+- Every control on the main pages has a name for VoiceOver.
+
+Still to try by hand:
+
+- **62, 66, 84, 85, 87** — Use the keys with a real Japanese or Chinese input method and with VoiceOver speaking.
 - **70** — Scroll up in a long conversation while an agent writes, also on macOS 14.
-- **74** — Move a real project and continue a Codex chat. Copies made earlier need `git worktree repair`.
-- **64, 92–95** — Use an external display. Hide every strip, then open Quindeo from the menu bar, the shortcut and a request.
-- **96, 97** — Try each terminal you support. Only Terminal and iTerm2 can select an exact tab.
-- **98** — Forward a port from a real computer, then quit Quindeo and confirm that ssh ended.
+- **74** — Copies made before a project moved need `git worktree repair`.
+- **92, 94, 95** — Hide every strip, then open Quindeo from the menu bar, the shortcut and a request.
+- **96** — Try iTerm2, Ghostty and the other terminals. Only Terminal and iTerm2 can select an exact tab.
 - **101** — Open an app with many menus and check which menu bar items the wider strip covers.
 - **100** — Reply from a session window while the main panel holds a different draft. “Fork from this reply” there still opens in the main panel.
+
+Known limit: Codex 0.180 runs its Terminal chats in a background service that holds a chat for a while after its window closes. Quindeo can't reply to that chat until the service lets go.

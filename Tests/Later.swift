@@ -223,6 +223,8 @@ func testChatWays() throws {
     while read line; do printf '%s\\n' "$line" >> '\(top.path)/codex.in'
     case "$line" in
     *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
+    *stuck*) echo '{"id":2,"error":{"message":"thread stuck already has an active writer"}}';;
+    *thread/resume*'busy'*|*'busy'*thread/resume*) if [ "$(grep -c thread/resume '\(top.path)/codex.in')" -lt 3 ]; then echo '{"id":2,"error":{"message":"thread busy already has an active writer"}}'; else echo '{"id":2,"result":{"thread":{"id":"busy"},"model":"m"}}'; fi;;
     *'"id":2,'*|*'"id":2}'*) echo '{"id":2,"result":{"thread":{"id":"t'$$'"},"model":"m"}}';;
     *'"id":3,'*|*'"id":3}'*) echo '{"method":"turn/started","params":{"turn":{"id":"u1"}}}'
        case "$line" in *wait*) ;; *) echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';; esac;;
@@ -234,6 +236,21 @@ func testChatWays() throws {
     let store = Store();store.local = LocalStateFile();store.alerts = false;store.separate = false;store.restorePoints = true
     store.trust(app)
 
+    store.restorePoints = false
+    // A Codex that is still closing keeps its chat for a moment
+    let closing = Session(id:"busy",agent:.codex,folder:app,title:"x",phase:.finished)
+    store.launch(.codex,app,"next",nil,closing,foreground:false)
+    check(wait {store.runs.isEmpty} && read("codex.in").components(separatedBy:"thread/resume").count == 4 && store.sessions.first { $0.id == "busy" }?.phase == .finished,"a follow-up waits until the last turn's Codex let go of the chat")
+    Run.patience = 0.6;defer {Run.patience = 10}
+    let stuck = Session(id:"stuck",agent:.codex,folder:app,title:"x",phase:.finished)
+    store.launch(.codex,app,"keep this",nil,stuck,foreground:false)
+    check(wait {store.runs.isEmpty} && store.local.queue.map(\.text) == ["keep this"] && store.local.queue[0].held && store.sessions.first { $0.id == "stuck" }?.last.contains("paused in the queue") == true,"a message for a chat Codex holds is kept, and explained")
+    store.local.queue = []
+    store.launch(.codex,app,"plan this",nil,stuck,foreground:false,options:ChatOptions(plan:true))
+    check(wait {store.runs.isEmpty} && store.local.queue.isEmpty && store.sessions.first { $0.id == "stuck" }?.phase == .failed,"a plan is never sent later as an ordinary message")
+    try files.removeItem(atPath:top.path+"/codex.in")
+
+    store.restorePoints = true
     // Several folders
     store.startNew(.claude);store.folder = app;store.also = [server];store.draft = "Change both"
     store.send()

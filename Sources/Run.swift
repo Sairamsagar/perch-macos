@@ -45,6 +45,8 @@ final class Run {
     var extra = [String:String]()
     /// Gets back a message the agent never took.
     var bounced: (String,URL?)->Void = { _,_ in }
+    /// Gets back a follow-up that couldn't start because Codex has the chat open elsewhere.
+    var kept: (String,URL?)->Void = { _,_ in }
     /// Still only planning. An approved plan ends this.
     private(set) var planning: Bool
     private struct Steer {let id: String;let text: String;let image: URL?}
@@ -52,6 +54,10 @@ final class Run {
     private var held = 0
     private var turn = ""
     private var asked = 100
+    /// How long a follow-up waits for an earlier Codex to let go of the chat.
+    static var patience = 10.0
+    private var resuming: JSON?
+    private var begun = Date()
     var send: (JSON)->Void = { _ in }
     /// The files before this turn, to undo it or see whether it changed any.
     var point: RestorePoint?
@@ -347,7 +353,24 @@ final class Run {
                 if msg["error"] != nil {bounced(one.text,one.image)}
                 return
             }
-            if let error = msg["error"] as? JSON { finish(.failed,error.str("message")); return }
+            if let error = msg["error"] as? JSON {
+                let text = error.str("message")
+                guard id == 2,let resuming,text.contains("already has an active writer") else {finish(.failed,text);return}
+                // The turn before this one has ended, but its Codex needs a moment to let go of the chat.
+                guard Date().timeIntervalSince(begun) < Self.patience else {
+                    // Codex runs its Terminal chats in the background, and that can hold a chat for a while after its window closed.
+                    let why = "Codex still has this chat open, in Terminal or in the background."
+                    // The queue doesn't know about Plan first, so that message isn't sent from there.
+                    guard !planning else {finish(.failed,why+" Close it there, then send your message again later.");return}
+                    kept(prompt,image)
+                    finish(.failed,why+" Your message is paused in the queue. Close the chat there, then send it later, or continue in Terminal.");return
+                }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.25) { [weak self] in
+                    guard let self,!self.ended else {return}
+                    self.send(resuming)
+                }
+                return
+            }
             switch id {
             case 1:
                 send(["method":"initialized"])
@@ -363,7 +386,9 @@ final class Run {
                     send(["id":2,"method":"thread/fork","params":config]);return
                 }
                 if let resume { config["threadId"] = resume; config["excludeTurns"] = true }
-                send(["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config])
+                let open: JSON = ["id":2,"method":resume == nil ? "thread/start" : "thread/resume","params":config]
+                if resume != nil {resuming = open;begun = Date()}
+                send(open)
             case 2:
                 let thread = result.obj("thread").str("id")
                 guard !thread.isEmpty else { finish(.failed,"No thread ID returned."); return }

@@ -57,6 +57,9 @@ The numbers refer to the [request list](Docs/REQUESTS.md).
 - Reviewing a paused message, using a message again or undoing changes no longer replaces a reply you had started.
 - Phone access says when a file of the phone page is missing, instead of serving a blank page. Quindeo reads those files only from its own app.
 - The web demo picks its pictures from a fixed list.
+- A queued message or a quick reply to a Codex chat no longer fails with “already has an active writer”. When Codex keeps a chat open in Terminal or in the background, Quindeo says so and holds your message in the queue.
+- Showing a session's window finds its tab in Terminal again, also for Codex chats that run in Codex's background service.
+- The message box of a new chat no longer reaches past the edge of the panel when the effort menu is shown.
 
 ## 2.0.0
 

@@ -143,9 +143,10 @@ struct PlanToggle: View {
     var body: some View {
         if ChatOptions.agents.contains(agent) {
             Button {store.planFirst.toggle()} label:{
-                Text("Plan first").font(.system(size:11.5,weight:store.planFirst ? .semibold:.medium)).foregroundStyle(store.planFirst ? mint:.white).lineLimit(1).fixedSize()
+                ViewThatFits(in:.horizontal) {Text("Plan first").fixedSize();Text("Plan").fixedSize()}
+                    .font(.system(size:11.5,weight:store.planFirst ? .semibold:.medium)).foregroundStyle(store.planFirst ? mint:.white)
                     .padding(.horizontal,8).frame(height:26).background(store.planFirst ? mint.opacity(0.15):Color.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("The agent reads and proposes a plan. It changes nothing until you agree").accessibilityAddTraits(store.planFirst ? .isSelected:[])
+            }.buttonStyle(.plain).help("The agent reads and proposes a plan. It changes nothing until you agree").accessibilityLabel("Plan first").accessibilityAddTraits(store.planFirst ? .isSelected:[])
         }
     }
 }
