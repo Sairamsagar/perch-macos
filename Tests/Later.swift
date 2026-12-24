@@ -116,6 +116,33 @@ func testBatchSix() throws {
     check(store.projectFilter == nil,"another page forgets the open project")
     if let space = store.local.spaces?.first {store.spaceID = space.id;store.remove(space)}
     check(store.space == nil && store.spaceID == nil && store.projects().count == 2,"removing a space keeps its projects")
+
+    // Both lists use the same rolling cutoff. Test the exact edge without sleeping.
+    let reference = Date.now
+    let archive = top.path+"/archive", waiting = top.path+"/waiting"
+    store.sessions = [session("edge",shop,.codex,.finished,0),session("older",archive,.claude,.finished,0)]
+    check(store.activityRange == .all,"sessions start without a time filter")
+    for (range,days) in [(ActivityRange.day,1),(.threeDays,3),(.week,7),(.thirtyDays,30)] {
+        store.activityRange = range
+        let edge = reference.addingTimeInterval(-Double(days)*86400)
+        store.sessions[0].time = edge
+        store.sessions[1].time = edge.addingTimeInterval(-1)
+        check(store.recentSessions(at:reference).map(\.id) == ["edge"] && store.projects(now:reference).map(\.folder) == [shop],"include the exact cutoff in both lists for "+range.title)
+    }
+    store.activityRange = .day
+    store.local.spaces = [Space(name:"Archive",folders:[archive])]
+    store.spaceID = store.local.spaces?.first?.id
+    check(store.projects(now:reference).isEmpty,"a filtered space does not add inactive folders back")
+    store.spaceID = nil
+    store.requests = [Request(agent:.claude,folder:archive,name:"Review",details:"",sessionID:"older",decide:{ _,_ in })]
+    store.local.queue = [Turn(session:store.sessions[0],text:"Check again",held:true)]
+    store.local.tasks = [BoardTask(agent:.codex,folder:waiting,text:"New task")]
+    store.sessions.append(session("running",blog,.codex,.working,0))
+    let active = store.projects(now:reference)
+    check(store.recentSessions(at:reference).map(\.id) == ["edge","older","running"],"retain pending follow-ups, approvals and live work")
+    check(active.first?.waiting == 1 && active.first?.folder == archive && active.contains { $0.folder == waiting && $0.tasks == 1 },"keep approvals first and include projects with queued tasks")
+    store.navigate(.usage)
+    check(store.activityRange == .all && store.recentSessions(at:reference).count == 3,"reset last activity on page navigation")
 }
 
 /// A stand-in CLI that writes down its arguments and what it is sent, then answers each message with a script's lines.

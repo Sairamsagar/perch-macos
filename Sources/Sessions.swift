@@ -27,6 +27,7 @@ struct SessionRow:View {
 
 struct SessionList:View {
     @Bindable var store:Store
+    @Environment(\.activityClock) private var clock
     @LocalState private var hits = [String:String]()
     @LocalState private var searched = ""
     @LocalState private var searching = false
@@ -41,7 +42,8 @@ struct SessionList:View {
         }
     }
     var body:some View {
-        let filtered = store.pinnedFirst(store.sessions.filter { s in
+        let now = store.activityRange == .all ? Date.now : (clock?.ageReference ?? .now)
+        let filtered = store.pinnedFirst(store.recentSessions(at:now).filter { s in
             store.shows(s) &&
             (store.providerFilter == nil || s.agent == store.providerFilter) &&
             (store.query.isEmpty || (searched == store.query && hits[s.id] != nil) || (s.folder+" "+s.agent.rawValue+" "+s.summary+" "+(store.name(s) ?? "")).localizedCaseInsensitiveContains(store.query))
@@ -77,7 +79,11 @@ struct SessionList:View {
             VStack(spacing:10) {
                 Image(systemName:"rectangle.stack").font(.title).foregroundStyle(muted)
                 Text(store.reading ? "Reading sessions…":"No matching sessions").font(.headline)
-                Text("Start a chat or change the filters.").foregroundStyle(muted)
+                if store.activityRange != .all && !store.reading {
+                    Button("Show all time") {store.activityRange = .all}.buttonStyle(Press())
+                } else {
+                    Text("Start a chat or change the filters.").foregroundStyle(muted)
+                }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         } else {
             ScrollViewReader { proxy in

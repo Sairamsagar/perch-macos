@@ -26,7 +26,26 @@ struct Project: Identifiable, Equatable {
 
 enum SessionsTab: String, CaseIterable { case sessions = "Sessions", projects = "Projects" }
 
+enum ActivityRange: Int, CaseIterable {
+    case all = 0, day = 1, threeDays = 3, week = 7, thirtyDays = 30
+    var title: String {
+        self == .all ? "All time":self == .day ? "Last 24 hours":"Last \(rawValue) days"
+    }
+    var short: String { self == .all ? "All time":self == .day ? "24h":"\(rawValue)d" }
+}
+
 extension Store {
+    /// Apply the same rolling window before grouping or searching. Keep live work
+    /// and pending follow-ups available even when the last reply is older.
+    func recentSessions(at now: Date) -> [Session] {
+        guard activityRange != .all else {return sessions}
+        let since = now.addingTimeInterval(-Double(activityRange.rawValue)*86400)
+        var pending = Set(requests.map(\.sessionID))
+        pending.formUnion(local.queue.map { $0.session.id })
+        pending.formUnion(runs.values.map { $0.session.id })
+        pending.formUnion(checkProcesses.keys)
+        return sessions.filter { $0.time >= since || $0.status == .working || pending.contains($0.id) }
+    }
     /// The space being shown. Nil shows every project.
     var space: Space? { local.spaces?.first { $0.id == spaceID } }
     /// Whether the chosen space and project include a session.
@@ -36,20 +55,22 @@ extension Store {
         return space.map { $0.folders.contains(folder) } ?? true
     }
     /// The busiest projects first, then the latest.
-    func projects() -> [Project] {
+    func projects(now: Date = .now) -> [Project] {
         var found = [String:Project]()
         let asked = Dictionary(grouping:requests,by:\.sessionID)
-        for session in sessions where !session.folder.isEmpty && session.parent.isEmpty {
+        for session in recentSessions(at:now) where !session.folder.isEmpty && session.parent.isEmpty {
             let folder = settingsFolder(session.folder)
             found[folder,default:Project(folder:folder)].sessions.append(session)
             if session.status == .working {found[folder]?.working += 1}
             if let count = asked[session.id]?.count {found[folder]?.waiting += count}
         }
         for task in local.tasks ?? [] where task.started == nil {found[settingsFolder(task.folder),default:Project(folder:settingsFolder(task.folder))].tasks += 1}
-        let since = Calendar.current.date(byAdding:.day,value:-30,to:.now) ?? .distantPast
+        let since = Calendar.current.date(byAdding:.day,value:-30,to:now) ?? .distantPast
         for row in usageRows where row.day >= since && found[settingsFolder(row.folder)] != nil {found[settingsFolder(row.folder)]?.cost += row.cost.estimate}
-        // A project in a space stays in it before its first session.
-        for folder in space?.folders ?? [] where found[folder] == nil {found[folder] = Project(folder:folder)}
+        // A space can also contain projects with no activity yet.
+        if activityRange == .all {
+            for folder in space?.folders ?? [] where found[folder] == nil {found[folder] = Project(folder:folder)}
+        }
         return found.values.map { project in
             var project = project
             project.sessions.sort { $0.time > $1.time }
@@ -115,6 +136,7 @@ struct SpaceBar: View {
                     } else {Glyph("plus","Add a space, a group of projects") {naming = true;focused = true}}
                 }
             }
+            activityMenu
             if let folder = store.projectFilter {
                 HStack(spacing:3) {
                     Text(verbatim:URL(fileURLWithPath:folder).lastPathComponent).font(.system(size:11.5,weight:.semibold)).foregroundStyle(mint).lineLimit(1)
@@ -123,10 +145,30 @@ struct SpaceBar: View {
             }
         }
     }
+    private var activityMenu: some View {
+        let range = store.activityRange
+        return Menu {
+            Text("Last activity")
+            ForEach(ActivityRange.allCases,id:\.self) { value in
+                Button((value == range ? "✓ ":"")+value.title) {store.activityRange = value}
+            }
+        } label: {
+            HStack(spacing:4) {
+                Image(systemName:"clock")
+                Text(range.short)
+            }.font(.system(size:11.5,weight:.medium)).foregroundStyle(range == .all ? muted:mint)
+                .padding(.horizontal,7).frame(height:26)
+                .background(range == .all ? Color.white.opacity(0.06):mint.opacity(0.13),in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Last activity").accessibilityValue(range.title)
+            .help("Filter by last activity. Running sessions, requests and queued work stay visible.")
+    }
 }
 
 struct ProjectList: View {
     let store: Store
+    @Environment(\.activityClock) private var clock
     private func line(_ project: Project) -> String {
         var parts = ["\(project.sessions.count) session"+(project.sessions.count == 1 ? "":"s")]
         if project.tasks > 0 {parts.append("\(project.tasks) up next")}
@@ -134,8 +176,14 @@ struct ProjectList: View {
         return parts.joined(separator:"  ·  ")
     }
     var body: some View {
-        let projects = store.projects()
-        if projects.isEmpty {
+        let now = store.activityRange == .all ? Date.now : (clock?.ageReference ?? .now)
+        let projects = store.projects(now:now)
+        if projects.isEmpty && store.activityRange != .all && !store.reading {
+            VStack(spacing:8) {
+                Text("No projects with recent activity").font(.headline)
+                Button("Show all time") {store.activityRange = .all}.buttonStyle(Press())
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        } else if projects.isEmpty {
             VStack(spacing:8) {
                 Text(store.reading ? "Reading sessions…":store.space == nil ? "No projects yet":"This space is empty").font(.headline)
                 if !store.reading {Text(store.space == nil ? "A folder shows up here after its first session.":"Choose All, then use the folder button on a project to add it here.").foregroundStyle(muted).multilineTextAlignment(.center)}

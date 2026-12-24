@@ -62,6 +62,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var installed:Dictionary<Agent,String>.Keys {providerPaths.keys}
     var focusedAgent:Agent?
     var providerFilter:Agent?
+    var activityRange = ActivityRange.all
     var query = ""
     var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
         didSet {UserDefaults.standard.set(!peekEnabled,forKey:"disablePeek")}
@@ -253,6 +254,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func navigate(_ target:Page) {
         if screen != .home {goHome()}
         if providerFilter != nil {providerFilter = nil}
+        if activityRange != .all {activityRange = .all}
         if !query.isEmpty {query = ""}
         if projectFilter != nil {projectFilter = nil}
         if !notice.isEmpty {notice = ""}
