@@ -292,6 +292,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var after: NSImage?
     var bird = UserDefaults.standard.integer(forKey:"bird") { didSet { UserDefaults.standard.set(bird,forKey:"bird") } }
     var alerts = !UserDefaults.standard.bool(forKey:"muted") { didSet { UserDefaults.standard.set(!alerts,forKey:"muted") } }
+    var completionDuration = CompletionDuration(rawValue: UserDefaults.standard.object(forKey:"completionDuration") as? Int ?? 7) ?? .seven {
+        didSet { UserDefaults.standard.set(completionDuration.rawValue,forKey:"completionDuration") }
+    }
     var watch = !UserDefaults.standard.bool(forKey:"hideHistory") {
         didSet {
             guard watch != oldValue else { return }

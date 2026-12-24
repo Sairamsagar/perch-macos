@@ -38,6 +38,15 @@ struct SettingsView:View {
                 }
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
+                if store.alerts {
+                    HStack {
+                        Text("Keep the panel open")
+                        Spacer()
+                        Picker("Keep the panel open after a session finishes",selection:$store.completionDuration) {
+                            ForEach(CompletionDuration.allCases,id:\.self) { Text($0.label).tag($0) }
+                        }.labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                }
                 SoundSettings(store:store)
                 HStack {
                     Text("Show plan usage in the strip")

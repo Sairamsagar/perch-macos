@@ -1,5 +1,27 @@
 import Foundation
 
+private func testCompletionDuration(_ store: Store) {
+    let previous = store.completionDuration
+    defer {store.completionDuration = previous}
+    func delay(_ duration: CompletionDuration, manual: Bool = false, waiting: Bool = false,
+               open: Bool = false, pending: Bool = false) -> TimeInterval? {
+        duration.delay(manual:manual,awaitingReply:waiting,alreadyOpen:open,timerPending:pending)
+    }
+    check(CompletionDuration.allCases.compactMap {delay($0)} == [7,15,30,60],"offer four completion timers")
+    check(delay(.untilDismissed) == nil,"keep completions open until dismissed")
+    check(delay(.thirty,open:true,pending:true) == 30,"restart the countdown for a second completion")
+    check(delay(.seven,open:true) == nil && delay(.seven,manual:true,open:true,pending:true) == nil,
+          "do not time out a panel the user opened or interacted with")
+    check(delay(.seven,waiting:true) == nil && delay(.seven,waiting:true,open:true,pending:true) == nil,
+          "never start or extend a countdown during an approval")
+    store.apply(SettingsFile(completionDuration:0))
+    check(store.completionDuration == .untilDismissed && SettingsFile.read(store.settingsFile.data)?.completionDuration == 0,
+          "save the choice to dismiss completions manually")
+    store.apply(SettingsFile(completionDuration:123))
+    store.apply(SettingsFile())
+    check(store.completionDuration == .untilDismissed,"ignore an invalid or missing completion duration")
+}
+
 // The task board, search, usage history, budgets, limits as the designs draw
 // them, and the shared agent setup. Everything runs on temporary files.
 func testShare() throws {
@@ -21,6 +43,7 @@ func testShare() throws {
     Agent.standIns[.claude] = agent.path
     defer {Agent.standIns[.claude] = nil}
     let board = Store();board.local = LocalStateFile();board.alerts = false
+    testCompletionDuration(board)
     for name in ["one","two","three"] {board.trust(work.path+"/"+name)}
     func order() -> [String] { (read("order") ?? "").split(separator:"\n").map(String.init) }
     func add(_ word:String,_ folder:String) {

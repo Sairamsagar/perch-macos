@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// How long an automatically opened completion stays on screen.
+enum CompletionDuration: Int, CaseIterable {
+    case seven = 7, fifteen = 15, thirty = 30, sixty = 60, untilDismissed = 0
+
+    var label: String { self == .untilDismissed ? "Until dismissed":"\(rawValue) seconds" }
+
+    /// A new completion can extend an existing countdown, but must never
+    /// start one in a panel the user opened or has begun interacting with.
+    func delay(manual: Bool, awaitingReply: Bool, alreadyOpen: Bool, timerPending: Bool) -> TimeInterval? {
+        guard !manual,!awaitingReply,!alreadyOpen || timerPending,self != .untilDismissed else {return nil}
+        return TimeInterval(rawValue)
+    }
+}
+
 /// Moments that can have a sound of their own.
 enum AlertKind: String, CaseIterable, Identifiable {
     case needsYou, finished, failed, limit

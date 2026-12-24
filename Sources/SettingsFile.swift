@@ -16,6 +16,7 @@ struct SettingsFile: Codable, Equatable {
     var limitAlerts: Bool?
     var alertLevels: [Double]?
     var expandWhenFinished: Bool?
+    var completionDuration: Int?
     var sounds: [String:String]?
     var quietWhenLooking: Bool?
     var companion: Bool?
@@ -41,7 +42,8 @@ struct SettingsFile: Codable, Equatable {
 extension Store {
     var settingsFile: SettingsFile {
         SettingsFile(peek:peekEnabled,hoverDelay:hoverDelay,trackPlans:trackPlans,topAgents:showTopAgents,stripUsage:stripUsage,usageLayout:usageDesign.rawValue,
-            limitAlerts:limitAlerts,alertLevels:alertLevels,expandWhenFinished:alerts,sounds:Dictionary(uniqueKeysWithValues:sounds.map { ($0.key.rawValue,$0.value) }),
+            limitAlerts:limitAlerts,alertLevels:alertLevels,expandWhenFinished:alerts,completionDuration:completionDuration.rawValue,
+            sounds:Dictionary(uniqueKeysWithValues:sounds.map { ($0.key.rawValue,$0.value) }),
             quietWhenLooking:quietWhenLooking,companion:useCompanion,bird:bird,separateCopies:separate,keepAwake:keepAwake,taskLimit:taskLimit,
             models:local.defaults?.mapValues { ChatOptions(model:$0.model,effort:$0.effort) },messages:local.prompts,spaces:local.spaces)
     }
@@ -56,6 +58,7 @@ extension Store {
         if let value = file.limitAlerts {limitAlerts = value}
         if let value = file.alertLevels,!value.isEmpty,value.count <= 8,value.allSatisfy({ (1...100).contains($0) }) {alertLevels = Set(value).sorted()}
         if let value = file.expandWhenFinished {alerts = value}
+        if let value = file.completionDuration.flatMap(CompletionDuration.init(rawValue:)) {completionDuration = value}
         if let value = file.sounds {
             sounds = value.reduce(into:[:]) { made,entry in if let kind = AlertKind(rawValue:entry.key),AlertKind.names.contains(entry.value) {made[kind] = entry.value} }
         }

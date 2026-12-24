@@ -9,7 +9,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     var shortcut: EventHotKeyRef?
     var click: Any?
     var local: Any?
-    var autoHide: DispatchWorkItem?
+    private var autoHide: DispatchWorkItem? {
+        willSet {autoHide?.cancel()}
+    }
     var expansionTime = Date.distantPast
     private struct StripDrag {
         let widget: DisplayWidget
@@ -89,7 +91,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func installPanelInput() {
-        local = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.keyDown]) { [weak self] event in
+        local = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.leftMouseUp,.keyDown,.scrollWheel,.rightMouseDown]) { [weak self] event in
             guard let self else {return event}
             if event.type == .leftMouseDragged || event.type == .leftMouseUp {
                 return self.continueDrag(ended:event.type == .leftMouseUp) ? nil:event
@@ -104,10 +106,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             guard let widget else {return event}
             if self.activeWidget !== widget {
+                if event.type == .scrollWheel || event.type == .rightMouseDown {return event}
                 if event.type == .leftMouseDown && !self.store.choosing {self.press(widget)}
                 return nil
             }
-            self.autoHide?.cancel()
+            self.autoHide = nil
             if event.type == .keyDown && event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "v" && self.store.pasteImage() {return nil}
             if event.type == .keyDown && event.keyCode == 53 && !self.store.choosing { self.collapse(); return nil }
             // A click destined for the editor must never authorize a newly appeared request.
@@ -212,7 +215,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func collapse() {
-        autoHide?.cancel()
+        autoHide = nil
         guard let widget = activeWidget else {return}
         activeWidget = nil
         widget.relinquishFocus()
@@ -222,7 +225,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     func open(_ manual:Bool, on requested:DisplayWidget? = nil) {
         // Notifications and file-picker returns keep the open editor on its display.
         guard let target = requested ?? activeWidget ?? widget(at:NSEvent.mouseLocation) else {return}
-        autoHide?.cancel()
+        let delay = store.completionDuration.delay(manual:manual,awaitingReply:!store.requests.isEmpty,
+                                                   alreadyOpen:activeWidget != nil,timerPending:autoHide != nil)
+        autoHide = nil
         if !manual && !store.requests.isEmpty { expansionTime = Date() }
         let previous = activeWidget
         if previous !== target {
@@ -237,14 +242,16 @@ final class AppController: NSObject, NSApplicationDelegate {
             store.detectChanges()
         }
         if manual { target.window.makeKeyAndOrderFront(nil) }
-        else if previous == nil && store.requests.isEmpty {
+        else if let delay {
             let job = DispatchWorkItem { [weak self] in
-                guard let self, let widget = self.activeWidget, !self.store.pinned,!self.store.choosing,
+                guard let self else {return}
+                self.autoHide = nil
+                guard let widget = self.activeWidget,self.store.requests.isEmpty,!self.store.pinned,!self.store.choosing,
                       !widget.window.frame.contains(NSEvent.mouseLocation) else { return }
                 self.collapse()
             }
             autoHide = job
-            DispatchQueue.main.asyncAfter(deadline:.now()+7,execute:job)
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:job)
         }
     }
 
@@ -294,7 +301,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 activeWidget.window.acceptsFocus = true
                 activeWidget.motion.show(true,animated:false)
                 if wasKey {activeWidget.window.makeKeyAndOrderFront(nil)}
-            } else {autoHide?.cancel()}
+            } else {autoHide = nil}
         } else if previous.isEmpty {
             widget(at:NSEvent.mouseLocation)?.motion.prewarm()
         }
