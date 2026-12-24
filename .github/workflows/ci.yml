@@ -92,8 +92,11 @@ jobs:
           persist-credentials: false
       - name: Check public source and workflow configuration
         run: python3 Tests/public_tree.py
-      - name: Check web demo syntax
-        run: node --check Site/demo.js
+      - name: Check web demo and phone script syntax
+        run: |
+          node --check Site/demo.js
+          node --check Assets/Phone/app.js
+          node --check Assets/Phone/sw.js
 
   macos:
     name: Build and test on Apple silicon
