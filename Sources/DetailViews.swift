@@ -169,13 +169,13 @@ extension Panel {
                     Spacer(minLength:0)
                 }.font(.caption)
             }
-            HStack {
+            HStack(spacing:6) {
                 if (store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).images && (store.screen == .detail ? store.current?.host:store.machine) == nil {
                     PromptMenu(store:store,images:true)
                 } else {PromptMenu(store:store,images:false)}
                 if Dictation.available {Glyph("mic","Dictate with the Mac’s own dictation") {writing = true;Dictation.start()}}
                 ModelMenu(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)
-                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)}
+                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).layoutPriority(1)}
                 Spacer()
                 if store.screen == .detail,store.canSteer(store.current) {
                     Button {store.steer()} label:{ViewThatFits(in:.horizontal) {Text("Send now  ⇧⌘↵").fixedSize();Text("Send now").fixedSize()}}.keyboardShortcut(.return,modifiers:[.command,.shift]).buttonStyle(Press()).disabled(locked).help("The agent reads it before its next step")

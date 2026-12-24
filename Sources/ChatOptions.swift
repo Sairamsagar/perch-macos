@@ -126,7 +126,7 @@ struct ModelMenu: View {
                 PresetItems(store:store,saving:true)
             }.onAppear {store.loadModels(agent)}.onChange(of:agent) { _, agent in store.loadModels(agent) }
             if !efforts.isEmpty || options.effort != nil {
-                menu(options.effort.map(ModelList.title) ?? "Usual effort","How long the model thinks. More uses more of your plan") {
+                menu(options.effort.map(ModelList.title) ?? "Effort","How long the model thinks. More uses more of your plan") {
                     Button((options.effort == nil ? "✓ ":"")+"The CLI’s own setting") {store.options.effort = nil}
                     Divider()
                     ForEach(efforts,id:\.self) { effort in Button((options.effort == effort ? "✓ ":"")+ModelList.title(effort)) {store.options.effort = effort} }

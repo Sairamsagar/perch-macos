@@ -771,6 +771,10 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             guard let self,let run,!self.quitting else {return}
             self.local.queue.append(Turn(session:run.session,text:text,image:image));self.local.save()
         }
+        run.kept = { [weak self,weak run] text,image in
+            guard let self,let run else {return}
+            self.local.queue.append(Turn(session:run.session,text:text,image:image,held:true));self.local.save()
+        }
         run.done = { [weak self,weak run] in
             update()
             guard let self,let latest = self.runs.removeValue(forKey:key)?.session else {return}

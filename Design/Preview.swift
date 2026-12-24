@@ -18,6 +18,8 @@ extension AppController {
             "grok":PlanReport(agent:.grok,plan:"Free",windows:[PlanWindow(label:"Weekly credits",minutes:0,used:nil,reset:Date(timeIntervalSinceNow:40*hour))],notes:["Grok reports no percentage for this plan"])]
         let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
         store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
+        // With a model list, the message box also shows the effort menu.
+        for agent in ChatOptions.agents {store.models[agent] = [ModelChoice(id:"sample",name:"Sample model",efforts:["low","medium","high","xhigh"],standard:true)]}
 
         store.displays = [ConnectedDisplay(key:"a",name:"Built-in Display",movable:false),
                           ConnectedDisplay(key:"b",name:"Studio Display",movable:true),

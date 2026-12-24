@@ -805,7 +805,10 @@ check(AgentWindow.target(for:thread,host:.init(bundle:"com.openai.codex",url:ter
 check(AgentWindow.target(for:thread,host:.init(bundle:"dev.zed.Zed",url:terminal.url),tty:"/dev/ttys004") == .editor(app:terminal.url,folder:"/Projects/Orchard"),"an editor session opens its folder window")
 check(AgentWindow.codexLink("../../x?y") == nil,"only a thread ID becomes a link")
 let me = RunningProcess(getpid())
+check(RunningProcess.parent(getpid()) == getppid() && RunningProcess(1) == nil && RunningProcess.parent(1) == 0 && RunningProcess.parent(0) == nil,"the way up to a terminal passes processes of other users")
 check(me?.parent == getppid() && RunningProcess.all().contains(getpid()) && RunningProcess.folder(getpid()) == URL(fileURLWithPath:FileManager.default.currentDirectoryPath).resolvingSymlinksInPath().path,"process parent and folder")
+check(AgentWindow.codexResumes(["codex","codex","resume","t1"],"t1") && !AgentWindow.codexResumes(["codex","codex","resume","t2"],"t1") && !AgentWindow.codexResumes(["vim","t1"],"t1") &&
+      AgentWindow.codexDaemon("/u/.codex/packages/app-server-daemon/releases/1/bin/codex") && !AgentWindow.codexDaemon("/opt/homebrew/bin/codex"),"a Codex chat belongs to the window that shows it, not to Codex's background service")
 let helper = Process()
 let bench = dir.appendingPathComponent("bench");try FileManager.default.createDirectory(at:bench,withIntermediateDirectories:true)
 try Data("sleep 20\n".utf8).write(to:bench.appendingPathComponent("gemini"))
