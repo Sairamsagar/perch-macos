@@ -5,6 +5,8 @@ import SwiftUI
 /// resolution identifies the user's selected scale, so use both auxiliary edges.
 struct NotchLayout: Equatable {
     let screen:CGRect
+    /// Dragging, preview and panel must agree on the bounds, even with the Dock on the side.
+    let usable:CGRect
     let camera:CGRect
     let scale:CGFloat
     let expanded:Bool
@@ -14,8 +16,10 @@ struct NotchLayout: Equatable {
     let corner:CGFloat
     let gap:CGFloat
     let wing:CGFloat
-    /// Extra room on the right for a row of agents. Only a strip without a camera has it.
+    /// Extra room on the right for a row of agents, on a strip without a camera.
     let row:CGFloat
+    /// The agents to the left of the camera. The rest of the row is on its right.
+    let split:Int
     /// Set when the user placed this strip. The tray then grows from the strip.
     let anchor:StripAnchor?
     /// The untouched spot under the menu bar. Dropping a strip near it resets the position.
@@ -47,15 +51,19 @@ struct NotchLayout: Equatable {
         return StripAnchor(x:(strip.minX-room.minX)/max(1,room.width-strip.width),
                            y:(room.maxY-strip.maxY)/max(1,room.height-strip.height))
     }
-    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false, row:CGFloat = 0) {
+    init(on screen:NSScreen, expanded:Bool, anchor:StripAnchor? = nil, wide:Bool = false, row:StripRow = .none, size:PanelSize = .standard) {
         self.init(screen:screen.frame,scale:screen.backingScaleFactor,inset:screen.safeAreaInsets.top,
                   left:screen.auxiliaryTopLeftArea,right:screen.auxiliaryTopRightArea,expanded:expanded,
-                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide,row:row)
+                  menuBarHeight:NSStatusBar.system.thickness,anchor:anchor,wide:wide,row:row,roomy:size == .larger,small:size == .smaller,visibleFrame:screen.visibleFrame)
     }
-    init(screen:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false,row wanted:CGFloat = 0) {
+    init(screen full:CGRect,scale:CGFloat,inset:CGFloat,left:CGRect?,right:CGRect?,expanded:Bool,menuBarHeight:CGFloat = 24,anchor requested:StripAnchor? = nil,wide:Bool = false,row wanted:StripRow = .none,roomy:Bool = false,small:Bool = false,visibleFrame:CGRect? = nil) {
+        let larger = roomy && inset == 0, lower = small && !roomy && inset == 0
+        let visible = full.intersection(visibleFrame ?? full)
+        let screen = larger && !visible.isEmpty ? visible:full
+        usable = screen
         let factor = max(1,scale)
         func aligned(_ v:CGFloat)->CGFloat { (v*factor).rounded()/factor }
-        self.screen = screen;self.scale = factor;self.expanded = expanded
+        self.screen = full;self.scale = factor;self.expanded = expanded
         let cut: CGRect
         if inset > 0, let l = left, let r = right, r.minX > l.maxX,
            l.maxX > screen.minX, r.minX < screen.maxX, r.minX-l.maxX < screen.width*0.5 {
@@ -77,17 +85,20 @@ struct NotchLayout: Equatable {
         gap = space
         // Plan usage needs room for an icon and a percentage.
         let extra:CGFloat = wide ? 14:0
-        let added = mounted ? 0:min(max(0,wanted),max(0,screen.width*0.4))
+        let added = mounted ? 0:min(max(0,wanted.added(wide:wide)),max(0,screen.width*0.4))
         row = expanded ? 0:added
-        let side = expanded ? 142.0 : (mounted ? max(38,head+8):46)+extra
-        let panelWidth = min(634,max(558,(screen.width*0.38).rounded()))
-        let panelHeight = min(548,max(488,(screen.height*0.505).rounded()))
+        split = mounted && !expanded ? wanted.left:0
+        // Beside a camera the row replaces the single limit, so its room isn't needed as well.
+        let side = expanded ? 142.0 : mounted ? max(38,head+8)+(split > 0 ? wanted.side:extra):46+extra
+        // The smaller tray is mostly lower. A page is still as wide as on the smallest MacBook scale.
+        let panelWidth = lower ? 558:larger ? min(900,max(720,(screen.width*0.48).rounded())):min(634,max(558,(screen.width*0.38).rounded()))
+        let panelHeight = lower ? 430:larger ? min(800,max(628,(screen.height*0.72).rounded())):min(548,max(488,(screen.height*0.505).rounded()))
         let desired = min(screen.width-12, expanded ? max(panelWidth+2*flare,space+2*(side+flare)) : space+2*(side+flare)+added)
         // AppKit rounds an NSWindow origin to whole points, even on Retina.
         // Extend both wings equally to preserve the exact camera center.
         let alignedLeft = floor(cut.midX - desired/2)
         let w = min(screen.width-12,(cut.midX-alignedLeft)*2)
-        let margin:CGFloat = mounted ? 0:menuBarHeight+4
+        let margin:CGFloat = mounted ? 0:max(0,menuBarHeight-(full.maxY-screen.maxY))+4
         let h = expanded ? min(screen.height-margin-24,panelHeight) : head
         let x = aligned(max(screen.minX,min(screen.maxX-w,cut.midX-w/2)))
         let top = aligned(screen.maxY-margin)
@@ -101,12 +112,12 @@ struct NotchLayout: Equatable {
         wing = (w-2*flare-space-row)/2
     }
     /// Representative logical resolutions for offline layout regression tests.
-    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false,row:CGFloat = 0)->Self {
+    static func fixture(_ width:CGFloat,_ height:CGFloat,_ gap:CGFloat,_ inset:CGFloat,_ scale:CGFloat = 2,expanded:Bool = true,origin:CGPoint = .zero,anchor:StripAnchor? = nil,wide:Bool = false,row:StripRow = .none,roomy:Bool = false,small:Bool = false,visibleFrame:CGRect? = nil)->Self {
         let screen = CGRect(origin:origin,size:CGSize(width:width,height:height))
         let side = (width-gap)/2
         let l = CGRect(x:screen.minX,y:screen.maxY-inset,width:side,height:inset)
         let r = CGRect(x:screen.maxX-side,y:screen.maxY-inset,width:side,height:inset)
-        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide,row:row)
+        return Self(screen:screen,scale:scale,inset:inset,left:l,right:r,expanded:expanded,anchor:anchor,wide:wide,row:row,roomy:roomy,small:small,visibleFrame:visibleFrame)
     }
 }
 

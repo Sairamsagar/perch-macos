@@ -7,7 +7,20 @@ struct RichText: View {
     }
     let blocks: [Block]
     var size: CGFloat = 12.5
-    init(_ text: String,size: CGFloat = 12.5) {blocks = Self.read(text);self.size = size}
+    /// What can be done with each part. Nil shows the text alone.
+    var tools: BlockTools?
+    init(_ text: String,size: CGFloat = 12.5,tools: BlockTools? = nil) {blocks = Self.read(text);self.size = size;self.tools = tools}
+    /// The text a comment on this part would quote.
+    static func source(_ block: Block) -> String? {
+        switch block {
+        case .text(let text),.heading(let text,_),.item(_,let text,_),.code(let text),.quote(let text): text.isEmpty ? nil:text
+        case .rule: nil
+        }
+    }
+    static func rightToLeft(_ block: Block) -> Bool {
+        if case .code = block {return false}
+        return source(block).flatMap(TextSide.rightToLeft) == true
+    }
 
     static func read(_ text: String) -> [Block] {
         var out = [Block](), prose = [String](), code: [String]?, fence = ""
@@ -54,23 +67,31 @@ struct RichText: View {
     var body: some View {
         LazyVStack(alignment:.leading,spacing:8) {
             ForEach(blocks.indices,id:\.self) { index in
-                switch blocks[index] {
-                case .text(let text): Text(Self.inline(text)).lineSpacing(3)
-                case .heading(let text,let level): Text(Self.inline(text)).font(.system(size:level < 2 ? size+4:level < 3 ? size+2:size+0.5,weight:.bold)).padding(.top,index == 0 ? 0:4)
-                case .item(let mark,let text,let depth):
-                    HStack(alignment:.firstTextBaseline,spacing:7) {
-                        Text(mark).foregroundStyle(mint).monospacedDigit().frame(minWidth:12,alignment:.trailing)
-                        Text(Self.inline(text)).lineSpacing(3)
-                    }.padding(.leading,CGFloat(depth)*14).padding(.top,-3)
-                case .code(let text):
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        Text(verbatim:text).font(.system(size:size-1.5,design:.monospaced)).fixedSize(horizontal:true,vertical:false).padding(10)
-                    }.frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).strokeBorder(hairline))
-                case .quote(let text): Text(Self.inline(text)).foregroundStyle(muted).padding(.leading,10).overlay(alignment:.leading) {Rectangle().fill(hairline).frame(width:2)}
-                case .rule: Rectangle().fill(hairline).frame(height:1)
-                }
+                let block = blocks[index]
+                if let tools,let source = Self.source(block) {
+                    BlockRow(tools:tools,source:source,rightToLeft:Self.rightToLeft(block)) {piece(block,first:index == 0)}
+                } else {piece(block,first:index == 0)}
             }
         }.font(.system(size:size)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
             .environment(\.openURL,OpenURLAction { _ in .discarded })
+    }
+    @ViewBuilder private func piece(_ block: Block,first: Bool) -> some View {
+        let turned = Self.rightToLeft(block)
+        switch block {
+        case .text(let text): SidedText(text:text,markdown:true).lineSpacing(3)
+        case .heading(let text,let level): Text(Self.inline(text)).font(.system(size:level < 2 ? size+4:level < 3 ? size+2:size+0.5,weight:.bold)).padding(.top,first ? 0:4).side(turned)
+        case .item(let mark,let text,let depth):
+            HStack(alignment:.firstTextBaseline,spacing:7) {
+                Text(mark).foregroundStyle(mint).monospacedDigit().frame(minWidth:12,alignment:.trailing)
+                Text(Self.inline(text)).lineSpacing(3)
+            }.padding(.leading,CGFloat(depth)*14).padding(.top,-3).side(turned)
+        case .code(let text):
+            ScrollView(.horizontal,showsIndicators:false) {
+                Text(verbatim:text).font(.system(size:size-1.5,design:.monospaced)).fixedSize(horizontal:true,vertical:false).padding(10)
+            }.frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:9)).overlay(RoundedRectangle(cornerRadius:9).strokeBorder(hairline))
+                .environment(\.layoutDirection,.leftToRight)
+        case .quote(let text): Text(Self.inline(text)).foregroundStyle(muted).padding(.leading,10).overlay(alignment:.leading) {Rectangle().fill(hairline).frame(width:2)}.side(turned)
+        case .rule: Rectangle().fill(hairline).frame(height:1)
+        }
     }
 }

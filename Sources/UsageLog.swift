@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Tokens one session used on one day.
 struct UsageRow: Equatable {
@@ -164,7 +165,8 @@ struct UsageHistoryView: View {
     var body: some View {
         let today = Calendar.current.startOfDay(for:.now)
         let days = (0..<length).reversed().compactMap { Calendar.current.date(byAdding:.day,value:-$0,to:today) }
-        let rows = store.usageRows.filter { $0.day >= days[0] && (agent == nil || $0.agent == agent) }
+        let selection = UsageSelection(store.usageRows,days:days[0]...today,agent:agent)
+        let rows = selection.rows
         let totals = Dictionary(grouping:rows,by:\.day).mapValues { $0.total(\.fresh) }
         ScrollView {
             VStack(alignment:.leading,spacing:10) {
@@ -189,6 +191,8 @@ struct UsageHistoryView: View {
                         Text("new tokens "+(hovered.map { "on "+$0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) } ?? "in \(length) days")).foregroundStyle(muted)
                         Spacer()
                         if store.loadingUsage {ProgressView().controlSize(.mini)}
+                        Glyph("square.and.arrow.up","Export usage for these days and agents as JSON") {save(selection)}
+                            .disabled(rows.isEmpty || store.loadingUsage)
                     }
                     DayBars(days:days,totals:totals,hovered:$hovered)
                     let reused = rows.total(\.cached), input = rows.total(\.input)
@@ -209,6 +213,22 @@ struct UsageHistoryView: View {
                 }.surface(11)
             }.padding(.trailing,4)
         }.onAppear {store.loadUsage()}
+    }
+
+    private func save(_ selection: UsageSelection) {
+        store.choosing = true
+        defer {store.choosing = false;store.show(true)}
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "Quindeo usage.json"
+        panel.message = "Save the last \(length) days of usage for \(selection.agent?.rawValue ?? "all agents"). Includes all project and model names, token counts and estimated API costs."
+        NSApp.activate(ignoringOtherApps:true)
+        guard panel.runModal() == .OK,let url = panel.url else {return}
+        do {
+            let report = UsageExport(selection,folder:store.settingsFolder)
+            try report.json().write(to:url,options:.atomic)
+            store.notice = "Usage saved"
+        } catch {store.notice = "Couldn’t save usage there."}
     }
 
     private func note(_ cost: Cost) -> String {

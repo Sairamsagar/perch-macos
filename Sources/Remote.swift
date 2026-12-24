@@ -38,10 +38,11 @@ enum Remote {
     /// The path as the agent sees it.
     static func path(_ folder: String) -> String { split(folder)?.path ?? folder }
 
-    /// BatchMode never asks for a password, and nothing on this Mac is forwarded.
+    /// BatchMode never asks for a password, and no key or screen of this Mac is forwarded.
+    static let safety = ["-T","-o","BatchMode=yes","-o","ConnectTimeout=12","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3",
+                         "-o","ForwardAgent=no","-o","ForwardX11=no"]
     static func arguments(_ host: String,_ script: String) -> [String] {
-        ["-T","-o","BatchMode=yes","-o","ConnectTimeout=12","-o","ServerAliveInterval=20","-o","ServerAliveCountMax=3",
-         "-o","ForwardAgent=no","-o","ForwardX11=no","-o","ClearAllForwardings=yes","--",host,"exec /bin/sh -c "+quoteShell(script)]
+        safety+["-o","ClearAllForwardings=yes","--",host,"exec /bin/sh -c "+quoteShell(script)]
     }
     private static func place(_ path: String) -> String {
         path == "~" ? "\"$HOME\"":path.hasPrefix("~/") ? "\"$HOME\"/"+quoteShell(String(path.dropFirst(2))):quoteShell(path)
@@ -246,6 +247,7 @@ extension Store {
         return nil
     }
     func removeMachine(_ machine: Machine) {
+        dropForwards(machine.host)
         local.machines = machines.filter { $0 != machine }
         local.save()
         machineStates[machine.host] = nil;remoteSessions[machine.host] = nil

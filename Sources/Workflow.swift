@@ -20,6 +20,10 @@ struct Turn:Identifiable,Codable {
     static let goOn = "Continue where you left off."
     /// Quindeo wrote this one, to go on after a limit. Words the user changed are theirs.
     var automatic: Bool { (resume == true || at != nil) && text == Self.goOn && image == nil }
+    var editable: Bool { !held && at == nil && resume != true }
+    func belongs(to other: Session) -> Bool {
+        session.id == other.id && session.agent == other.agent && session.folder == other.folder
+    }
     enum Action {case wait,hold,deliver}
     func action(_ s:Session,at now:Date) -> Action {
         if held || s.agent != session.agent || s.id != session.id || s.folder != session.folder {return .wait}
@@ -89,10 +93,26 @@ struct LocalStateFile:Codable {
     var setups: [String:String]?
     var names: [String:String]?
     var pins: [String]?
+    var sessionNotes: [String:SessionNotes]?
+    var replyDrafts: [ReplyDraft]?
     var prompts: [SavedPrompt]?
     var contests: [Contest]?
     /// Sessions whose latest turn only planned.
     var planned: [String]?
+    /// Sessions the user put away, or that went quiet. The value is when, so newer work brings one back.
+    var archived: [String:Date]?
+    /// Color names by project folder.
+    var projectColors: [String:String]?
+    /// Old project folder to new one, after the user moved it.
+    var movedFolders: [String:String]?
+    /// The same moves with what went along, to undo them.
+    var folderMoves: [FolderMove]?
+    /// What a reviewer should look for, by project folder.
+    var reviewGuides: [String:String]?
+    /// A command that prints the diff to show, by project folder.
+    var diffCommands: [String:String]?
+    var presets: [ModelPreset]?
+    var forwards: [PortForward]?
     #if QUINDEO_TEST
     static var file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     #else
@@ -119,7 +139,7 @@ extension Store {
     }
     private func reveal(_ id: String) {
         guard alerts else {return}
-        if screen == .home && !pinned {page = id.isEmpty ? .inbox:.next}
+        if screen == .home && !pinned && !(page == .inbox && !queueDrafts.isEmpty) {page = id.isEmpty ? .inbox:.next}
         show(false)
     }
     /// A sound and the open panel, unless the user is already looking at that session.
@@ -149,6 +169,42 @@ extension Store {
         local.chats.removeAll{$0.id == session.id}
         local.chats.insert(session,at:0)
         if log { local.messages[session.id,default:[]] += [session.title,session.last] }
+        local.save()
+    }
+    // Both the terminal hook and the background sender must wait. Otherwise
+    // the next follow-up could overtake a message being corrected.
+    func editingQueue(for session: Session) -> Bool {
+        !queueDrafts.isEmpty && local.queue.contains { queueDrafts[$0.id] != nil && $0.belongs(to:session) }
+    }
+    func editQueued(_ id: UUID) {
+        guard let turn = local.queue.first(where:{ $0.id == id }),turn.editable,!editingQueue(for:turn.session) else {return}
+        queueDrafts[id] = turn.text
+    }
+    func finishQueuedEdit(_ id: UUID,save: Bool) {
+        guard let draft = queueDrafts[id] else {return}
+        if save {
+            let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !text.isEmpty,let i = local.queue.firstIndex(where:{ $0.id == id && $0.editable }) else {return}
+            local.queue[i].text = text
+            local.save()
+        }
+        queueDrafts[id] = nil
+        scheduleQueueCheck()
+    }
+    func cancelQueued(_ id: UUID) {
+        queueDrafts[id] = nil
+        local.queue.removeAll { $0.id == id }
+        local.save()
+        scheduleQueueCheck()
+    }
+    func moveQueued(_ id: UUID,earlier: Bool) {
+        guard let i = local.queue.firstIndex(where:{ $0.id == id && $0.editable }) else {return}
+        let session = local.queue[i].session
+        guard !editingQueue(for:session) else {return}
+        let matches: (Turn)->Bool = { $0.editable && $0.belongs(to:session) }
+        let other = earlier ? local.queue[..<i].lastIndex(where:matches):local.queue[(i+1)...].firstIndex(where:matches)
+        guard let other else {return}
+        local.queue.swapAt(i,other)
         local.save()
     }
     func receive(_ msg:JSON)->JSON {
@@ -190,7 +246,8 @@ extension Store {
         else {
             s.phase = .finished
             if !msg.str("text").isEmpty {s.last = msg.str("text")}
-            if let i = local.queue.firstIndex(where:{!$0.held && $0.session.id == id && $0.session.agent == agent && $0.session.folder == folder && $0.at == nil}), local.queue[i].image == nil, agent != .gemini {
+            if agent != .gemini,!editingQueue(for:s),
+               let i = local.queue.firstIndex(where:{!$0.held && $0.belongs(to:s) && $0.at == nil}),local.queue[i].image == nil {
                 let turn = local.queue.remove(at:i);s.title = turn.text;s.phase = .working
                 external[id] = s;merge();local.save();scheduleQueueCheck()
                 return ["ok":true,"reply":turn.text]
@@ -246,7 +303,7 @@ extension Store {
         dropContinued()
         startTasks()
         defer { scheduleQueueCheck() }
-        for t in local.queue where !t.held {
+        for t in local.queue where !t.held && !editingQueue(for:t.session) {
             guard let i = local.queue.firstIndex(where:{$0.id == t.id}),let s = sessions.first(where:{$0.id == t.session.id && $0.agent == t.session.agent && $0.folder == t.session.folder}) else { continue }
             switch t.action(s,at:Date()) {
             case .hold: local.queue[i].held = true;local.save();continue
@@ -260,6 +317,8 @@ extension Store {
             if let image = t.image,!FileManager.default.isReadableFile(atPath:image.path) {local.queue[i].held = true;local.save();continue}
             // The check may send the agent back to work.
             if checkProcesses[s.id] != nil {continue}
+            // Its project moved, and the user hasn't trusted the new folder.
+            if untrusted(s) != nil {local.queue[i].held = true;local.save();continue}
             guard s.phase != .working, !runs.values.contains(where:{$0.session.id == s.id}),
                   !requests.contains(where:{$0.sessionID == s.id}) else {continue}
             local.queue.remove(at:i);local.save()

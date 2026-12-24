@@ -366,7 +366,7 @@ struct RestoreView: View {
                 chosen = nil;failed = !outcome.left.isEmpty
                 message = "Changed \(outcome.changed) file"+(outcome.changed == 1 ? "":"s")+". The top entry brings back what you had."+(outcome.left.isEmpty ? "":" Left alone because they weren’t saved: "+outcome.left.prefix(5).joined(separator:", ")+".")
                 // The agent still remembers the edits that are now gone.
-                if session.agent.canReply,session.resumable,store.draft.isEmpty {
+                if session.agent.canReply,session.resumable,store.selected == session.id,store.draft.isEmpty {
                     store.draft = "I returned the project’s files to how they were before “"+String(point.prompt.prefix(80))+"”. Read the files again before you edit them."
                 }
             case .failure(let failure):

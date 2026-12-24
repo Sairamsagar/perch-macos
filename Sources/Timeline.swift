@@ -44,6 +44,22 @@ struct TimelineStep: Identifiable, Equatable {
     var removed = 0
     /// How the CLI names this point, to go on from it.
     var mark = ""
+    /// Bytes of text the agent also read or wrote here, which aren't in the detail: output, a file, an edit.
+    var unseen = 0
+}
+
+/// Which steps in Activity are open. Steps get new numbers when earlier ones are left out or a helper's arrive, so each is known by what it is.
+enum StepFolds {
+    static func keys(_ steps: [TimelineStep]) -> [String] {
+        var counts = [String:Int]()
+        return steps.map { step in
+            let key = [step.kind.rawValue,step.helper,step.time.map { String($0.timeIntervalSince1970) } ?? "",step.path,step.title].joined(separator:"\0")
+            counts[key,default:0] += 1
+            return key+"\0"+String(counts[key]!)
+        }
+    }
+    /// `toggled` holds the steps the user opened or closed against the setting.
+    static func open(_ key: String,all: Bool,toggled: Set<String>) -> Bool { all != toggled.contains(key) }
 }
 
 struct Timeline: Equatable {
@@ -128,7 +144,16 @@ struct TimelineReader {
         String((text.split(whereSeparator:\.isNewline).first { !$0.trimmingCharacters(in:.whitespaces).isEmpty } ?? "").prefix(300))
     }
     private func step(_ kind: TimelineStep.Kind,_ title: String,_ detail: String,_ time: Date?) -> TimelineStep {
-        TimelineStep(kind:kind,time:time,title:title.isEmpty ? "Step":Self.first(title),detail:short(detail,[.message,.reply].contains(kind) ? Timeline.longestMessage:Timeline.longest),helper:helper)
+        var made = TimelineStep(kind:kind,time:time,title:title.isEmpty ? "Step":Self.first(title),detail:short(detail,[.message,.reply].contains(kind) ? Timeline.longestMessage:Timeline.longest),helper:helper)
+        made.unseen = max(0,detail.utf8.count-made.detail.utf8.count)
+        return made
+    }
+    /// The length of the text in a tool's result, whichever way it is wrapped.
+    static func size(_ value: Any?) -> Int {
+        if let text = value as? String {return text.utf8.count}
+        if let parts = value as? [JSON] {return parts.reduce(0) { $0+$1.str("text").utf8.count }}
+        guard let result = value as? JSON else {return 0}
+        return size(result["content"])+size(result["output"])
     }
 
     mutating func consume(_ e: JSON) {
@@ -157,6 +182,7 @@ struct TimelineReader {
                 case "tool_result":
                     guard let index = open.removeValue(forKey:block.str("tool_use_id")) else {continue}
                     steps[index].failed = block["is_error"] as? Bool == true
+                    steps[index].unseen += Self.size(block["content"])
                     if let from = steps[index].time,let time {steps[index].seconds = max(0,time.timeIntervalSince(from))}
                 default: break
                 }
@@ -186,6 +212,7 @@ struct TimelineReader {
         case "Edit","MultiEdit","Write","NotebookEdit":
             var item = step(.edit,path,"",time);item.path = path
             for file in Diff.edits(tool:name,input:input) {item.added += file.added;item.removed += file.removed}
+            item.unseen += ([input]+input.rows("edits")).reduce(0) { sum,part in ["old_string","new_string","content","new_source"].reduce(sum) { $0+part.str($1).utf8.count } }
             return item
         case "Grep","Glob": return step(.search,input.str("pattern"),input.str("path"),time)
         case "WebSearch": return step(.web,input.str("query"),"",time)
@@ -214,6 +241,7 @@ struct TimelineReader {
         case "response_item" where kind.hasSuffix("call_output"):
             guard let index = open.removeValue(forKey:p.str("call_id")) else {return}
             if let from = calls[index].time,let time {calls[index].seconds = max(0,time.timeIntervalSince(from))}
+            calls[index].unseen += Self.size(p["output"])
             if let code = json(Data(p.str("output").utf8))?.obj("metadata")["exit_code"] as? Int {calls[index].failed = code != 0}
         default: break
         }
@@ -240,6 +268,8 @@ struct TimelineReader {
             let command = words.count == 3 && ["-lc","-c"].contains(words[1]) ? words[2]:words.map(quoteShell).joined(separator:" ")
             next = step(.command,command,command,from)
             next.failed = item.num("exit_code") != 0 || item.str("status") == "failed"
+            // The same output is listed in several forms. The first is what the agent read.
+            next.unseen += [item.str("formatted_output"),item.str("aggregated_output"),item.str("stdout")+item.str("stderr")].first { !$0.isEmpty }?.utf8.count ?? 0
         case "FileChange":
             for (path,value) in item.obj("changes").sorted(by:{ $0.key < $1.key }) {
                 let change = value as? JSON ?? [:]
@@ -247,6 +277,7 @@ struct TimelineReader {
                 file.path = path;file.failed = item.str("status") == "failed"
                 let diff = change.str("unified_diff").isEmpty ? change.str("diff"):change.str("unified_diff"), whole = change.str("content")
                 let text = diff.isEmpty ? whole:diff
+                file.unseen += text.utf8.count
                 let kind = ["add","delete"].contains(change.str("type")) ? change.str("type"):"update"
                 if let read = Diff.edits(codex:[["path":path,"diff":text,"kind":["type":kind]]]).first {file.added = read.added;file.removed = read.removed}
                 steps.append(file)
@@ -256,6 +287,7 @@ struct TimelineReader {
         case "McpToolCall":
             next = step(.tool,item.str("server")+": "+item.str("tool").replacingOccurrences(of:"_",with:" "),pretty(item.obj("arguments")),from)
             next.failed = item.obj("result")["isError"] as? Bool == true || item.str("status") == "failed"
+            next.unseen += Self.size(item["result"])
         case "ImageView": next = step(.read,item.str("path"),"",from);next.path = item.str("path")
         case "Extension","WebSearch":
             let queries = item.obj("action")["queries"] as? [String] ?? []
@@ -271,7 +303,10 @@ struct TimelineReader {
         let name = p.str("name"), args = json(Data(p.str("arguments").utf8)) ?? [:]
         var next: [TimelineStep]
         if p.str("type") == "web_search_call" {next = [step(.web,p.obj("action").str("query"),"",time)]}
-        else if name == "apply_patch" || p.str("input").hasPrefix("*** Begin Patch") {next = Self.patch(p.str("input").isEmpty ? args.str("input"):p.str("input")).map { var file = step(.edit,$0.path,"",time);file.path = $0.path;file.added = $0.added;file.removed = $0.removed;return file }}
+        else if name == "apply_patch" || p.str("input").hasPrefix("*** Begin Patch") {next = Self.patch(p.str("input").isEmpty ? args.str("input"):p.str("input")).map { var file = step(.edit,$0.path,"",time);file.path = $0.path;file.added = $0.added;file.removed = $0.removed;return file }
+            // The patch as a whole is known, not each file's part of it.
+            if !next.isEmpty {next[0].unseen += (p.str("input").isEmpty ? args.str("input"):p.str("input")).utf8.count}
+        }
         else if ["spawn_agent","spawn_agents_on_csv"].contains(name) {next = [step(.helper,args.str("task_name").isEmpty ? args.str("message"):args.str("task_name"),args.str("message"),time)]}
         else {
             let words = args["command"] as? [String] ?? p.obj("action")["command"] as? [String] ?? []
@@ -329,7 +364,22 @@ struct StepsView: View {
     @LocalState private var missing = false
     @LocalState private var filter = TimelineStep.Filter.all
     @LocalState private var query = ""
-    @LocalState private var opened = Set<Int>()
+    @LocalState private var toggled = Set<String>()
+    @LocalState private var keys = [String]()
+    @LocalState private var loadedSession = ""
+    @LocalState private var place = ScrollPlace()
+    private func key(_ step: TimelineStep) -> String { keys.indices.contains(step.id) ? keys[step.id]:"" }
+    private func show(_ made: Timeline) {
+        let next = StepFolds.keys(made.steps)
+        if !store.followReplies,loadedSession == session.id,timeline != nil {
+            let known = Set(keys), words = query.trimmingCharacters(in:.whitespaces).lowercased()
+            if made.steps.indices.contains(where:{ !known.contains(next[$0]) && matches(made.steps[$0],words) }) {place.arrived()}
+        }
+        keys = next;timeline = made;loadedSession = session.id;missing = false
+    }
+    private func matches(_ step: TimelineStep,_ words: String) -> Bool {
+        filter.shows(step) && (words.isEmpty || (step.title+"\n"+step.detail+"\n"+step.helper).lowercased().contains(words))
+    }
 
     private func label(_ step: TimelineStep) -> String {
         guard !step.path.isEmpty else {return step.title}
@@ -341,7 +391,7 @@ struct StepsView: View {
     var body: some View {
         let all = timeline?.steps ?? []
         let words = query.trimmingCharacters(in:.whitespaces).lowercased()
-        let steps = all.filter { filter.shows($0) && (words.isEmpty || ($0.title+"\n"+$0.detail+"\n"+$0.helper).lowercased().contains(words)) }
+        let steps = all.filter { matches($0,words) }
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:5) {
                 ForEach(TimelineStep.Filter.allCases,id:\.self) { item in
@@ -356,25 +406,31 @@ struct StepsView: View {
             } else if steps.isEmpty {
                 Text(all.isEmpty ? "Nothing recorded yet.":"No matching steps.").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:1) {
-                        if timeline?.cut == true {Text("Only the latest steps are shown.").font(.caption).foregroundStyle(muted).padding(.bottom,4)}
-                        ForEach(steps) {row($0)}
-                    }.padding(.trailing,4)
-                }.defaultScrollAnchor(.bottom)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:1) {
+                            if timeline?.cut == true {Text("Only the latest steps are shown.").font(.caption).foregroundStyle(muted).padding(.bottom,4)}
+                            ForEach(steps) {row($0)}
+                        }.padding(.trailing,4).reports(to:place)
+                    }.starts(at:.bottom,place)
+                        .overlay(alignment:.bottom) {NewBelow(place:place) {if let last = steps.last {proxy.scrollTo(last.id,anchor:.bottom)}}}
+                }
             }
         }.font(.system(size:12)).frame(maxHeight:.infinity,alignment:.top)
+        .onChange(of:store.expandSteps) {toggled = []}
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
+            if loadedSession != session.id {timeline = nil;missing = false;keys = [];toggled = [];place.reset()}
             #if QUINDEO_PREVIEW
-            if let sample = store.sampleSteps {var made = Timeline();made.steps = sample;timeline = made;return}
+            if let sample = store.sampleSteps {var made = Timeline();made.steps = sample;show(made);return}
             #endif
             let read = await store.timeline(session)
             guard !Task.isCancelled else {return}
-            if let read {if read != timeline {timeline = read}} else {missing = true}
+            if let read {if read != timeline {show(read)}} else {missing = true}
         }
     }
     private func row(_ step: TimelineStep) -> some View {
-        let open = opened.contains(step.id), more = !step.detail.isEmpty && step.detail != step.title
+        let key = key(step), more = !step.detail.isEmpty && step.detail != step.title, open = more && StepFolds.open(key,all:store.expandSteps,toggled:toggled)
+        let code = step.kind == .command || step.kind == .tool
         return VStack(alignment:.leading,spacing:5) {
             HStack(alignment:.firstTextBaseline,spacing:8) {
                 Text(step.time?.formatted(date:.omitted,time:.shortened) ?? "").font(.system(size:10)).monospacedDigit().foregroundStyle(secondaryInk).frame(width:54,alignment:.trailing)
@@ -389,7 +445,7 @@ struct StepsView: View {
                 if let seconds = step.seconds {Text(Self.length(seconds)).font(.caption).foregroundStyle(muted).monospacedDigit()}
             }
             if open {
-                Text(verbatim:step.detail).font(.system(size:11,design:step.kind == .command || step.kind == .tool ? .monospaced:.default)).textSelection(.enabled)
+                Group {if code {Text(verbatim:step.detail)} else {SidedText(text:step.detail)}}.font(.system(size:store.readingSize-1.5,design:code ? .monospaced:.default)).textSelection(.enabled)
                     .fixedSize(horizontal:false,vertical:true).padding(8).frame(maxWidth:.infinity,alignment:.leading).background(canvas,in:RoundedRectangle(cornerRadius:8)).padding(.leading,85)
             }
         }.padding(.vertical,4).padding(.top,step.kind == .message ? 8:0).contentShape(Rectangle())
@@ -398,7 +454,7 @@ struct StepsView: View {
                 if !step.detail.isEmpty {Button("Copy") {store.copy(step.detail)}}
                 if !step.path.isEmpty {Button("Copy path") {store.copy(step.path)}}
             }
-            .onTapGesture {if more {if opened.remove(step.id) == nil {opened.insert(step.id)}}}
-            .accessibilityElement(children:.combine).accessibilityAddTraits(more ? .isButton:[])
+            .onTapGesture {if more {if toggled.remove(key) == nil {toggled.insert(key)}}}
+            .accessibilityElement(children:.combine).accessibilityAddTraits(more ? .isButton:[]).accessibilityValue(more ? open ? "Open":"Closed":"")
     }
 }

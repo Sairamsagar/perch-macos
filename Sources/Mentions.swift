@@ -141,7 +141,7 @@ struct Suggestions: View {
                         Text(verbatim:item.title).lineLimit(1).truncationMode(.head).layoutPriority(1)
                         Text(verbatim:item.note).foregroundStyle(muted).lineLimit(1)
                         Spacer(minLength:2)
-                        if item == store.suggested.first {Text("tab").font(.caption2).foregroundStyle(secondaryInk)}
+                        if item == store.suggested.first {Text(store.returnSends ? "↵":"tab").font(.caption2).foregroundStyle(secondaryInk)}
                     }.font(.system(size:12)).padding(.horizontal,8).frame(height:25)
                         .background(item == store.suggested.first ? Color.white.opacity(0.07):.clear,in:RoundedRectangle(cornerRadius:7)).contentShape(Rectangle())
                 }.buttonStyle(.plain)

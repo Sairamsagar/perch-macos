@@ -1,6 +1,37 @@
 import AppKit
 import SwiftUI
 
+/// How long an automatically opened completion stays on screen.
+enum CompletionDuration: Int, CaseIterable {
+    case seven = 7, fifteen = 15, thirty = 30, sixty = 60, untilDismissed = 0
+
+    var label: String { self == .untilDismissed ? "Until dismissed":"\(rawValue) seconds" }
+
+    /// A new completion can extend an existing countdown, but must never
+    /// start one in a panel the user opened or has begun interacting with.
+    func delay(manual: Bool, awaitingReply: Bool, alreadyOpen: Bool, timerPending: Bool) -> TimeInterval? {
+        guard !manual,!awaitingReply,!alreadyOpen || timerPending,self != .untilDismissed else {return nil}
+        return TimeInterval(rawValue)
+    }
+}
+
+extension Request {
+    /// A plan waits for an answer like a question does. The rest are approvals.
+    var isQuestion: Bool { !questions.isEmpty || !plan.isEmpty }
+}
+
+extension Store {
+    /// Whether this request may open the panel by itself.
+    func expands(for request: Request) -> Bool { request.isQuestion ? expandForQuestions:expandForApprovals }
+    /// A request the user chose to be quiet about must not keep an opened panel on screen.
+    var requestHoldsPanel: Bool { requests.contains(where:expands) }
+    /// A request that waited quietly comes first once the user opens the panel.
+    func raiseRequest() {
+        guard requests.contains(where:{ !expands(for:$0) }),screen != .composer,screen != .detail || draft.isEmpty else {return}
+        screen = .approval
+    }
+}
+
 /// Moments that can have a sound of their own.
 enum AlertKind: String, CaseIterable, Identifiable {
     case needsYou, finished, failed, limit
@@ -75,7 +106,7 @@ extension Store {
         DispatchQueue.main.asyncAfter(deadline:.now()+max(0,expires.timeIntervalSinceNow-Request.lastCall)) { [weak self] in
             guard let self,self.requests.contains(where:{ $0.id == id }) else {return}
             self.play(.needsYou)
-            self.show(false)
+            if self.expands(for:request) {self.show(false)}
         }
     }
 }

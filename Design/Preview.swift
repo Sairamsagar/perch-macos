@@ -18,6 +18,8 @@ extension AppController {
             "grok":PlanReport(agent:.grok,plan:"Free",windows:[PlanWindow(label:"Weekly credits",minutes:0,used:nil,reset:Date(timeIntervalSinceNow:40*hour))],notes:["Grok reports no percentage for this plan"])]
         let out = URL(fileURLWithPath:CommandLine.arguments.dropFirst(2).first ?? NSTemporaryDirectory())
         store.providerPaths = Dictionary(uniqueKeysWithValues:Agent.allCases.map{($0,"/usr/local/bin/"+$0.cli)})
+        // With a model list, the message box also shows the effort menu.
+        for agent in ChatOptions.agents {store.models[agent] = [ModelChoice(id:"sample",name:"Sample model",efforts:["low","medium","high","xhigh"],standard:true)]}
 
         store.displays = [ConnectedDisplay(key:"a",name:"Built-in Display",movable:false),
                           ConnectedDisplay(key:"b",name:"Studio Display",movable:true),
@@ -34,13 +36,15 @@ extension AppController {
             ("Command",.sessions,.approval), ("Cleanup",.sessions,.home), ("Causes",.usage,.home), ("Sounds",.providers,.settings), ("Reply",.sessions,.detail),
         ]
         let usageScreens:[(String,Page,Screen)] = UsageDesign.allCases.flatMap { design -> [(String,Page,Screen)] in
-            ["Usage ","Hard ","Duo ","Compact "].map { ($0+design.rawValue,Page.usage,Screen.home) }
+            ["Usage ","Hard ","Duo ","Compact ","Compact Full "].map { ($0+design.rawValue,Page.usage,Screen.home) }
         }
         let newer:[(String,Page,Screen)] = [
             ("New Activity",.sessions,.detail),("New Conversation",.sessions,.detail),("New Working",.sessions,.detail),("New Planned",.sessions,.detail),("New Menu",.sessions,.detail),
             ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
             ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
-            ("New Options",.providers,.settings)]
+            ("New Options",.providers,.settings),("Compact Waiting",.providers,.home),("Compact Two",.providers,.home),("Compact One",.providers,.home),("Compact Icons",.providers,.home),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings),
+            ("New Draft",.sessions,.detail),("New Bookmarks",.sessions,.detail),("New Tags",.sessions,.home),("New Branch",.providers,.composer),("New Range",.sessions,.changes),("Larger",.sessions,.home),
+            ("Smaller",.sessions,.home),("New Small Reply",.sessions,.detail),("New Raw",.sessions,.detail),("New Notes",.sessions,.detail),("New Hebrew",.sessions,.detail),("New Helpers",.sessions,.detail),("New Colors",.sessions,.home),("New Archive",.sessions,.home),("New Open Steps",.sessions,.detail),("New Choices",.providers,.settings),("New Presets",.providers,.composer)]
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -49,6 +53,8 @@ extension AppController {
             "claude":PlanReport(agent:.claude,plan:"Max 20x",windows:[PlanWindow(label:"5-hour",minutes:300,used:100,reset:Date(timeIntervalSinceNow:2.2*hour)),PlanWindow(label:"Week",minutes:10080,used:97,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Opus",minutes:0,used:71,reset:Date(timeIntervalSinceNow:61*hour)),PlanWindow(label:"Week · Sonnet",minutes:0,used:3,reset:Date(timeIntervalSinceNow:61*hour))],notes:["Extra usage 40% of its monthly limit"]),
             "codex":PlanReport(agent:.codex,plan:"ChatGPT Business Premium",windows:[PlanWindow(label:"5-hour",minutes:300,used:64,reset:Date(timeIntervalSinceNow:-hour)),PlanWindow(label:"Week",minutes:10080,used:0,reset:Date(timeIntervalSinceNow:160*hour)),PlanWindow(label:"5-hour · codex-mini-research-preview",minutes:0,used:12,reset:Date(timeIntervalSinceNow:hour))]),
             "agy":PlanReport(agent:.agy,plan:"",windows:[PlanWindow(label:"Gemini Models · five hour",minutes:0,used:80,reset:nil),PlanWindow(label:"Claude and GPT Models · week",minutes:0,used:6,reset:Date(timeIntervalSinceNow:120*hour))])]
+        // The widest numbers in the strip.
+        let spent = Dictionary(uniqueKeysWithValues:PlanReader.agents.map { ($0.cli,PlanReport(agent:$0,plan:"Sample",windows:[PlanWindow(label:"5-hour",minutes:300,used:100,reset:Date(timeIntervalSinceNow:2.2*hour)),PlanWindow(label:"Week",minutes:10080,used:100,reset:Date(timeIntervalSinceNow:61*hour))])) })
         let day = Calendar.current.startOfDay(for:.now)
         func sampleRow(_ day: Date,_ agent: Agent,_ folder: String,_ session: String,_ model: String,_ usage: PromptUsage) -> UsageRow {
             var row = UsageRow(day:day,agent:agent,folder:folder,session:session,model:model,usage:.zero)
@@ -92,9 +98,10 @@ extension AppController {
         for (label,width,height,cut,top) in [("14",1512,982,185,32),("16",1728,1117,185,32),("scaled",1280,800,160,27),("external",1920,1080,0,0)] where sizes.isEmpty || sizes.contains(label) {
             for (name,page,scr) in screens+usageScreens+newer where only.isEmpty || only.split(separator:",").contains(where:{ name.contains($0) }) {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
-                store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
+                store.topAgents = name == "Compact Two" ? [.claude,.codex]:[.claude,.codex,.agy,name == "Compact Pace" ? .opencode:.grok]
+                store.stripUsage = ["Compact One":"claude","Compact Icons":"off"][name] ?? "auto"
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow)
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow,roomy:name == "Larger",small:["Smaller","New Small Reply"].contains(name))
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)
@@ -140,7 +147,7 @@ extension AppController {
                 if name == "Reach Sessions" {store.sessions[1].folder = "devbox:/srv/api-gateway"}
                 if name == "Duo Accounts" {store.focusedAgent = .codex}
                 if name == "Duo Chat" {store.agent = .claude;store.folder = "/Projects/Orchard"}
-                store.local.plans = name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
+                store.local.plans = name.hasPrefix("Compact Full") ? spent:name.hasPrefix("Hard") ? hard:duo.isEmpty ? plans:(plans ?? [:]).merging([
                     "claude@/a/.claude-work":PlanReport(agent:.claude,account:"/a/.claude-work",plan:"Team",windows:[PlanWindow(label:"5-hour",minutes:300,used:41,reset:Date(timeIntervalSinceNow:3*hour)),PlanWindow(label:"Week",minutes:10080,used:62,reset:Date(timeIntervalSinceNow:90*hour))]),
                     "codex@/a/.codex-university":PlanReport(agent:.codex,account:"/a/.codex-university",plan:"ChatGPT Edu",windows:[PlanWindow(label:"5-hour",minutes:300,used:7,reset:Date(timeIntervalSinceNow:4*hour)),PlanWindow(label:"Week",minutes:10080,used:18,reset:Date(timeIntervalSinceNow:130*hour))])]) { a, _ in a }
                 store.planErrors = name.hasPrefix("Hard") ? [Agent.codex.cli:"Codex did not answer in time."]:[:]
@@ -194,7 +201,7 @@ extension AppController {
                 }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
                 store.sampleSteps = nil;store.detailTab = .latest;store.fork = nil;store.rivals = [];store.also = [];store.linked = nil;store.planFirst = false;store.suggested = []
-                store.local.names = nil;store.local.pins = nil;store.local.contests = nil;store.local.setups = nil;store.local.planned = nil;store.local.spaces = nil;store.sessionsTab = .sessions
+                store.local.names = nil;store.local.pins = nil;store.local.sessionNotes = nil;store.tagFilter = nil;store.local.contests = nil;store.local.setups = nil;store.local.planned = nil;store.local.spaces = nil;store.sessionsTab = .sessions
                 if name.hasPrefix("New ") {
                     store.folder = "/Projects/Orchard";store.agent = .claude
                     store.sessions[1].last = "The queue keeps edits made offline.\n\n- It retries **three** times\n- Then it asks you\n\n```\nnpm run sync\n```"
@@ -214,7 +221,23 @@ extension AppController {
                     for index in steps.indices {steps[index].id = index}
                     store.sampleSteps = steps
                 }
+                store.activityRange = .all;store.rawReplies = false;store.expandSteps = false;store.readingSize = Reading.standard;store.replyNotes = [:];store.showArchived = false;store.attachment = nil
+                store.local.archived = nil;store.local.projectColors = nil;store.local.presets = nil;PresetDesk.shared.close()
+                let previousQueue = store.local.queue, previousDisplays = store.displays
                 switch name {
+                case _ where name.hasPrefix("Compact Full"):
+                    for index in 0..<12 {
+                        var busy = Session(agent:.codex,folder:"/Projects/Orchard",title:"Task \(index)",phase:.working);busy.id = "busy\(index)"
+                        store.sessions.append(busy)
+                    }
+                case "Compact Waiting": store.requests = [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]
+                case "Completion timing": store.displays = [];store.alerts = true
+                case "Queue order","Queue editor":
+                    store.local.queue = ["Add a keyboard shortcut","Keep the existing shortcut too","Update the tests"].map { Turn(session:store.sessions[0],text:$0) }
+                    if name == "Queue editor" {store.editQueued(store.local.queue[1].id)}
+                case "Recent projects":
+                    store.sessionsTab = .projects;store.activityRange = .threeDays
+                    store.local.spaces = [Space(name:"Client work",folders:["/Projects/Harbor"])]
                 case "New Activity": store.detailTab = .steps
                 case "New Conversation": store.detailTab = .conversation
                 case "New Working": store.selected = store.sessions[0].id;store.draft = "Also keep the old shortcut"
@@ -236,13 +259,41 @@ extension AppController {
                     store.sessions[0].phase = .finished
                     let made = Contest(text:"Make the gallery scroll smoothly",folder:"/Projects/Orchard",entries:[store.sessions[0].id,store.sessions[1].id],notes:["Grok: Sign in to Grok first."])
                     store.local.contests = [made];store.contestID = made.id
+                case "New Draft": store.draft = "Keep the retry count in the settings file";store.attachment = URL(fileURLWithPath:"/missing/sketch.png")
+                case "New Bookmarks":
+                    store.detailTab = .conversation
+                    let keys = ConversationMessage.index(store.sampleSteps ?? []).map(\.id)
+                    store.local.sessionNotes = [store.sessions[1].id:SessionNotes(bookmarks:[keys[2],"gone-1"])]
+                case "New Tags","Larger":
+                    store.local.sessionNotes = [store.sessions[1].id:SessionNotes(reminder:true,tags:["release","offline sync"],bookmarks:["a"]),store.sessions[0].id:SessionNotes(tags:["release"])]
+                    if name == "New Tags" {store.tagFilter = "release"}
+                case "New Branch":
+                    store.folder = sample;store.separate = true
+                    store.copyBranch = CopyBranch.list(sample).first
+                case "New Raw": store.rawReplies = true;store.detailTab = .conversation
+                case "New Notes": store.replyNotes[store.sessions[1].id] = [ReplyNote(quote:"It retries three times",text:"Make this a setting, with three as the default for new projects"),ReplyNote(quote:"Then it asks you",text:"Only once a day")]
+                case "New Hebrew":
+                    store.sessions[1].last = "התור שומר עריכות שנעשו במצב לא מקוון.\n\n- הוא מנסה שוב **שלוש** פעמים\n- ואז הוא שואל אותך\n\n```\nnpm run sync\n```\n\nThe rest stays in English.";store.readingSize = 16
+                case "New Helpers":
+                    for (index,row) in [("h1",1),("h2",-1),("h3",-2)].enumerated() {
+                        var child = Session(started:Date(timeIntervalSinceNow:-300),agent:.claude,folder:"/Projects/Fieldnotes",title:"Check part \(index+1) of the queue",tokens:4200*(index+1),phase:index == 0 ? .working:.finished,time:Date(timeIntervalSinceNow:-60))
+                        child.id = row.0;child.parent = index == 0 ? store.sessions[1].id:"h\(index)"
+                        store.sessions.append(child)
+                    }
+                case "New Colors": store.local.projectColors = ["/Projects/Orchard":"green","/Projects/Fieldnotes":"blue","/Projects/Harbor":"red"]
+                case "New Archive": store.local.archived = [store.sessions[1].id:Date(),store.sessions[3].id:Date()];store.showArchived = true
+                case "New Open Steps": store.expandSteps = true;store.detailTab = .steps
+                case "New Presets":
+                    store.local.presets = [ModelPreset(name:"Deep review",agent:.claude,model:"claude-opus-5-6",effort:"high"),ModelPreset(name:"Quick fixes with a longer name",agent:.codex)]
+                    PresetDesk.shared.part = .list
+                case "New Range": store.sessions[1].folder = sample
                 case "New Pins": store.local.names = [store.sessions[3].id:"Snapshot baseline"];store.local.pins = [store.sessions[3].id]
                 default: break
                 }
                 // These sections sit below the fold in Settings.
-                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "New Options" {BackupSetting(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
+                let sections = VStack(alignment:.leading,spacing:14) {if name == "Sounds" {SoundSettings(store:store)} else if name == "New Choices" {PanelSettings(store:store);Divider();ReadingSettings(store:store);ProjectSettings(store:store);TerminalSetting(store:store)} else if name == "New Options" {BackupSetting(store:store)} else if name == "Causes" {LimitCausesView(store:store)} else {MachinesView(store:store);Divider();PhoneSettings(store:store)}}
                     .font(.system(size:13)).foregroundStyle(.white).toggleStyle(.switch).tint(mint).padding(20).frame(width:size.width,height:size.height,alignment:.top).background(.black)
-                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes","New Options"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
+                let h = NSHostingView(rootView:["Reach Settings","Sounds","Causes","New Options","New Choices"].contains(name) ? AnyView(sections):isPeek ? AnyView(Peek(store:store,layout:peek,playback:PeekPlayback())) : AnyView(Panel(store:store,layout:layout)))
                 let win = NSWindow(contentRect:NSRect(origin:retina.frame.origin,size:size),styleMask:.borderless,backing:.buffered,defer:false)
                 win.isOpaque = false
                 win.backgroundColor = .clear
@@ -263,6 +314,9 @@ extension AppController {
                     h.cacheDisplay(in:h.bounds,to:rep)
                     try! rep.representation(using:.png,properties:[:])?.write(to:out.appendingPathComponent("\(label)-\(name).png"))
                 }
+                // An open window keeps drawing and slows every page after it.
+                win.isReleasedWhenClosed = false;win.contentView = nil;win.close()
+                store.local.queue = previousQueue;store.queueDrafts = [:];store.displays = previousDisplays
                 store.sessions = original;store.tasksTab = .board
             }
         }

@@ -24,6 +24,7 @@ func makeRepository(_ name:String) throws -> URL {
 func testWork() throws {
     try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
     defer {try? FileManager.default.removeItem(at:work)}
+try testDiffReview()
 // Restore points
 let undoRepo = try makeRepository("undo")
 let marker = work.appendingPathComponent("filter-ran").path
@@ -270,4 +271,50 @@ jobs.local.cards = [];jobs.local.jobs![0].folder = fixRepo.path;jobs.local.jobs!
 check(waitUntil {jobs.local.cards.first?.title.hasSuffix("Finished") == true} && jobs.local.workspaces?.first?.path.hasPrefix(copies) == true && jobs.sessions.contains{$0.folder == jobs.local.workspaces?.first?.folder},"a job can work in its own copy")
 jobs.removeJob(jobs.local.jobs![0]);check(jobs.jobTimer == nil,"deleting a job clears its timer")
 Agent.standIns[.claude] = nil
+}
+
+
+private func testDiffReview() throws {
+    let repo = try makeRepository("review-range")
+    shell(repo,"""
+    seq 1 80 > lines.txt
+    echo 'let a = 42' > indent.swift
+    git add . && git commit -qm base
+    git branch topic
+    echo upstream > main-only && git add . && git commit -qm upstream
+    git switch -q topic
+    sed -i '' -e '16s/.*/first/' -e '50s/.*/second/' lines.txt
+    echo '    let a = 42' > indent.swift
+    git add . && git commit -qm changes
+    echo staged > staged.txt && git add staged.txt
+    echo local > untracked
+    echo unsaved >> lines.txt
+    """)
+    let before = shell(repo,"git status --porcelain; git rev-parse HEAD")
+    let bases = ReviewBase.list(repo.path)
+    check(bases.map(\.title) == ["main"],"offer local comparison branches except the checked out branch")
+    let diff = try GitReader.read(repo.path,committedTo:"refs/heads/main").get()
+    guard let range = diff.range,let file = diff.files.first(where:{ $0.path == "lines.txt" }) else {fatalError("missing committed files")}
+    check(range.preview && range.base == shell(repo,"git rev-parse HEAD~1") && range.tip == shell(repo,"git rev-parse HEAD"),"compare the merge base to a pinned HEAD")
+    check(diff.files.map(\.path).sorted() == ["indent.swift","lines.txt"] && file.added == 2,"committed preview excludes upstream, staged, untracked and unstaged changes")
+    check((try? GitReader.read(repo.path,committedTo:"HEAD~1").get()) == nil,"reject a revision expression in place of a selected branch")
+    let filtered = try GitReader.read(repo.path,committedTo:"refs/heads/main",hideWhitespace:true).get()
+    check(filtered.files.map(\.path) == ["lines.txt"] && filtered.range?.preview == true,"hide indentation without dropping substantive committed changes")
+    let parts = file.blocks
+    guard parts.count == 2,let first = DiffGap.before(parts[0],in:file),let middle = DiffGap.before(parts[1],in:file),
+          let end = DiffGap.after(parts[1],in:file) else {fatalError("expected context gaps")}
+    func context(_ gap: DiffGap) -> [Int]? {gap.read(folder:repo.path,file:file,range:range)?.compactMap(\.number)}
+    check(context(first) == Array(1...12) && context(middle) == Array(20...46) && context(end) == Array(54...80),"expand above, between and after committed changes without reading unsaved file content")
+    check(shell(repo,"git status --porcelain; git rev-parse HEAD") == before,"comparison and context leave the original branch and index alone")
+    shell(repo,"echo 'let  a = 42' > indent.swift")
+    let live = try GitReader.read(repo.path,hideWhitespace:true).get()
+    check(live.range?.preview == true && live.files.contains { $0.path == "untracked" } && !live.files.contains { $0.path == "indent.swift" },"working tree whitespace preview preserves untracked files")
+    let full = try GitReader.read(repo.path).get()
+    guard let current = full.range,let local = full.files.first(where:{ $0.path == "lines.txt" }),
+          let block = local.blocks.first,let gap = DiffGap.before(block,in:local) else {fatalError("expected working tree gap")}
+    check(!current.preview && full.files.contains { $0.path == "indent.swift" },"return to full changes for editable review")
+    shell(repo,"echo later >> lines.txt")
+    check(gap.read(folder:repo.path,file:local,range:current) == nil,"discard extra context if the original change moved")
+    shell(repo,"git branch -D main")
+    check((try? GitReader.read(repo.path,committedTo:"refs/heads/main").get()) == nil,"a vanished branch never falls back to working files")
 }

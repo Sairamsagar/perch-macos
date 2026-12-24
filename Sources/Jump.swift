@@ -20,6 +20,13 @@ struct RunningProcess {
         path = proc_pidpath(pid,&buffer,UInt32(buffer.count)) > 0 ? String(cString:buffer):""
     }
 
+    /// Also answers for processes of other users. Terminal starts each shell through login, which runs as root.
+    static func parent(_ pid: pid_t) -> pid_t? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        return pid > 0 && proc_pidinfo(pid,PROC_PIDT_SHORTBSDINFO,0,&info,size) == size ? pid_t(info.pbsi_ppid):nil
+    }
+
     static func all() -> [pid_t] {
         let bytes = proc_listpids(UInt32(PROC_UID_ONLY),getuid(),nil,0)
         guard bytes > 0 else {return []}
@@ -73,6 +80,17 @@ enum AgentWindow {
         /// An editor that focuses the window of an open folder.
         case editor(app: URL,folder: String)
         case app(URL)
+        /// A tmux pane, and the terminal that shows its session. Nil when none does.
+        indirect case tmux(Tmux.Place,shown: Target?)
+
+        /// The app to open when the exact window isn't clear.
+        var app: URL? {
+            switch self {
+            case .link: return nil
+            case .terminal(_,let app,_),.editor(let app,_),.app(let app): return app
+            case .tmux(_,let shown): return shown?.app
+            }
+        }
     }
     struct Host: Equatable {
         let bundle: String
@@ -99,19 +117,14 @@ enum AgentWindow {
     static func find(_ session: Session,base: String = home) -> Target? {
         var found = [Target]()
         for pid in processes(session,base:base) {
-            guard let process = RunningProcess(pid),let host = host(of:process) else {continue}
-            let target = target(for:session,host:host,tty:process.tty)
+            guard let process = RunningProcess(pid),
+                  let target = host(of:process).map({ target(for:session,host:$0,tty:process.tty) }) ?? Tmux.target(session,process) else {continue}
             if !found.contains(target) {found.append(target)}
         }
         if found.count == 1 {return found[0]}
         if found.count > 1 {
             // Several agents share this folder. Go as far as they agree.
-            let apps = Set(found.map { target -> URL? in
-                switch target {
-                case .link: return nil
-                case .terminal(_,let app,_),.editor(let app,_),.app(let app): return app
-                }
-            })
+            let apps = Set(found.map(\.app))
             if apps.count == 1,let app = apps.first ?? nil {return .app(app)}
             return nil
         }
@@ -124,8 +137,10 @@ enum AgentWindow {
         if session.agent == .claude,let pid = claudeProcess(session.id,base:base) {return [pid]}
         let pids = RunningProcess.all()
         if session.agent == .codex {
+            if let shown = pids.first(where:{ codexResumes(RunningProcess.names($0),session.id) }) {return [shown]}
             let owner = pids.first { pid in
-                RunningProcess(pid)?.path.hasSuffix("/codex") == true &&
+                guard let path = RunningProcess(pid)?.path else {return false}
+                return path.hasSuffix("/codex") && !codexDaemon(path) &&
                     RunningProcess.openFiles(pid).contains { $0.hasSuffix(session.id+".jsonl") }
             }
             if let owner {return [owner]}
@@ -136,9 +151,14 @@ enum AgentWindow {
         defer {free(real)}
         let folder = String(cString:real)
         return pids.filter { pid in
-            RunningProcess.folder(pid) == folder && RunningProcess.names(pid).contains(session.agent.cli)
+            RunningProcess.folder(pid) == folder && RunningProcess.names(pid).contains(session.agent.cli) && RunningProcess(pid).map { codexDaemon($0.path) } != true
         }
     }
+
+    /// Codex started to continue one chat, as "codex resume" with its ID.
+    static func codexResumes(_ names: [String],_ id: String) -> Bool { !id.isEmpty && names.contains("codex") && names.contains("resume") && names.contains(id) }
+    /// Codex's own background service. It holds the logs of chats that a terminal shows, and has no window.
+    static func codexDaemon(_ path: String) -> Bool { path.contains("/app-server-daemon/") }
 
     /// Claude Code writes one small status file per live process.
     static func claudeProcess(_ id: String,base: String = home) -> pid_t? {
@@ -156,12 +176,12 @@ enum AgentWindow {
     }
 
     static func host(of process: RunningProcess) -> Host? {
-        var next: RunningProcess? = process
+        var pid = process.pid
         for _ in 0..<24 {
-            guard let current = next else {return nil}
-            if let app = NSRunningApplication(processIdentifier:current.pid),app.activationPolicy == .regular,
+            if let app = NSRunningApplication(processIdentifier:pid),app.activationPolicy == .regular,
                let bundle = app.bundleIdentifier,let url = app.bundleURL {return Host(bundle:bundle,url:url)}
-            next = current.parent > 1 ? RunningProcess(current.parent):nil
+            guard let parent = RunningProcess.parent(pid),parent > 1 else {return nil}
+            pid = parent
         }
         return nil
     }
@@ -276,6 +296,8 @@ extension Store {
                 self.jumping = false
                 guard let target else {
                     if session.resumable && session.agent.canReply && !session.handoff.isEmpty {
+                        // An agent that still works somewhere must not be started twice.
+                        if !self.resumeTerminal.isEmpty,session.phase != .working {return self.resumeInTerminal(session)}
                         self.copy(session.handoff)
                         self.notice = "No open window found. Copied the resume command."
                     } else {self.notice = "No open window found for this session"}
@@ -287,6 +309,12 @@ extension Store {
     }
 
     private func focus(_ target: AgentWindow.Target) {
+        if case .tmux(let place,nil) = target {
+            DispatchQueue.global(qos:.userInitiated).async {Tmux.select(place)}
+            copy(place.attach)
+            notice = "No terminal shows its tmux session “\(place.pane.name.shortened(30))”. Copied the command to attach."
+            return
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         if !pinned {hide()}
@@ -295,6 +323,11 @@ extension Store {
         case .editor(let app,let folder):
             NSWorkspace.shared.open([URL(fileURLWithPath:folder)],withApplicationAt:app,configuration:configuration)
         case .app(let app): NSWorkspace.shared.openApplication(at:app,configuration:configuration)
+        case .tmux(let place,let shown):
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                Tmux.select(place)
+                DispatchQueue.main.async {if let shown {self?.focus(shown)}}
+            }
         case .terminal(let bundle,let app,let tty):
             DispatchQueue.global(qos:.userInitiated).async {
                 if !AgentWindow.selectTab(bundle,tty) {

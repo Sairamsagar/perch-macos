@@ -16,6 +16,7 @@ struct BoardTask: Identifiable, Codable, Equatable {
     /// Why it hasn't started, or why it couldn't.
     var note = ""
     var options: ChatOptions?
+    var copyBranch: CopyBranch?
 
     var title: String { issue?.title ?? text.split(whereSeparator:\.isNewline).first.map(String.init) ?? "Task" }
 }
@@ -55,6 +56,7 @@ extension Store {
         if let place = ([folder]+(composed.also ?? [])).first(where:{ !trusts($0) }) {trusting(place) { [weak self] in self?.addTask() };return}
         var task = BoardTask(agent:agent,folder:folder,text:text,image:attachment,separate:separate && continuing == nil,issue:chosenIssue)
         task.options = composed
+        task.copyBranch = task.separate ? copyBranch:nil
         var all = local.tasks ?? []
         if let editingTask,let index = all.firstIndex(where:{ $0.id == editingTask && $0.started == nil }) {
             task.id = editingTask;task.created = all[index].created
@@ -67,6 +69,7 @@ extension Store {
     func edit(_ task: BoardTask) {
         startNew(task.agent)
         folder = task.folder;draft = task.text;attachment = task.image;separate = task.separate
+        copyBranch = task.copyBranch
         chosenIssue = task.issue;editingTask = task.id;load(task.options)
     }
     func removeTask(_ task: BoardTask) {
@@ -140,7 +143,7 @@ extension Store {
             }
             self.local.save()
         }
-        if task.separate {startSeparate(task.agent,task.folder,task.text,task.image,name:task.title,options:task.options,started:started)}
+        if task.separate {startSeparate(task.agent,task.folder,task.text,task.image,name:task.title,from:task.copyBranch,options:task.options,started:started)}
         else {started(.success(launch(task.agent,task.folder,task.text,task.image,nil,foreground:false,options:task.options)))}
     }
 }

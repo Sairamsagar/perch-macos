@@ -61,6 +61,7 @@ extension Panel {
                 AgentIcon(agent:s.agent)
                 VStack(alignment:.leading) {
                     HStack(spacing:5) {
+                        ColorBar(color:store.projectColor(s.folder)).frame(height:13)
                         if store.isPinned(s) {Image(systemName:"pin.fill").font(.system(size:10)).foregroundStyle(mint)}
                         Text(verbatim:store.name(s) ?? s.project).font(.headline).lineLimit(1)
                     }
@@ -104,13 +105,7 @@ extension Panel {
                     Button(store.opens(s) == nil ? "Continue now":"Continue at reset") {store.continueAfterReset(s)}.buttonStyle(Press(primary:true))
                 }.padding(10).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
             }
-            if store.planned(s) {
-                HStack(spacing:8) {
-                    Text("This was only a plan. The agent changed nothing.").foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
-                    Spacer(minLength:4)
-                    Button("Carry out the plan") {store.carryOut(s)}.buttonStyle(Press(primary:true)).disabled(!store.reachable(s.agent,s.host))
-                }.padding(10).background(mint.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
-            }
+            SessionNotices(store:store,session:s)
             if s.contextFull && !store.planned(s) && s.phase != .working && s.agent.canReply && !store.stoppedAtLimit(s) {
                 HStack(spacing:8) {
                     Text("This chat is long: \(s.contextText ?? "its context is nearly full"). A fresh one with a summary costs less and forgets less.").font(.system(size:12)).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
@@ -144,26 +139,43 @@ extension Panel {
     }
     func input(disabled:Bool)->some View {
         let job = store.screen == .composer ? store.jobDraft:nil
-        let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        // Command-Return in the queue editor must never send the main draft.
+        let editingQueue = store.screen == .detail && store.current.map { store.editingQueue(for:$0) } == true
+        let locked = disabled || store.missingDraftImage || editingQueue || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || PresetDesk.shared.typing
+        let stopped = locked || job?.days.isEmpty == true
+        let send = {if job != nil {store.saveJob()} else {store.send()}}
         return VStack(spacing:8) {
-            if !disabled {Suggestions(store:store)}
+            if !disabled,store.screen == .detail,let session = store.current,!store.draft.isEmpty || store.attachment != nil {
+                HStack {
+                    Text(store.missingDraftImage ? "Image missing. Remove or replace it.":"Draft kept on this Mac").foregroundStyle(store.missingDraftImage ? amber:muted).lineLimit(1)
+                    Spacer()
+                    Button("Clear draft") {store.discardDraft(for:session)}.buttonStyle(.plain).foregroundStyle(mint)
+                }.font(.caption)
+            }
+            if !disabled {PresetEditor(store:store);Suggestions(store:store)}
             TextField("Message your agent… Type @ for a file or / for a skill",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain).focused($writing)
                 .onKeyPress(.tab) {
                     guard let first = store.suggested.first else {return .ignored}
                     store.complete(first)
                     return .handled
                 }
-            HStack {
+                .modifier(ComposerField(store:store,focused:writing,locked:stopped,send:send))
+            // On its own line, because the buttons below fill a small panel.
+            if let file = store.attachment {
+                HStack(spacing:6) {
+                    Image(systemName:"photo").foregroundStyle(muted)
+                    Text(verbatim:file.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                    Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
+                    Spacer(minLength:0)
+                }.font(.caption)
+            }
+            HStack(spacing:6) {
                 if (store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).images && (store.screen == .detail ? store.current?.host:store.machine) == nil {
                     PromptMenu(store:store,images:true)
                 } else {PromptMenu(store:store,images:false)}
                 if Dictation.available {Glyph("mic","Dictate with the Mac’s own dictation") {writing = true;Dictation.start()}}
-                if let file = store.attachment {
-                    Text(file.lastPathComponent).lineLimit(1).font(.caption)
-                    Glyph("xmark.circle","Remove attachment") { store.attachment = nil }
-                }
                 ModelMenu(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)
-                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent)}
+                if store.screen != .detail || store.current?.phase != .working {PlanToggle(store:store,agent:store.screen == .detail ? store.current?.agent ?? store.agent:store.agent).layoutPriority(1)}
                 Spacer()
                 if store.screen == .detail,store.canSteer(store.current) {
                     Button {store.steer()} label:{ViewThatFits(in:.horizontal) {Text("Send now  ⇧⌘↵").fixedSize();Text("Send now").fixedSize()}}.keyboardShortcut(.return,modifiers:[.command,.shift]).buttonStyle(Press()).disabled(locked).help("The agent reads it before its next step")
@@ -174,9 +186,10 @@ extension Panel {
                         .help("Quindeo starts it when there is room on the board")
                 }
                 let word = job != nil ? "Save job":store.screen == .detail && store.current?.phase == .working ? "Queue":"Send"
-                Button {if job != nil {store.saveJob()} else {store.send()}} label:{ViewThatFits(in:.horizontal) {Text(word+"  ⌘↵").fixedSize();Text(word).fixedSize()}}.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(locked || job?.days.isEmpty == true)
+                Button(action:send) {ViewThatFits(in:.horizontal) {Text(word+"  "+ReturnKey.hint(store.returnSends)).fixedSize();Text(word).fixedSize()}}.keyboardShortcut(.return,modifiers:.command).buttonStyle(Press(primary:true)).disabled(stopped)
             }
         }.padding(11).background(card,in:RoundedRectangle(cornerRadius:13))
             .dropDestination(for:URL.self) { files, _ in store.drop(files) }
+            .background(PresetKeys(store:store))
     }
 }

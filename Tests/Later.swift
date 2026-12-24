@@ -116,6 +116,33 @@ func testBatchSix() throws {
     check(store.projectFilter == nil,"another page forgets the open project")
     if let space = store.local.spaces?.first {store.spaceID = space.id;store.remove(space)}
     check(store.space == nil && store.spaceID == nil && store.projects().count == 2,"removing a space keeps its projects")
+
+    // Both lists use the same rolling cutoff. Test the exact edge without sleeping.
+    let reference = Date.now
+    let archive = top.path+"/archive", waiting = top.path+"/waiting"
+    store.sessions = [session("edge",shop,.codex,.finished,0),session("older",archive,.claude,.finished,0)]
+    check(store.activityRange == .all,"sessions start without a time filter")
+    for (range,days) in [(ActivityRange.day,1),(.threeDays,3),(.week,7),(.thirtyDays,30)] {
+        store.activityRange = range
+        let edge = reference.addingTimeInterval(-Double(days)*86400)
+        store.sessions[0].time = edge
+        store.sessions[1].time = edge.addingTimeInterval(-1)
+        check(store.recentSessions(at:reference).map(\.id) == ["edge"] && store.projects(now:reference).map(\.folder) == [shop],"include the exact cutoff in both lists for "+range.title)
+    }
+    store.activityRange = .day
+    store.local.spaces = [Space(name:"Archive",folders:[archive])]
+    store.spaceID = store.local.spaces?.first?.id
+    check(store.projects(now:reference).isEmpty,"a filtered space does not add inactive folders back")
+    store.spaceID = nil
+    store.requests = [Request(agent:.claude,folder:archive,name:"Review",details:"",sessionID:"older",decide:{ _,_ in })]
+    store.local.queue = [Turn(session:store.sessions[0],text:"Check again",held:true)]
+    store.local.tasks = [BoardTask(agent:.codex,folder:waiting,text:"New task")]
+    store.sessions.append(session("running",blog,.codex,.working,0))
+    let active = store.projects(now:reference)
+    check(store.recentSessions(at:reference).map(\.id) == ["edge","older","running"],"retain pending follow-ups, approvals and live work")
+    check(active.first?.waiting == 1 && active.first?.folder == archive && active.contains { $0.folder == waiting && $0.tasks == 1 },"keep approvals first and include projects with queued tasks")
+    store.navigate(.usage)
+    check(store.activityRange == .all && store.recentSessions(at:reference).count == 3,"reset last activity on page navigation")
 }
 
 /// A stand-in CLI that writes down its arguments and what it is sent, then answers each message with a script's lines.
@@ -196,6 +223,8 @@ func testChatWays() throws {
     while read line; do printf '%s\\n' "$line" >> '\(top.path)/codex.in'
     case "$line" in
     *'"method":"initialize"'*) echo '{"id":1,"result":{}}';;
+    *stuck*) echo '{"id":2,"error":{"message":"thread stuck already has an active writer"}}';;
+    *thread/resume*'busy'*|*'busy'*thread/resume*) if [ "$(grep -c thread/resume '\(top.path)/codex.in')" -lt 3 ]; then echo '{"id":2,"error":{"message":"thread busy already has an active writer"}}'; else echo '{"id":2,"result":{"thread":{"id":"busy"},"model":"m"}}'; fi;;
     *'"id":2,'*|*'"id":2}'*) echo '{"id":2,"result":{"thread":{"id":"t'$$'"},"model":"m"}}';;
     *'"id":3,'*|*'"id":3}'*) echo '{"method":"turn/started","params":{"turn":{"id":"u1"}}}'
        case "$line" in *wait*) ;; *) echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}';; esac;;
@@ -207,6 +236,21 @@ func testChatWays() throws {
     let store = Store();store.local = LocalStateFile();store.alerts = false;store.separate = false;store.restorePoints = true
     store.trust(app)
 
+    store.restorePoints = false
+    // A Codex that is still closing keeps its chat for a moment
+    let closing = Session(id:"busy",agent:.codex,folder:app,title:"x",phase:.finished)
+    store.launch(.codex,app,"next",nil,closing,foreground:false)
+    check(wait {store.runs.isEmpty} && read("codex.in").components(separatedBy:"thread/resume").count == 4 && store.sessions.first { $0.id == "busy" }?.phase == .finished,"a follow-up waits until the last turn's Codex let go of the chat")
+    Run.patience = 0.6;defer {Run.patience = 10}
+    let stuck = Session(id:"stuck",agent:.codex,folder:app,title:"x",phase:.finished)
+    store.launch(.codex,app,"keep this",nil,stuck,foreground:false)
+    check(wait {store.runs.isEmpty} && store.local.queue.map(\.text) == ["keep this"] && store.local.queue[0].held && store.sessions.first { $0.id == "stuck" }?.last.contains("paused in the queue") == true,"a message for a chat Codex holds is kept, and explained")
+    store.local.queue = []
+    store.launch(.codex,app,"plan this",nil,stuck,foreground:false,options:ChatOptions(plan:true))
+    check(wait {store.runs.isEmpty} && store.local.queue.isEmpty && store.sessions.first { $0.id == "stuck" }?.phase == .failed,"a plan is never sent later as an ordinary message")
+    try files.removeItem(atPath:top.path+"/codex.in")
+
+    store.restorePoints = true
     // Several folders
     store.startNew(.claude);store.folder = app;store.also = [server];store.draft = "Change both"
     store.send()
@@ -317,6 +361,8 @@ func testChatTools() throws {
     check(store.local.names == ["a2":"Checkout"] && store.local.pins == ["a2"],"a new ID keeps the name and pin")
     store.rename(Session(id:"a2",agent:.claude)," ");store.pin(Session(id:"a2",agent:.claude))
     check(store.local.names?.isEmpty == true && store.local.pins?.isEmpty == true,"take a name and pin back")
+
+    try testSessionNotes()
 
     // Saved messages
     store.savePrompt("Review this\nin detail");store.savePrompt("Review this\nin detail ");store.savePrompt(" ")
@@ -635,4 +681,61 @@ func testForges() throws {
     check(news.object(forKey:"hoverDelay") == nil,"copy the settings only once")
     olds.removePersistentDomain(forName:oldDomain);news.removePersistentDomain(forName:newDomain)
     check(QuindeoLink(URL(string:"perch://usage")!) == .page(.usage) && SettingsFile.read(Data("{\"perch\":1,\"hoverDelay\":1}".utf8))?.hoverDelay == 1,"old links and settings files still work")
+}
+
+
+private func testSessionNotes() throws {
+    let store = Store();store.local = LocalStateFile()
+    let now = Date()
+    var a = Session(id:"work",agent:.claude,folder:"/Projects/First",phase:.finished,time:now.addingTimeInterval(-48*3600))
+    let b = Session(id:"personal",agent:.codex,folder:"/Projects/Second",phase:.finished,time:now)
+    store.sessions = [a,b]
+    func reminder() -> Bool {
+        NextSteps(store:store,now:now).steps.contains { $0.target == .session(a.id) && $0.kind == .reply }
+    }
+    store.markReviewed([a])
+    check(!reminder(),"old replies expire normally")
+    store.markUnread(a)
+    check(reminder() && LocalStateFile.read().sessionNotes?[a.id]?.reminder == true,"manual unread persists past the twelve-hour cutoff")
+    store.markReviewed([a])
+    check(!reminder() && store.local.sessionNotes?[a.id] == nil,"opening the session clears the manual reminder")
+    store.markUnread(a)
+    store.clear(NextSteps(store:store,now:now).steps)
+    check(!reminder(),"clear replies also clears a manual reminder")
+    a.phase = .working;store.markUnread(a)
+    check(!store.notes(a).reminder,"do not put working sessions in the unread replies list")
+    a.phase = .finished
+
+    store.annotate(a) { $0.tags = SessionNotes.parseTags(" Release,   other  team, ,release ") }
+    store.annotate(b) { $0.tags = ["release"] }
+    check(store.sessionTags == ["other team","release"],"combine tags case-insensitively across projects and providers")
+    store.tagFilter = "release"
+    check(store.sessions.filter(store.shows).count == 2,"find sessions across two projects by tag")
+    store.projectFilter = b.folder
+    check(store.sessions.filter(store.shows) == [b],"combine a project and tag")
+    store.projectFilter = nil;store.activityRange = .day
+    check(store.recentSessions(at:now).filter(store.shows) == [b],"combine a date and tag")
+    store.tagFilter = "other team"
+    store.annotate(a) { $0.tags = ["release"] }
+    check(store.tagFilter == nil,"removing the last use of a tag clears the filter")
+
+    let step = TimelineStep(id:1,kind:.reply,time:now,title:"Reply",detail:"A private decision")
+    var later = step;later.id = 99
+    let indexed = ConversationMessage.index([step,later])
+    let shifted = ConversationMessage.index([TimelineStep(kind:.command,title:"check"),later])
+    check(indexed[0].id != indexed[1].id && shifted.first?.id == indexed[0].id,"bookmark repeated messages and tolerate changed step numbers")
+    store.toggleBookmark(indexed[0].id,in:a)
+    let data = try JSONEncoder().encode(store.notes(a))
+    check(!String(decoding:data,as:UTF8.self).contains("private decision") && LocalStateFile.read().sessionNotes?[a.id]?.bookmarks == [indexed[0].id],"save a bookmark reference without copying message text")
+    check(ConversationMessage.index([]).isEmpty && store.notes(a).bookmarks.count == 1,"a missing log cannot discard the saved reference")
+    var moved = a;moved.id = "final"
+    store.move(a.id,to:moved)
+    check(store.notes(moved).bookmarks.count == 1 && store.notes(moved).tags == ["release"] && store.notes(a).empty,"session annotations follow permanent provider IDs")
+    store.toggleBookmark(indexed[0].id,in:moved)
+    check(store.notes(moved).bookmarks.isEmpty && !store.notes(moved).tags.isEmpty,"removing a bookmark preserves tags")
+
+    check(SessionKey(.downArrow,[]) == .next && SessionKey("n",.control) == .next && SessionKey(.upArrow,[]) == .previous && SessionKey("p",.control) == .previous,"support arrows and Control N/P")
+    check(SessionKey(.return,[]) == .open && SessionKey(.return,.command) == nil && SessionKey("n",[]) == nil,"leave composer shortcuts and unmodified letters alone")
+    check(SessionKey.next.destination(nil,in:[a,b]) == a && SessionKey.previous.destination(nil,in:[a,b]) == b,"navigate from either end")
+    check(SessionKey.next.destination(a.id,in:[b]) == b && SessionKey.next.destination(b.id,in:[a,b]) == b && SessionKey.next.destination(nil,in:[]) == nil,"keyboard selection follows the filtered list and stops at its edges")
 }
