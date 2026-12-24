@@ -11,7 +11,8 @@ struct Worktree: Identifiable, Equatable {
     var missing = false
     var id: String { path }
     var title: String {
-        (branch ?? (commit.isEmpty ? "No branch":"No branch, "+commit.prefix(7)))+" · "+URL(fileURLWithPath:path).lastPathComponent+(locked ? " (locked)":"")
+        let place = URL(fileURLWithPath:path).lastPathComponent, detached = commit.isEmpty ? "No branch":"No branch, \(commit.prefix(7))"
+        return "\(branch ?? detached) · \(place)\(locked ? " (locked)":"")"
     }
 
     /// Reads `git worktree list --porcelain -z`. Fields end with a zero byte, and an empty field ends an entry.

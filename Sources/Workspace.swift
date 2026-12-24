@@ -340,7 +340,7 @@ struct WorkspaceView: View {
                 }
                 if !message.isEmpty {Text(message).font(.callout).foregroundStyle(failed ? amber:mint).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)}
                 if let expected = workspace.startingBranch,!state.target.utf8.elementsEqual(expected.utf8) {
-                    Text("This copy started at "+expected+" · "+workspace.base.prefix(10)+". Check out "+expected+" in the original project and reopen this page to merge.")
+                    Text("This copy started at \(expected) · \(String(workspace.base.prefix(10))). Check out \(expected) in the original project and reopen this page to merge." as String)
                         .foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                 } else if !state.conflicts.isEmpty {
                     VStack(alignment:.leading,spacing:8) {

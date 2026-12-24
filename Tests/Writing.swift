@@ -150,6 +150,9 @@ func testWriting() throws {
     check(bound == 0 && listen(listener,1) == 0 && Tmux.sockets(getpid()).contains { $0.hasSuffix(path) } && Tmux.usual([sockets]) == [path],"find a server's socket")
 
     // Ports
+    check(!Tmux.own(sockets+"/tmux-\(getuid())",user:getuid()+1),"leave a socket folder of another user alone")
+    chmod(sockets+"/tmux-\(getuid())",0o777)
+    check(Tmux.usual([sockets]).isEmpty,"leave a socket folder alone when others can write to it")
     check(LocalPort.usual(80) == 8080 && LocalPort.usual(3000) == 3000,"a system port moves up")
     check(LocalPort.free(3000,busy:{ $0 < 3002 }) == 3002 && LocalPort.free(3000,avoid:[3000],busy:{ _ in false }) == 3001 && LocalPort.free(65535,avoid:[65535],busy:{ _ in false }) == 1024 && LocalPort.free(3000,busy:{ _ in true }) == nil,"take the next free port")
     let web = socket(AF_INET,SOCK_STREAM,0)

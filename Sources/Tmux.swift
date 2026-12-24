@@ -83,10 +83,17 @@ enum Tmux {
         }
         return found
     }
+    /// Whether only this user can put a socket in a folder. Anyone may make one in /tmp under this name, and a server
+    /// can tell its client to run a command. tmux checks the same before it uses the folder.
+    static func own(_ folder: String,user: uid_t = getuid()) -> Bool {
+        var info = stat()
+        return lstat(folder,&info) == 0 && info.st_mode & S_IFMT == S_IFDIR && info.st_uid == user && info.st_mode & 0o022 == 0
+    }
     /// Where tmux puts sockets by itself, the default one first.
     static func usual(_ folders: [String] = [ProcessInfo.processInfo.environment["TMUX_TMPDIR"],"/private/tmp"].compactMap { $0 }) -> [String] {
         folders.flatMap { folder -> [String] in
             let place = folder+"/tmux-\(getuid())"
+            guard own(place) else {return []}
             let names = ((try? FileManager.default.contentsOfDirectory(atPath:place)) ?? []).sorted { ($0 == "default" ? 0:1,$0) < ($1 == "default" ? 0:1,$1) }
             return names.map { place+"/"+$0 }.filter { (try? FileManager.default.attributesOfItem(atPath:$0))?[.type] as? FileAttributeType == .typeSocket }
         }
