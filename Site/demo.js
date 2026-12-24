@@ -81,14 +81,16 @@ providers.forEach(([name,file,transport],index)=>{
   $('.marks').append(btn);
 });
 $('.marks button').click();
+// Picture names come from this list, never from the page's own text.
+const views=['Next','Providers','Sessions','Usage','Chat','Compact','Peek'];
 let selectedView='Providers', laptop=14;
 for(const group of ['views','sizes']){
   const controls=Array.from(document.querySelectorAll('.'+group+' button'));
   for(const control of controls){
     control.onclick=()=>{
       controls.forEach(b=>b.setAttribute('aria-pressed',String(control===b)));
-      if(group==='views')selectedView=control.textContent;
-      else laptop=parseInt(control.textContent);
+      if(group==='views')selectedView=views.find(v=>v===control.textContent)||'Next';
+      else laptop=control.textContent.startsWith('16')?16:14;
       $('#shot').src='preview/'+laptop+'-'+selectedView+'.png';
       $('#shot').alt='Quindeo '+selectedView+' preview on a '+laptop+'-inch MacBook Pro';
       $('.screen').classList.toggle('large',laptop===16);
