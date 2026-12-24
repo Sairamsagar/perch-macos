@@ -111,6 +111,13 @@ final class AppController: NSObject, NSApplicationDelegate {
                 return nil
             }
             self.autoHide = nil
+            if event.type == .keyDown,widget.window.isKeyWindow,
+               event.keyCode == UInt16(kVK_ANSI_U),
+               event.modifierFlags.intersection([.command,.shift,.control,.option]) == [.command,.option],
+               !(widget.window.firstResponder is NSTextView),self.store.canCycleStrip {
+                if !event.isARepeat {self.store.cycleStrip()}
+                return nil
+            }
             if event.type == .keyDown && event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "v" && self.store.pasteImage() {return nil}
             if event.type == .keyDown && event.keyCode == 53 && !self.store.choosing { self.collapse(); return nil }
             // A click destined for the editor must never authorize a newly appeared request.

@@ -27,8 +27,8 @@ struct DisplayPlacement: Equatable {
 
     init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: CGFloat = 0) {
         guard let id = Self.identifier(screen) else {return nil}
-        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row),
-                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row),
+        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row,roomy:preference.roomy == true),
+                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row,roomy:preference.roomy == true),
                   key:key,visibility:preference.visibility)
     }
 
@@ -70,7 +70,7 @@ final class DisplayWidget {
     /// Move the strip with the pointer, kept inside its own display. It catches
     /// on the original spot so that a user can put it back exactly.
     func drag(to origin: CGPoint) {
-        let layout = placement.compact, room = NotchLayout.roaming(layout.screen), size = layout.frame.size
+        let layout = placement.compact, room = NotchLayout.roaming(layout.usable), size = layout.frame.size
         var target = CGPoint(x:max(room.minX,min(room.maxX-size.width,origin.x)).rounded(),
                              y:max(room.minY,min(room.maxY-size.height,origin.y)).rounded())
         if hypot(target.x-layout.home.minX,target.y-layout.home.minY) < 14 {target = layout.home.origin}
@@ -79,7 +79,7 @@ final class DisplayWidget {
 
     var draggedAnchor: StripAnchor? {
         window.frame.origin == placement.compact.home.origin ? nil :
-            NotchLayout.anchor(for:window.frame,in:placement.compact.screen)
+            NotchLayout.anchor(for:window.frame,in:placement.compact.usable)
     }
 
     func relinquishFocus() {

@@ -350,6 +350,74 @@ do {
     store.local.save()
 }
 
+do {
+    let file = LocalStateFile.file
+    LocalStateFile.file = dir.appendingPathComponent("drafts.json")
+    defer {LocalStateFile.file = file}
+    let desk = Store()
+    var a = Session(id:"one",agent:.claude,folder:dir.path,phase:.finished)
+    let b = Session(id:"two",agent:.codex,folder:dir.path,phase:.working)
+    desk.sessions = [a,b];desk.selected = a.id;desk.screen = .detail
+    desk.draft = "Do not send";desk.attachment = dir.appendingPathComponent("missing.png")
+    desk.selected = b.id
+    check(desk.draft.isEmpty && desk.attachment == nil,"drafts are private to each session")
+    desk.draft = "Other reply";desk.goHome()
+    let again = Store()
+    again.sessions = [a,b];again.selected = a.id;again.screen = .detail
+    check(again.draft == "Do not send" && again.missingDraftImage && again.runs.isEmpty,"restore a draft and flag its missing image without sending")
+    again.send()
+    check(again.runs.isEmpty && again.draft == "Do not send","a missing image blocks sending")
+    a.account = "second";again.sessions = [a,b]
+    check(again.draft.isEmpty && again.attachment == nil,"the same ID on a different account cannot inherit a draft")
+    a.account = nil;a.folder += "/other";again.sessions = [a,b]
+    check(again.draft.isEmpty,"do not restore a draft into another folder")
+    a.folder = dir.path;again.sessions = [a,b]
+    check(again.draft == "Do not send" && again.keptSessions.contains("one"),"drafts survive navigation and protect chats from cleanup")
+    again.discardDraft(for:a);again.selected = b.id
+    check(again.draft == "Other reply" && LocalStateFile.read().replyDrafts?.count == 1,"clear one draft and keep the other")
+    var named = b;named.id = "permanent"
+    again.draft = "Edited while starting";again.move(b.id,to:named);again.sessions = [a,named]
+    check(again.selected == named.id && again.draft == "Edited while starting","draft follows a temporary session ID")
+    again.send()
+    check(again.local.queue.last?.text == "Edited while starting" && LocalStateFile.read().replyDrafts?.isEmpty != false,"queue exactly once and clear saved draft")
+    again.draft = "Half written"
+    let paused = Turn(session:named,text:"Paused message",held:true)
+    again.local.queue = [paused];again.goHome();again.review(paused)
+    check(again.draft.contains("Half written") && again.draft.contains("Paused message") && again.local.queue.isEmpty,"reviewing a paused message keeps the saved draft")
+    again.attachment = dir.appendingPathComponent("mine.png")
+    let pictured = Turn(session:named,text:"With a picture",image:dir.appendingPathComponent("other.png"),held:true)
+    again.local.queue = [pictured];again.review(pictured)
+    check(again.local.queue.map(\.id) == [pictured.id] && again.attachment?.lastPathComponent == "mine.png","a second image never replaces the one in a draft")
+    again.local.queue = [];again.attachment = nil
+    again.draft = "Last edit";again.stopAll()
+    check(LocalStateFile.read().replyDrafts?.first?.text == "Last edit","quit flushes pending draft edits")
+}
+
+do {
+    let project = dir.appendingPathComponent("branch-fixture").path
+    try FileManager.default.createDirectory(atPath:project,withIntermediateDirectories:true)
+    func runGit(_ args: [String]) {
+        precondition(Git.act(project,["-c","user.name=Test","-c","user.email=test@example.invalid","-c","commit.gpgSign=false"]+args)?.status == 0)
+    }
+    runGit(["init","-b","main"])
+    runGit(["commit","--allow-empty","-m","Base"])
+    runGit(["branch","topic/start"])
+    runGit(["commit","--allow-empty","-m","Next"])
+    let choice = CopyBranch.list(project).first { $0.name == "topic/start" }!
+    let original = Git.text(Git.read(project,["rev-parse","HEAD"]))
+    let workspace = try Workspaces.create(project,name:"Branch test",from:choice,in:dir.path+"/copies").get().workspace
+    check(workspace.base == choice.commit && Git.text(Git.read(workspace.path,["rev-parse","HEAD"])) == choice.commit && original != choice.commit,"start a separate copy at the exact chosen local commit")
+    check(Workspaces.merge(workspace,into:"main") != nil && Git.text(Git.read(project,["rev-parse","HEAD"])) == original,"never switch or merge into a different source branch")
+    var task = BoardTask(agent:.codex,folder:project,text:"test",separate:true)
+    task.copyBranch = choice
+    let decoded = try JSONDecoder().decode(BoardTask.self,from:JSONEncoder().encode(task))
+    check(decoded.copyBranch == choice,"queued tasks retain their branch and commit")
+    runGit(["branch","-f","topic/start","main"])
+    check((try? Workspaces.create(project,name:"Moved",from:choice,in:dir.path+"/copies").get()) == nil,"a moved branch requires a new selection")
+    runGit(["branch","-d","topic/start"])
+    check(!choice.matches(project),"a deleted branch cannot fall back to HEAD")
+}
+
 // Display fixtures are global points, including a scaled MacBook to the left
 // of an external display. Both compact and expanded hosts clear the camera.
 for (label,w,height,gap,inset,x,y) in [

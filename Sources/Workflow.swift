@@ -93,6 +93,8 @@ struct LocalStateFile:Codable {
     var setups: [String:String]?
     var names: [String:String]?
     var pins: [String]?
+    var sessionNotes: [String:SessionNotes]?
+    var replyDrafts: [ReplyDraft]?
     var prompts: [SavedPrompt]?
     var contests: [Contest]?
     /// Sessions whose latest turn only planned.

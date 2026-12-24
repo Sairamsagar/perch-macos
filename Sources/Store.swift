@@ -62,6 +62,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var installed:Dictionary<Agent,String>.Keys {providerPaths.keys}
     var focusedAgent:Agent?
     var providerFilter:Agent?
+    var tagFilter: String?
     var activityRange = ActivityRange.all
     var query = ""
     var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
@@ -174,8 +175,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var restorePoints = RestorePoints.enabled {didSet {RestorePoints.enabled = restorePoints}}
     /// New chats work in a copy of the project.
     var separate = UserDefaults.standard.bool(forKey:"separateChats") {
-        didSet {UserDefaults.standard.set(separate,forKey:"separateChats")}
+        didSet {if !separate {copyBranch = nil};UserDefaults.standard.set(separate,forKey:"separateChats")}
     }
+    var copyBranch: CopyBranch?
     var workspaceName = ""
     var preparing = false
     var checkRuns = [String:CheckRun]()
@@ -254,6 +256,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func navigate(_ target:Page) {
         if screen != .home {goHome()}
         if providerFilter != nil {providerFilter = nil}
+        tagFilter = nil
         if activityRange != .all {activityRange = .all}
         if !query.isEmpty {query = ""}
         if projectFilter != nil {projectFilter = nil}
@@ -270,18 +273,30 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var screen = Screen.home {
         willSet { if screen != newValue {resignEditor()} }
     }
-    var sessions = [Session]()
+    var sessions = [Session]() {
+        didSet {
+            if !selected.isEmpty,let current {changeDraft(to:ReplyDraft.Key(current))}
+        }
+    }
     var requests = [Request]()
     var listeners = [Listener]()
-    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {detailTab = .latest}}}
+    var selected = "" {
+        didSet {
+            guard selected != oldValue else {return}
+            if !oldValue.isEmpty {detailTab = .latest}
+            changeDraft(to:current.map(ReplyDraft.Key.init))
+        }
+    }
     var detailTab = DetailTab.latest
     /// Agents that get the same new task. Empty for a normal chat.
     var rivals = [Agent]()
     var contestID: UUID?
-    var folder = ""
+    var folder = "" {didSet {if folder != oldValue {copyBranch = nil}}}
     var agent = Agent.codex
-    var draft = ""
-    var attachment: URL?
+    @ObservationIgnored var draftWrite: DispatchWorkItem?
+    var draftOwner: ReplyDraft.Key?
+    var draft = "" {didSet {if draft != oldValue {draftChanged()}}}
+    var attachment: URL? {didSet {if attachment != oldValue {draftChanged()}}}
     var pinned = false
     var notice = ""
     var scanning = true
@@ -599,6 +614,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if requests.isEmpty && screen == .approval { screen = current == nil ? .home : .detail }
     }
     func goHome() {
+        copyBranch = nil
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
         also = [];planFirst = false;fork = nil;rivals = [];linked = nil;suggested = []
@@ -621,6 +637,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if folder.isEmpty { folder = UserDefaults.standard.string(forKey:"project") ?? "" }
     }
     func send() {
+        guard !missingDraftImage else {notice = "Remove or replace the missing image.";return}
         let old = screen == .detail ? current : nil
         let project = old?.folder ?? folder, kind = old?.agent ?? agent
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -638,7 +655,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return
         }
         if old == nil && rivals.count > 1 {startContest(text);return}
-        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,options:composed);return}
+        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,from:copyBranch,options:composed);return}
         launch(kind,project,text,attachment,old,foreground:true,options:old.map(nextOptions) ?? composed)
     }
     @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil,fork:Fork? = nil) -> Run? {
@@ -719,6 +736,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     }
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
+        flushDraft()
         quitting = true
         awake.set(false)
         historyEvents = nil

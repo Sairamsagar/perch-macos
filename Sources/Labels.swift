@@ -35,6 +35,8 @@ extension Store {
     }
     /// A chat starts under an ID of Quindeo's own until its CLI names it. What belongs to it moves along.
     func move(_ old: String,to new: Session) {
+        moveDraft(old,to:new)
+        if let notes = local.sessionNotes?.removeValue(forKey:old) {local.sessionNotes?[new.id] = notes}
         if selected == old {selected = new.id}
         if let issue = local.issues?.removeValue(forKey:old) {link(issue,to:new.id)}
         if let options = local.options?.removeValue(forKey:old) {setOptions(options,for:new.id)}
@@ -55,7 +57,8 @@ struct SessionMenu: View {
     @Binding var naming: Bool
     var body: some View {
         Menu {
-            Button("Rename…") {naming = true}
+            Button("Rename or tag…") {naming = true}
+            ReminderButton(store:store,session:session)
             Button(store.isPinned(session) ? "Unpin":"Pin to the top of Sessions") {store.pin(session)}
             Divider()
             if store.canFork(session) {Button("Fork this chat") {store.fork(session)}}
@@ -76,13 +79,33 @@ struct RenameField: View {
     let session: Session
     @Binding var naming: Bool
     @LocalState private var text = ""
+    @LocalState private var tags = ""
     @FocusState private var focused: Bool
     var body: some View {
         HStack(spacing:8) {
-            TextField("Name, such as Checkout redesign",text:$text).textFieldStyle(.plain).focused($focused).onSubmit(save)
+            VStack(alignment:.leading,spacing:6) {
+                TextField("Session name",text:$text).focused($focused)
+                TextField("Tags, separated by commas",text:$tags)
+                    .help("Up to 12 tags of 32 characters each")
+            }.textFieldStyle(.plain).onSubmit(save)
             Button("Cancel") {naming = false}.buttonStyle(Press())
             Button("Save",action:save).buttonStyle(Press(primary:true))
-        }.padding(8).surface(10).onAppear {text = store.name(session) ?? "";focused = true}
+        }.padding(8).surface(10).onAppear {text = store.name(session) ?? "";tags = store.notes(session).tags.joined(separator:", ");focused = true}
     }
-    private func save() {store.rename(session,text);naming = false}
+    private func save() {
+        store.rename(session,text)
+        store.annotate(session) { $0.tags = SessionNotes.parseTags(tags) }
+        naming = false
+    }
+}
+
+struct ReminderButton: View {
+    let store: Store
+    let session: Session
+    var body: some View {
+        if store.notes(session).reminder {Button("Mark read") {store.markReviewed([session])}}
+        else if store.canRemind(session) {
+            Button("Mark unread in Next") {store.markUnread(session)}
+        }
+    }
 }

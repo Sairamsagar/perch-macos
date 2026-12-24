@@ -65,6 +65,9 @@ extension Store {
     var keptSessions: Set<String> {
         var kept = Set(local.queue.map(\.session.id)+(local.tasks ?? []).map(\.session)+owned.values.map(\.id)+requests.map(\.sessionID)+(local.pulls ?? []).map(\.session)+(local.pins ?? [])+(local.contests ?? []).flatMap(\.entries))
         for session in sessions where session.status == .working || stoppedAtLimit(session) {kept.insert(session.id)}
+        if let notes = local.sessionNotes {kept.formUnion(notes.keys)}
+        if let drafts = local.replyDrafts {kept.formUnion(drafts.map { $0.key.id })}
+        if let draftOwner,!draft.isEmpty || attachment != nil {kept.insert(draftOwner.id)}
         return kept
     }
     func findOld(days: Int,_ done: @escaping ([OldSession])->Void) {

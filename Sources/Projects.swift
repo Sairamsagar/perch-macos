@@ -52,6 +52,7 @@ extension Store {
     func shows(_ session: Session) -> Bool {
         let folder = settingsFolder(session.folder)
         if let projectFilter,folder != projectFilter {return false}
+        if let tagFilter,!notes(session).tags.contains(tagFilter) {return false}
         return space.map { $0.folders.contains(folder) } ?? true
     }
     /// The busiest projects first, then the latest.

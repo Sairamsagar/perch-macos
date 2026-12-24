@@ -60,7 +60,8 @@ struct NextSteps {
             // A finished test or throwaway stays in Sessions. Anything that failed still shows here.
             let throwaway = Cleanup.temporary(session.folder)
             if session.phase == .finished && !throwaway && session.time >= day {finishedToday += 1}
-            guard now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
+            let reminded = store.notes(session).reminder
+            guard reminded || now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
             if store.stoppedAtLimit(session,now:now) {
                 let opens = store.opens(session,now:now)
@@ -75,7 +76,7 @@ struct NextSteps {
             } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))
-            } else if session.phase == .finished && !throwaway {
+            } else if session.phase == .finished && (!throwaway || reminded) {
                 steps.append(NextStep(kind:.reply,target:.session(session.id),agent:session.agent,
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }
@@ -124,7 +125,14 @@ extension Store {
         // Older entries can no longer appear in Next.
         var seen = (local.reviewed ?? [:]).filter { $0.value > cutoff }
         for session in sessions {seen[session.id] = max(session.time,seen[session.id] ?? .distantPast)}
-        guard seen != local.reviewed else {return}
+        var cleared = false
+        for session in sessions where notes(session).reminder {
+            var entry = notes(session)
+            entry.reminder = false
+            local.sessionNotes?[session.id] = entry.empty ? nil:entry
+            cleared = true
+        }
+        guard cleared || seen != local.reviewed else {return}
         local.reviewed = seen
         local.save()
     }
@@ -173,8 +181,12 @@ extension Store {
                 if machines.contains(where:{ $0.host == remote.host }) {choose(machine:remote.host);agent = turn.session.agent;remoteFolder = remote.path}
             } else {folder = turn.session.folder}
         }
-        draft = turn.text
-        attachment = turn.image
+        // The session may already hold a draft. Two images can't share one message, so leave the paused one in place.
+        if let image = turn.image,let attachment,image != attachment {
+            notice = "Send or clear the draft here first. The paused message is still in Inbox.";return
+        }
+        if draft != turn.text {insert(turn.text)}
+        attachment = turn.image ?? attachment
         local.queue.removeAll { $0.id == turn.id }
         local.save()
     }

@@ -40,7 +40,8 @@ extension AppController {
             ("New Activity",.sessions,.detail),("New Conversation",.sessions,.detail),("New Working",.sessions,.detail),("New Planned",.sessions,.detail),("New Menu",.sessions,.detail),
             ("New Plan",.sessions,.approval),("New Projects",.sessions,.home),("New Folders",.providers,.composer),("New Several",.providers,.composer),("New Fork",.providers,.composer),
             ("New Link",.providers,.composer),("New Files",.providers,.composer),("New Agents",.sessions,.contest),("New Recap",.next,.recap),("New Pins",.sessions,.home),("New Setup",.providers,.setup),
-            ("New Options",.providers,.settings),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings)]
+            ("New Options",.providers,.settings),("Queue order",.inbox,.home),("Queue editor",.inbox,.home),("Recent projects",.sessions,.home),("Completion timing",.providers,.settings),
+            ("New Draft",.sessions,.detail),("New Bookmarks",.sessions,.detail),("New Tags",.sessions,.home),("New Branch",.providers,.composer),("New Range",.sessions,.changes),("Larger",.sessions,.home)]
         // A third argument draws only the screens whose names contain it.
         let only = CommandLine.arguments.dropFirst(4).first ?? ""
         let plans = store.local.plans
@@ -94,7 +95,7 @@ extension AppController {
                 store.trustAsk = name == "Trust" ? TrustAsk(folder:home+"/Projects/orchard",found:[".claude/settings.json",".mcp.json"]) {}:nil
                 store.topAgents = [.claude,.codex,.grok,name == "Compact Pace" ? .opencode:.agy]
                 store.usageDesign = UsageDesign.allCases.first { name.hasSuffix(" "+$0.rawValue) } ?? .pace
-                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow)
+                let layout = NotchLayout.fixture(CGFloat(width),CGFloat(height),CGFloat(cut),CGFloat(top),expanded:!(name == "Resting" || name.hasPrefix("Compact")),wide:true,row:store.stripRow,roomy:name == "Larger")
                 store.page = page;store.screen = scr;store.focusedAgent = .gemini
                 store.requests = scr == .approval ? [Request(agent:.codex,folder:"/Projects/Orchard",name:"Run this command?",details:"npm run build",decide:{_,_ in})]:[]
                 let isPeek = ["Peek","Review","Idle"].contains(name)
@@ -194,7 +195,7 @@ extension AppController {
                 }
                 if name == "Separate" {store.folder = "/Projects/Orchard";store.agent = .codex}
                 store.sampleSteps = nil;store.detailTab = .latest;store.fork = nil;store.rivals = [];store.also = [];store.linked = nil;store.planFirst = false;store.suggested = []
-                store.local.names = nil;store.local.pins = nil;store.local.contests = nil;store.local.setups = nil;store.local.planned = nil;store.local.spaces = nil;store.sessionsTab = .sessions
+                store.local.names = nil;store.local.pins = nil;store.local.sessionNotes = nil;store.tagFilter = nil;store.local.contests = nil;store.local.setups = nil;store.local.planned = nil;store.local.spaces = nil;store.sessionsTab = .sessions
                 if name.hasPrefix("New ") {
                     store.folder = "/Projects/Orchard";store.agent = .claude
                     store.sessions[1].last = "The queue keeps edits made offline.\n\n- It retries **three** times\n- Then it asks you\n\n```\nnpm run sync\n```"
@@ -245,6 +246,18 @@ extension AppController {
                     store.sessions[0].phase = .finished
                     let made = Contest(text:"Make the gallery scroll smoothly",folder:"/Projects/Orchard",entries:[store.sessions[0].id,store.sessions[1].id],notes:["Grok: Sign in to Grok first."])
                     store.local.contests = [made];store.contestID = made.id
+                case "New Draft": store.draft = "Keep the retry count in the settings file";store.attachment = URL(fileURLWithPath:"/missing/sketch.png")
+                case "New Bookmarks":
+                    store.detailTab = .conversation
+                    let keys = ConversationMessage.index(store.sampleSteps ?? []).map(\.id)
+                    store.local.sessionNotes = [store.sessions[1].id:SessionNotes(bookmarks:[keys[2],"gone-1"])]
+                case "New Tags","Larger":
+                    store.local.sessionNotes = [store.sessions[1].id:SessionNotes(reminder:true,tags:["release","offline sync"],bookmarks:["a"]),store.sessions[0].id:SessionNotes(tags:["release"])]
+                    if name == "New Tags" {store.tagFilter = "release"}
+                case "New Branch":
+                    store.folder = sample;store.separate = true
+                    store.copyBranch = CopyBranch.list(sample).first
+                case "New Range": store.sessions[1].folder = sample
                 case "New Pins": store.local.names = [store.sessions[3].id:"Snapshot baseline"];store.local.pins = [store.sessions[3].id]
                 default: break
                 }

@@ -58,14 +58,14 @@ struct SettingsView:View {
                         Button("Off") {store.stripUsage = "off"}
                     } label: {
                         HStack(spacing:6) {
-                            Text((store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").shortened(28)).lineLimit(1)
+                            Text(store.stripSelectionTitle.shortened(28)).lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
                 HStack {Text("Show your four most used agents on external displays");Spacer();Toggle("Show your four most used agents on external displays",isOn:$store.showTopAgents).labelsHidden()}
                 HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
-                Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
+                Text("Automatic follows the working agent, or the limit closest to running out. Press ⌥⌘U in the panel to cycle available plans. Selecting one replaces the external agent row until you return to Automatic.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
@@ -317,6 +317,16 @@ private struct DisplaySettings:View {
                     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
                         .accessibilityLabel(choice.label+" on "+display.name)
                 }
+            }
+            if display.movable {
+                HStack {
+                    Text("Larger panel")
+                    Spacer()
+                    Toggle("Larger panel on "+display.name,isOn:Binding(
+                        get:{store.displayPreferences[display.key].roomy == true},
+                        set:{store.displayPreferences[display.key].roomy = $0 ? true:nil}
+                    )).labelsHidden()
+                }.help("Use more of this display for reading. The panel stays clear of the menu bar and Dock.")
             }
             if display.movable && !others.isEmpty {
                 Button("Use on every display without a notch") {

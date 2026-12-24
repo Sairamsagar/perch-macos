@@ -220,6 +220,7 @@ struct ChatList:View {
                     HStack {
                         Button{store.selected = s.id;store.screen = .detail} label:{SessionRow(s:s)}.buttonStyle(.plain)
                         Glyph("trash","Delete local chat copy"){
+                            store.discardDraft(for:s)
                             store.local.chats.removeAll{$0.id == s.id};store.local.messages[s.id] = nil
                             store.local.cards.removeAll{$0.session == s.id};store.local.save();store.merge()
                         }

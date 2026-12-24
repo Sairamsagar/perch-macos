@@ -225,13 +225,16 @@ extension Panel {
                 HStack(spacing:8) {
                     VStack(alignment:.leading,spacing:2) {
                         Text("Work in a separate copy").fontWeight(.medium)
-                        Text(store.separate ? "Starts from your last commit, on its own branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
+                        Text(store.separate ? "Uses its own Git branch.":"The agent works in the project folder itself.").font(.caption).foregroundStyle(muted)
                     }
                     Spacer(minLength:4)
                     if store.separate && store.jobDraft == nil {
                         TextField("Name (optional)",text:$store.workspaceName).textFieldStyle(.plain).font(.system(size:12)).padding(.horizontal,9).frame(width:150,height:28).surface(8)
                     }
                     Toggle("Work in a separate copy",isOn:$store.separate).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+                if store.separate && store.jobDraft == nil && !store.folder.isEmpty {
+                    CopyBranchMenu(store:store).id(store.folder)
                 }
             }
             if store.machine == nil && store.fork == nil && store.continuing == nil && (store.separate || store.rivals.count > 1) {SetupCommandField(store:store).id(store.folder)}

@@ -146,8 +146,15 @@ extension Panel {
         let job = store.screen == .composer ? store.jobDraft:nil
         // Command-Return in the queue editor must never send the main draft.
         let editingQueue = store.screen == .detail && store.current.map { store.editingQueue(for:$0) } == true
-        let locked = disabled || editingQueue || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let locked = disabled || store.missingDraftImage || editingQueue || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
+            if !disabled,store.screen == .detail,let session = store.current,!store.draft.isEmpty || store.attachment != nil {
+                HStack {
+                    Text(store.missingDraftImage ? "Image missing. Remove or replace it.":"Draft kept on this Mac").foregroundStyle(store.missingDraftImage ? amber:muted).lineLimit(1)
+                    Spacer()
+                    Button("Clear draft") {store.discardDraft(for:session)}.buttonStyle(.plain).foregroundStyle(mint)
+                }.font(.caption)
+            }
             if !disabled {Suggestions(store:store)}
             TextField("Message your agent… Type @ for a file or / for a skill",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain).focused($writing)
                 .onKeyPress(.tab) {

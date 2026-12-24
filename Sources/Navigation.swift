@@ -111,7 +111,21 @@ struct Crown:View {
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
                 if !layout.expanded && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
-                    Text("Quindeo").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
+                    Text("Quindeo").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2).fixedSize()
+                    if store.canCycleStrip {
+                        Button {store.cycleStrip()} label:{
+                            HStack(spacing:4) {
+                                Image(systemName:"arrow.triangle.2.circlepath")
+                                if layout.wing >= 178 {
+                                    Text(store.stripUsage == "auto" ? "Auto":store.stripSelectionTitle)
+                                        .lineLimit(1).truncationMode(.middle)
+                                }
+                            }.font(.system(size:11,weight:.medium)).foregroundStyle(mint)
+                                .padding(.horizontal,5).frame(height:23).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Cycle strip usage provider")
+                            .accessibilityValue(store.stripSelectionTitle)
+                            .help("Strip usage · "+store.stripSelectionTitle+" · Next provider (⌥⌘U)")
+                    }
                     Spacer(minLength:0)
                 }
             }.font(layout.expanded ? nil:.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)

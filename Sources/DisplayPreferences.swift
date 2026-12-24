@@ -44,6 +44,8 @@ enum StripVisibility: String, Codable, CaseIterable {
 struct DisplayPreference: Codable, Equatable {
     var visibility = StripVisibility.always
     var anchor: StripAnchor?
+    /// Nil keeps the original tray size and decodes preferences saved before this choice.
+    var roomy: Bool?
 }
 
 /// Keyed by the display's own UUID. A CGDirectDisplayID can change after a

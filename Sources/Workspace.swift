@@ -11,6 +11,7 @@ struct Workspace: Identifiable, Codable, Equatable {
     var branch: String
     /// The commit the copy started from.
     var base: String
+    var startingBranch: String?
     /// The first of ten ports for servers in this copy. Optional, so saved copies still decode.
     var port: Int?
     var time = Date()
@@ -79,10 +80,11 @@ enum Workspaces {
         ChangeFailure(message:"Git could not check \(URL(fileURLWithPath:folder).lastPathComponent) for unsaved work, so Quindeo left it alone. Run git status there to see why.")
     }
 
-    static func create(_ source: String,name: String,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
+    static func create(_ source: String,name: String,from choice: CopyBranch? = nil,in home: String = Workspaces.home) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {
         func fail(_ text: String) -> Result<(workspace: Workspace,copied: Int),ChangeFailure> {.failure(ChangeFailure(message:text))}
         guard let root = Git.root(source) else {return fail("A separate copy needs a Git project. Turn the option off to work in this folder.")}
-        guard let base = head(root) else {return fail("Make a first commit before you use a separate copy.")}
+        if let choice,!choice.matches(root) {return fail("The starting branch changed or disappeared. Refresh local branches and choose again.")}
+        guard let base = choice?.commit ?? head(root) else {return fail("Make a first commit before you use a separate copy.")}
         guard let common = Git.text(Git.read(root,["rev-parse","--path-format=absolute","--git-common-dir"])) else {return fail("Quindeo could not read this project.")}
         let real = URL(fileURLWithPath:source).resolvingSymlinksInPath().path, top = URL(fileURLWithPath:root).resolvingSymlinksInPath().path
         let place = URL(fileURLWithPath:home).resolvingSymlinksInPath().path
@@ -102,11 +104,11 @@ enum Workspaces {
         guard made?.status == 0,Git.root(path) != nil else {return .failure(Git.reason(made,"Git could not make a separate copy."))}
         let inner = real.hasPrefix(top+"/") ? String(real.dropFirst(top.count)):""
         let folder = FileManager.default.fileExists(atPath:path+inner) ? path+inner:path
-        return .success((Workspace(project:root,source:source,path:path,folder:folder,branch:branch,base:base),include(root,path)))
+        return .success((Workspace(project:root,source:source,path:path,folder:folder,branch:branch,base:base,startingBranch:choice?.name),include(root,path)))
     }
 
     /// A copy of each project one chat works in. It looks at all of them before it makes the first.
-    static func create(_ sources: [String],name: String,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
+    static func create(_ sources: [String],name: String,from choice: CopyBranch? = nil,in home: String = Workspaces.home) -> Result<[(workspace: Workspace,copied: Int)],ChangeFailure> {
         if sources.count > 1 {
             for source in sources where Git.root(source).flatMap(head) == nil {
                 return .failure(ChangeFailure(message:"\(URL(fileURLWithPath:source).lastPathComponent) needs Git and a first commit for a separate copy. Turn the option off to work in the folders themselves."))
@@ -114,7 +116,7 @@ enum Workspaces {
         }
         var made = [(workspace: Workspace,copied: Int)]()
         for source in sources {
-            switch create(source,name:name,in:home) {
+            switch create(source,name:name,from:made.isEmpty ? choice:nil,in:home) {
             case .success(let one): made.append(one)
             case .failure(let failure):
                 let left = made.isEmpty ? "":" The copy in "+made.map(\.workspace.path).joined(separator:", ")+" was already made."
@@ -186,6 +188,9 @@ enum Workspaces {
 
     static func merge(_ workspace: Workspace,into target: String) -> ChangeFailure? {
         let project = workspace.project
+        if let expected = workspace.startingBranch,!target.utf8.elementsEqual(expected.utf8) {
+            return ChangeFailure(message:"This copy was started from "+expected+". Check out that branch before merging.")
+        }
         guard !target.isEmpty,Git.text(Git.read(project,["symbolic-ref","--short","--quiet","HEAD"])) == target else {return ChangeFailure(message:"The project changed branch. Look again before you merge.")}
         guard Git.read(project,["rev-parse","--verify","--quiet","MERGE_HEAD"])?.status != 0 else {return ChangeFailure(message:"Finish the merge that is already open in the project first.")}
         // The merge takes commits only, so anything unsaved would stay behind unnoticed.
@@ -222,7 +227,7 @@ extension Store {
     func settingsFolder(_ folder: String) -> String { workspace(for:folder)?.source ?? folder }
 
     /// With `started`, the chat begins without taking over the screen and reports back.
-    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,options: ChatOptions? = nil,copied: (()->Void)? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
+    func startSeparate(_ kind: Agent,_ project: String,_ text: String,_ image: URL?,name: String,from choice: CopyBranch? = nil,options: ChatOptions? = nil,copied: (()->Void)? = nil,started: ((Result<Run?,ChangeFailure>)->Void)? = nil) {
         // Making a copy already runs the project's own Git hooks.
         guard ([project]+(options?.also ?? [])).allSatisfy(trusts) else {
             let text = "Trust every folder before you start a chat in it."
@@ -235,7 +240,7 @@ extension Store {
             preparing = true;notice = "Making a separate copy…"
         }
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
-            let result = Workspaces.create([project]+(options?.also ?? []),name:name)
+            let result = Workspaces.create([project]+(options?.also ?? []),name:name,from:choice)
             DispatchQueue.main.async {
                 guard let self,!self.quitting else {return}
                 copied?()
@@ -314,7 +319,10 @@ struct WorkspaceView: View {
                         .font(.caption).foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
                 }
                 if !message.isEmpty {Text(message).font(.callout).foregroundStyle(failed ? amber:mint).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)}
-                if !state.conflicts.isEmpty {
+                if let expected = workspace.startingBranch,!state.target.utf8.elementsEqual(expected.utf8) {
+                    Text("This copy started at "+expected+" · "+workspace.base.prefix(10)+". Check out "+expected+" in the original project and reopen this page to merge.")
+                        .foregroundStyle(amber).fixedSize(horizontal:false,vertical:true)
+                } else if !state.conflicts.isEmpty {
                     VStack(alignment:.leading,spacing:8) {
                         Text("This work conflicts with \(state.target) in "+state.conflicts.prefix(6).joined(separator:", ")+".").fixedSize(horizontal:false,vertical:true)
                         if session.agent.canReply && session.resumable {

@@ -345,6 +345,8 @@ func testChatTools() throws {
     store.rename(Session(id:"a2",agent:.claude)," ");store.pin(Session(id:"a2",agent:.claude))
     check(store.local.names?.isEmpty == true && store.local.pins?.isEmpty == true,"take a name and pin back")
 
+    try testSessionNotes()
+
     // Saved messages
     store.savePrompt("Review this\nin detail");store.savePrompt("Review this\nin detail ");store.savePrompt(" ")
     check(store.local.prompts?.map(\.name) == ["Review this"],"save a message once")
@@ -662,4 +664,61 @@ func testForges() throws {
     check(news.object(forKey:"hoverDelay") == nil,"copy the settings only once")
     olds.removePersistentDomain(forName:oldDomain);news.removePersistentDomain(forName:newDomain)
     check(QuindeoLink(URL(string:"perch://usage")!) == .page(.usage) && SettingsFile.read(Data("{\"perch\":1,\"hoverDelay\":1}".utf8))?.hoverDelay == 1,"old links and settings files still work")
+}
+
+
+private func testSessionNotes() throws {
+    let store = Store();store.local = LocalStateFile()
+    let now = Date()
+    var a = Session(id:"work",agent:.claude,folder:"/Projects/First",phase:.finished,time:now.addingTimeInterval(-48*3600))
+    let b = Session(id:"personal",agent:.codex,folder:"/Projects/Second",phase:.finished,time:now)
+    store.sessions = [a,b]
+    func reminder() -> Bool {
+        NextSteps(store:store,now:now).steps.contains { $0.target == .session(a.id) && $0.kind == .reply }
+    }
+    store.markReviewed([a])
+    check(!reminder(),"old replies expire normally")
+    store.markUnread(a)
+    check(reminder() && LocalStateFile.read().sessionNotes?[a.id]?.reminder == true,"manual unread persists past the twelve-hour cutoff")
+    store.markReviewed([a])
+    check(!reminder() && store.local.sessionNotes?[a.id] == nil,"opening the session clears the manual reminder")
+    store.markUnread(a)
+    store.clear(NextSteps(store:store,now:now).steps)
+    check(!reminder(),"clear replies also clears a manual reminder")
+    a.phase = .working;store.markUnread(a)
+    check(!store.notes(a).reminder,"do not put working sessions in the unread replies list")
+    a.phase = .finished
+
+    store.annotate(a) { $0.tags = SessionNotes.parseTags(" Release,   other  team, ,release ") }
+    store.annotate(b) { $0.tags = ["release"] }
+    check(store.sessionTags == ["other team","release"],"combine tags case-insensitively across projects and providers")
+    store.tagFilter = "release"
+    check(store.sessions.filter(store.shows).count == 2,"find sessions across two projects by tag")
+    store.projectFilter = b.folder
+    check(store.sessions.filter(store.shows) == [b],"combine a project and tag")
+    store.projectFilter = nil;store.activityRange = .day
+    check(store.recentSessions(at:now).filter(store.shows) == [b],"combine a date and tag")
+    store.tagFilter = "other team"
+    store.annotate(a) { $0.tags = ["release"] }
+    check(store.tagFilter == nil,"removing the last use of a tag clears the filter")
+
+    let step = TimelineStep(id:1,kind:.reply,time:now,title:"Reply",detail:"A private decision")
+    var later = step;later.id = 99
+    let indexed = ConversationMessage.index([step,later])
+    let shifted = ConversationMessage.index([TimelineStep(kind:.command,title:"check"),later])
+    check(indexed[0].id != indexed[1].id && shifted.first?.id == indexed[0].id,"bookmark repeated messages and tolerate changed step numbers")
+    store.toggleBookmark(indexed[0].id,in:a)
+    let data = try JSONEncoder().encode(store.notes(a))
+    check(!String(decoding:data,as:UTF8.self).contains("private decision") && LocalStateFile.read().sessionNotes?[a.id]?.bookmarks == [indexed[0].id],"save a bookmark reference without copying message text")
+    check(ConversationMessage.index([]).isEmpty && store.notes(a).bookmarks.count == 1,"a missing log cannot discard the saved reference")
+    var moved = a;moved.id = "final"
+    store.move(a.id,to:moved)
+    check(store.notes(moved).bookmarks.count == 1 && store.notes(moved).tags == ["release"] && store.notes(a).empty,"session annotations follow permanent provider IDs")
+    store.toggleBookmark(indexed[0].id,in:moved)
+    check(store.notes(moved).bookmarks.isEmpty && !store.notes(moved).tags.isEmpty,"removing a bookmark preserves tags")
+
+    check(SessionKey(.downArrow,[]) == .next && SessionKey("n",.control) == .next && SessionKey(.upArrow,[]) == .previous && SessionKey("p",.control) == .previous,"support arrows and Control N/P")
+    check(SessionKey(.return,[]) == .open && SessionKey(.return,.command) == nil && SessionKey("n",[]) == nil,"leave composer shortcuts and unmodified letters alone")
+    check(SessionKey.next.destination(nil,in:[a,b]) == a && SessionKey.previous.destination(nil,in:[a,b]) == b,"navigate from either end")
+    check(SessionKey.next.destination(a.id,in:[b]) == b && SessionKey.next.destination(b.id,in:[a,b]) == b && SessionKey.next.destination(nil,in:[]) == nil,"keyboard selection follows the filtered list and stops at its edges")
 }

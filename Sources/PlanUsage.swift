@@ -269,6 +269,29 @@ extension Store {
         return parts.isEmpty ? nil:parts.prefix(3).joined(separator:"  ·  ")+" used"
     }
 
+    /// Cycle through sign-ins with a usable percentage, then return to Automatic.
+    /// A removed account or a stale selection goes straight back to Automatic.
+    var stripCycleSources: [PlanSource] {
+        stripLimits.map(\.source).filter { source in
+            planErrors[source.key] == nil && (source.account.map { signIns[$0.folder] != false } ?? true)
+        }
+    }
+    var stripSelectionTitle: String {
+        if stripUsage == "off" {return "Off"}
+        return planSources.first { $0.key == stripUsage }?.fullTitle ?? "Automatic"
+    }
+    var canCycleStrip: Bool {
+        !choosing && screen != .approval && trustAsk == nil && requests.isEmpty &&
+        (!stripCycleSources.isEmpty || (stripUsage != "auto" && stripUsage != "off"))
+    }
+    func cycleStrip() {
+        guard canCycleStrip else {return}
+        let keys = stripCycleSources.map(\.key)
+        if stripUsage == "off" || stripUsage == "auto" {stripUsage = keys.first ?? "auto"}
+        else if let index = keys.firstIndex(of:stripUsage),index+1 < keys.count {stripUsage = keys[index+1]}
+        else {stripUsage = "auto"}
+    }
+
     /// The limit shown in the strip: the working agent's, else the one closest to running out.
     var stripLimit: (source: PlanSource,window: PlanWindow)? {
         guard stripUsage != "off" else {return nil}

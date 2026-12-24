@@ -86,7 +86,7 @@ extension Store {
     }
     /// How much wider the strip is on a display without a camera.
     var stripRow: CGFloat {
-        guard showTopAgents,topAgents.count > 1 else {return 0}
+        guard showTopAgents,topAgents.count > 1,stripUsage == "auto" || stripUsage == "off" else {return 0}
         let cell = stripUsage == "off" ? AgentRow.small:AgentRow.cell
         return CGFloat(topAgents.count)*cell+10-(stripIsWide ? 60:46)
     }

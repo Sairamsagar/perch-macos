@@ -74,32 +74,75 @@ extension Store {
 struct ConversationView: View {
     let store: Store
     let session: Session
-    @LocalState private var steps: [TimelineStep]?
+    @LocalState private var messages: [ConversationMessage]?
+    @LocalState private var loadedSession = ""
+    @LocalState private var jump: String?
     @LocalState private var query = ""
     var body: some View {
         let words = query.trimmingCharacters(in:.whitespaces).lowercased()
-        let all = (steps ?? []).filter { $0.helper.isEmpty && [.message,.reply].contains($0.kind) }
-        let shown = words.isEmpty ? all:all.filter { $0.detail.lowercased().contains(words) }
+        let all = loadedSession == session.id ? (messages ?? []):[]
+        let saved = Set(store.notes(session).bookmarks)
+        let bookmarked = all.filter { saved.contains($0.id) }
+        let missing = saved.subtracting(bookmarked.map(\.id))
+        let shown = words.isEmpty ? all:all.filter { $0.step.detail.lowercased().contains(words) }
         VStack(alignment:.leading,spacing:8) {
             HStack(spacing:7) {
                 Image(systemName:"magnifyingglass").foregroundStyle(muted)
                 TextField("Find in this conversation",text:$query).textFieldStyle(.plain)
                 if !words.isEmpty {Text("\(shown.count) of \(all.count)").font(.caption).foregroundStyle(muted);Glyph("xmark.circle.fill","Clear") {query = ""}}
+                if !saved.isEmpty && loadedSession == session.id {
+                    Menu {
+                        ForEach(bookmarked) { message in
+                            Button {
+                                query = ""
+                                jump = message.id
+                            } label: {
+                                Text(verbatim:(message.step.kind == .message ? "You":session.agent.short)+" · "+message.step.detail.shortened(54))
+                            }
+                        }
+                        if !missing.isEmpty {
+                            Divider()
+                            Text("\(missing.count) unavailable in this log")
+                            Button("Remove unavailable bookmarks") {
+                                store.annotate(session) { $0.bookmarks.removeAll { missing.contains($0) } }
+                            }
+                        }
+                    } label: {Label("\(saved.count)",systemImage:"bookmark.fill").foregroundStyle(mint)}
+                        .menuStyle(.borderlessButton).fixedSize().help("Jump to a bookmark").accessibilityLabel("Bookmarks")
+                }
             }.padding(.horizontal,10).frame(height:32).surface(10)
             if shown.isEmpty {
-                Text(steps == nil ? "Reading the conversation…":words.isEmpty ? "Nothing recorded yet.":"No message contains this.").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
+                Text(messages == nil || loadedSession != session.id ? "Reading the conversation…":words.isEmpty ? "Nothing recorded yet.":"No message contains this.").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:14) {ForEach(shown) {row($0)}}.padding(.trailing,4)
-                }.defaultScrollAnchor(words.isEmpty ? .bottom:.top)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment:.leading,spacing:14) {
+                            ForEach(shown) { message in
+                                HStack(alignment:.top,spacing:4) {
+                                    row(message.step).frame(maxWidth:.infinity,alignment:.leading)
+                                    let chosen = saved.contains(message.id)
+                                    Glyph(chosen ? "bookmark.fill":"bookmark",chosen ? "Remove bookmark":"Bookmark this message",chosen ? mint:muted) {
+                                        store.toggleBookmark(message.id,in:session)
+                                    }
+                                }
+                            }
+                        }.padding(.trailing,4)
+                    }.defaultScrollAnchor(words.isEmpty ? .bottom:.top)
+                        .onChange(of:jump,initial:true) { _,key in
+                            if let key {proxy.scrollTo(key,anchor:.top);jump = nil}
+                        }
+                }
             }
         }.frame(maxHeight:.infinity,alignment:.top)
         .task(id:session.id+"\(session.time.timeIntervalSince1970)") {
+            if loadedSession != session.id {jump = nil;query = "";messages = nil}
             #if QUINDEO_PREVIEW
-            if let sample = store.sampleSteps {steps = sample;return}
+            if let sample = store.sampleSteps {messages = ConversationMessage.index(sample);loadedSession = session.id;return}
             #endif
             let read = await store.conversation(session)
-            if !Task.isCancelled,read != steps {steps = read}
+            guard !Task.isCancelled else {return}
+            let indexed = await Task.detached(priority:.userInitiated) {ConversationMessage.index(read)}.value
+            if !Task.isCancelled {messages = indexed;loadedSession = session.id}
         }
     }
     @ViewBuilder private func row(_ step: TimelineStep) -> some View {
@@ -109,7 +152,7 @@ struct ConversationView: View {
                     Caption("You")
                     Spacer()
                     if let time = step.time {Text(time.formatted(date:Calendar.current.isDateInToday(time) ? .omitted:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(secondaryInk)}
-                    Glyph("arrow.uturn.left","Use this message again") {store.draft = step.detail}
+                    Glyph("arrow.uturn.left","Use this message again") {store.insert(step.detail)}
                 }
                 Text(verbatim:step.detail).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             }.padding(.horizontal,11).padding(.bottom,10).padding(.top,3).background(card,in:RoundedRectangle(cornerRadius:11))
