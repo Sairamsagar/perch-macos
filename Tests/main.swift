@@ -302,6 +302,54 @@ let ask = Request(agent:.codex,folder:dir.path,name:"Request",details:"",decide:
 store.ask(ask);store.remove(ask.id)
 check(store.requests.isEmpty,"clear resolved approval")
 
+// Edit a middle item without moving it or allowing another follow-up to pass it.
+do {
+    let queue = Store()
+    queue.local = LocalStateFile()
+    var other = pending
+    other.id = "different"
+    let first = Turn(session:pending,text:"first")
+    let middle = Turn(session:pending,text:"original",image:dir.appendingPathComponent("test.png"))
+    let last = Turn(session:pending,text:"last")
+    let unrelated = Turn(session:other,text:"unrelated")
+    let paused = Turn(session:pending,text:"paused",held:true)
+    let turns = [first,unrelated,middle,paused,last,scheduled]
+    queue.local.queue = turns
+    queue.local.save()
+    queue.editQueued(paused.id)
+    queue.editQueued(scheduled.id)
+    check(queue.queueDrafts.isEmpty,"held and scheduled messages are not editable")
+    queue.editQueued(middle.id)
+    queue.queueDrafts[middle.id] = "  "
+    queue.finishQueuedEdit(middle.id,save:true)
+    check(queue.editingQueue(for:pending) && !queue.editingQueue(for:other),"blank edits stay open and pause only their own chat")
+    queue.queueDrafts[middle.id] = " corrected "
+    check(LocalStateFile.read().queue[2].text == "original","unsaved queue drafts stay in memory")
+    queue.moveQueued(last.id,earlier:true)
+    queue.finishQueuedEdit(middle.id,save:true)
+    let saved = LocalStateFile.read().queue
+    check(saved.map(\.id) == turns.map(\.id) && saved[2].image == middle.image && saved[2].text == "corrected" && saved.allSatisfy(\.held),"editing preserves position and image, and relaunch still pauses everything")
+    queue.moveQueued(middle.id,earlier:false)
+    check(queue.local.queue.map(\.id) == [first,unrelated,last,paused,middle,scheduled].map(\.id),"reorder skips held, scheduled and unrelated turns")
+    queue.moveQueued(middle.id,earlier:true)
+    queue.editQueued(first.id)
+    queue.queueDrafts[first.id] = "discard this"
+    queue.finishQueuedEdit(first.id,save:false)
+    check(queue.local.queue.map(\.id) == turns.map(\.id) && queue.local.queue.first?.text == "first","keep original and move back")
+    queue.local.queue = [first,unrelated,last]
+    queue.editQueued(last.id)
+    queue.queueDrafts[last.id] = "fixed"
+    var otherStop = stop
+    otherStop["session"] = other.id
+    check(queue.receive(otherStop).str("reply") == "unrelated","other chats can still deliver during an edit")
+    check(queue.receive(stop).str("reply").isEmpty && queue.local.queue.count == 2,"neither terminal finish nor background drain can overtake an edit")
+    queue.finishQueuedEdit(last.id,save:true)
+    check(queue.receive(stop).str("reply") == "first" && queue.receive(stop).str("reply") == "fixed" && queue.local.queue.isEmpty,"deliver the corrected text exactly once, in order")
+    queue.editQueued(last.id)
+    check(queue.queueDrafts.isEmpty,"a stale edit cannot requeue a delivered turn")
+    store.local.save()
+}
+
 // Display fixtures are global points, including a scaled MacBook to the left
 // of an external display. Both compact and expanded hosts clear the camera.
 for (label,w,height,gap,inset,x,y) in [

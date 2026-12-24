@@ -144,7 +144,9 @@ extension Panel {
     }
     func input(disabled:Bool)->some View {
         let job = store.screen == .composer ? store.jobDraft:nil
-        let locked = disabled || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        // Command-Return in the queue editor must never send the main draft.
+        let editingQueue = store.screen == .detail && store.current.map { store.editingQueue(for:$0) } == true
+        let locked = disabled || editingQueue || store.preparing || store.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         return VStack(spacing:8) {
             if !disabled {Suggestions(store:store)}
             TextField("Message your agent… Type @ for a file or / for a skill",text:$store.draft,axis:.vertical).lineLimit(2...5).textFieldStyle(.plain).focused($writing)

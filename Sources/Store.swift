@@ -37,6 +37,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
 
 @Observable final class Store {
     var local = LocalStateFile.read()
+    // Unsaved follow-up edits survive switching views, but never go to disk.
+    var queueDrafts = [UUID:String]()
     var external = [String:Session]()
     let servers = Servers()
     let sim = Simulator()

@@ -5,21 +5,55 @@ struct QueueView:View {
     let store:Store
     var id:String?
     var body:some View {
-        ForEach(store.local.queue.filter{id == nil || $0.session.id == id}) { t in
-            VStack(alignment:.leading,spacing:5) {
-                HStack {
-                    Text(t.held ? "Paused · Review before sending" : t.at.map{"Autopilot · "+$0.formatted()} ?? "Queued · "+t.session.project).foregroundStyle(amber).font(.caption.bold())
-                    Spacer()
-                    if t.held {
-                        Button("Review"){
-                            store.review(t)
-                        }.buttonStyle(Press())
-                    }
-                    Glyph("xmark","Cancel"){store.local.queue.removeAll{$0.id == t.id};store.local.save();store.scheduleQueueCheck()}
-                }
-                Text(t.text).lineLimit(3).textSelection(.enabled)
-            }.padding(9).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        ForEach(store.local.queue.filter{id == nil || $0.session.id == id}) { turn in
+            QueuedMessage(store:store,turn:turn)
         }
+    }
+}
+
+private struct QueuedMessage: View {
+    let store: Store
+    let turn: Turn
+    // The same queue may also be mounted behind this view in Inbox.
+    @LocalState private var beganHere = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        let paused = store.editingQueue(for:turn.session)
+        VStack(alignment:.leading,spacing:5) {
+            if let draft = store.queueDrafts[turn.id] {
+                Text("Queue paused for "+turn.session.project).font(.caption.bold()).foregroundStyle(amber)
+                TextField("Follow-up",text:Binding(get:{store.queueDrafts[turn.id] ?? ""},set:{ value in
+                    if store.queueDrafts[turn.id] != nil {store.queueDrafts[turn.id] = value}
+                }),axis:.vertical).lineLimit(2...6).textFieldStyle(.plain).padding(7).surface(8)
+                    .focused($focused).onAppear {if beganHere {focused = true;beganHere = false}}
+                HStack {
+                    Text("Both choices resume the queue.").font(.caption).foregroundStyle(muted)
+                    Spacer()
+                    Button("Keep original") {store.finishQueuedEdit(turn.id,save:false)}.buttonStyle(Press())
+                    Button("Save") {store.finishQueuedEdit(turn.id,save:true)}.buttonStyle(Press(primary:true))
+                        .disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                }
+            } else {
+                HStack(spacing:4) {
+                    Text(turn.held ? "Paused · Review before sending" : turn.at.map{"Autopilot · "+$0.formatted()} ?? (paused ? "Paused · ":"Queued · ")+turn.session.project)
+                        .foregroundStyle(amber).font(.caption.bold()).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength:0)
+                    if turn.held {
+                        Button("Review"){store.review(turn)}.buttonStyle(Press())
+                    } else if turn.editable && !paused {
+                        let items = store.local.queue.filter { $0.editable && $0.belongs(to:turn.session) }
+                        if items.count > 1 {
+                            if items.first?.id != turn.id {Glyph("arrow.up","Move earlier in this chat"){store.moveQueued(turn.id,earlier:true)}}
+                            if items.last?.id != turn.id {Glyph("arrow.down","Move later in this chat"){store.moveQueued(turn.id,earlier:false)}}
+                        }
+                        Glyph("pencil","Edit queued message"){beganHere = true;store.editQueued(turn.id)}
+                    }
+                    Glyph("xmark","Cancel queued message"){store.cancelQueued(turn.id)}
+                }
+                Text(verbatim:turn.text).lineLimit(3).textSelection(.enabled)
+            }
+            if turn.image != nil {Label("Image attached",systemImage:"photo").font(.caption).foregroundStyle(muted)}
+        }.padding(9).background(amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
     }
 }
 struct ActivityView:View {
