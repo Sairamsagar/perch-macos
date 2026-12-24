@@ -313,6 +313,7 @@ final class PhoneServer {
     }
     func start() {
         guard state != .starting,server == nil else {return}
+        guard !PhonePage.files.isEmpty else {state = .problem("The phone page is missing from this copy of Quindeo. Install Quindeo again.",nil);takeBack();return}
         state = .starting;attempt += 1
         let attempt = attempt
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
