@@ -1,5 +1,27 @@
 import Foundation
 
+private func testCompletionDuration(_ store: Store) {
+    let previous = store.completionDuration
+    defer {store.completionDuration = previous}
+    func delay(_ duration: CompletionDuration, manual: Bool = false, waiting: Bool = false,
+               open: Bool = false, pending: Bool = false) -> TimeInterval? {
+        duration.delay(manual:manual,awaitingReply:waiting,alreadyOpen:open,timerPending:pending)
+    }
+    check(CompletionDuration.allCases.compactMap {delay($0)} == [7,15,30,60],"offer four completion timers")
+    check(delay(.untilDismissed) == nil,"keep completions open until dismissed")
+    check(delay(.thirty,open:true,pending:true) == 30,"restart the countdown for a second completion")
+    check(delay(.seven,open:true) == nil && delay(.seven,manual:true,open:true,pending:true) == nil,
+          "do not time out a panel the user opened or interacted with")
+    check(delay(.seven,waiting:true) == nil && delay(.seven,waiting:true,open:true,pending:true) == nil,
+          "never start or extend a countdown during an approval")
+    store.apply(SettingsFile(completionDuration:0))
+    check(store.completionDuration == .untilDismissed && SettingsFile.read(store.settingsFile.data)?.completionDuration == 0,
+          "save the choice to dismiss completions manually")
+    store.apply(SettingsFile(completionDuration:123))
+    store.apply(SettingsFile())
+    check(store.completionDuration == .untilDismissed,"ignore an invalid or missing completion duration")
+}
+
 // The task board, search, usage history, budgets, limits as the designs draw
 // them, and the shared agent setup. Everything runs on temporary files.
 func testShare() throws {
@@ -21,6 +43,9 @@ func testShare() throws {
     Agent.standIns[.claude] = agent.path
     defer {Agent.standIns[.claude] = nil}
     let board = Store();board.local = LocalStateFile();board.alerts = false
+    testCompletionDuration(board)
+    try testRoomyDisplays()
+    testStripCycle()
     for name in ["one","two","three"] {board.trust(work.path+"/"+name)}
     func order() -> [String] { (read("order") ?? "").split(separator:"\n").map(String.init) }
     func add(_ word:String,_ folder:String) {
@@ -196,4 +221,65 @@ func testConnectors() throws {
     let first = made(setup.copyToCodex(tool));_ = made(setup.copyToCodex(web))
     check(setup.codexConnectors().first{$0.name == "tickets"}?.variables == tool.variables,"Codex reads back a copied connector")
     check(first.undo().hasPrefix("Removed") && setup.codexConnectors().map(\.name) == ["docs"],"undo removes one connector from Codex")
+}
+
+
+private func testRoomyDisplays() throws {
+    let suite = "quindeo.size."+UUID().uuidString
+    let defaults = UserDefaults(suiteName:suite)!
+    defer {defaults.removePersistentDomain(forName:suite)}
+    defaults.set(Data(#"{"displays":{"studio":{"visibility":"active"}}}"#.utf8),forKey:DisplayPreferences.storageKey)
+    var prefs = DisplayPreferences.read(defaults)
+    check(prefs["studio"].visibility == .active && prefs["studio"].roomy == nil,"older display preferences retain the standard size")
+    prefs["studio"].roomy = true
+    prefs.save(defaults)
+    let restored = DisplayPreferences.read(defaults)
+    check(restored["studio"].roomy == true && restored["projector"].roomy == nil,"a larger panel follows just its own display")
+    let large = NotchLayout.fixture(1920,1080,0,0,roomy:true)
+    let normal = NotchLayout.fixture(1920,1080,0,0)
+    check(large.frame.width > normal.frame.width && large.frame.height > normal.frame.height,"a larger external panel has more room in both directions")
+    check(NotchLayout.fixture(1512,982,185,32,roomy:true) == NotchLayout.fixture(1512,982,185,32),"a saved large setting cannot enlarge a camera display")
+    let origin = CGPoint(x:-800,y:-100)
+    let visible = CGRect(x:-725,y:-36,width:725,height:612)
+    for point in [nil,StripAnchor(x:0,y:0),StripAnchor(x:1,y:1),StripAnchor(x:0.37,y:0.51)] {
+        func layout(_ open: Bool) -> NotchLayout {
+            .fixture(800,700,0,0,expanded:open,origin:origin,anchor:point,wide:true,row:StripRow(count:4,cell:AgentRow.cell),roomy:true,visibleFrame:visible)
+        }
+        let panel = layout(true), strip = layout(false)
+        check(visible.contains(panel.frame) && panel.frame.contains(PeekLayout(strip).frame) && panel.frame.contains(strip.frame),"the large panel and hover stay inside a scaled display’s usable area")
+        check(strip.screen.origin == origin && strip.usable == visible,"screen selection still covers the menu bar and Dock")
+    }
+}
+
+private func testStripCycle() {
+    let saved = Agent.standIns
+    for agent in PlanReader.agents {Agent.standIns[agent] = "/usr/bin/true"}
+    let store = Store(), original = store.stripUsage, top = store.showTopAgents
+    defer {Agent.standIns = saved;store.stripUsage = original;store.showTopAgents = top}
+    store.local = LocalStateFile()
+    let account = Account(agent:.claude,name:"Work",folder:"/example/alternate")
+    store.local.accounts = [account]
+    func report(_ agent: Agent,_ used: Double?,_ reset: TimeInterval = 3600) -> PlanReport {
+        PlanReport(agent:agent,plan:"Sample",windows:[PlanWindow(label:"Day",minutes:1440,used:used,reset:Date(timeIntervalSinceNow:reset))])
+    }
+    let key = PlanSource(agent:.claude,account:account).key
+    store.local.plans = ["claude":report(.claude,45),key:report(.claude,70),"codex":report(.codex,5),"agy":report(.agy,95,-1),"grok":report(.grok,nil)]
+    store.stripUsage = "auto";store.showTopAgents = true;store.topAgents = [.claude,.codex]
+    check(store.stripCycleSources.map(\.key) == ["claude",key,"codex"],"skip expired and unreported percentages")
+    store.cycleStrip()
+    check(store.stripUsage == "claude" && store.stripRow == .none,"a specific provider replaces the automatic agent row")
+    store.cycleStrip()
+    check(store.stripUsage == key && store.stripLimit?.source.account == account,"cycle through each account separately")
+    store.cycleStrip();store.cycleStrip()
+    check(store.stripUsage == "auto" && store.stripRow.count == 2,"cycle back to automatic and restore the agent row")
+    store.signIns[account.folder] = false;store.planErrors["codex"] = "Offline"
+    check(store.stripCycleSources.map(\.key) == ["claude"],"skip signed-out and unavailable sources")
+    store.stripUsage = key;store.cycleStrip()
+    check(store.stripUsage == "auto","recover from an unavailable source")
+    store.screen = .approval;store.cycleStrip()
+    check(store.stripUsage == "auto","an approval blocks the strip shortcut")
+    store.screen = .home;store.choosing = true;store.cycleStrip()
+    check(store.stripUsage == "auto","the shortcut leaves open dialogs alone")
+    store.choosing = false;store.stripUsage = "off";store.local.plans = [:];store.cycleStrip()
+    check(store.stripUsage == "off" && store.stripRow.count == 2,"no active percentages leaves a hidden plan hidden")
 }

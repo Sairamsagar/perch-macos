@@ -27,6 +27,7 @@ struct ChangeFailure: Error, Equatable { let message: String }
 struct ChangeSet: Equatable {
     var files = [ChangedFile]()
     var truncated = false
+    var range: DiffRange?
 }
 
 enum Diff {
@@ -174,17 +175,26 @@ enum GitReader {
         return earlier.isEmpty ? emptyTree:earlier
     }
 
-    static func read(_ folder: String,since: Date? = nil) -> Result<ChangeSet,ChangeFailure> {
+    static func read(_ folder: String,since: Date? = nil,committedTo branch: String? = nil,hideWhitespace: Bool = false) -> Result<ChangeSet,ChangeFailure> {
         guard let binary else {return .failure(ChangeFailure(message:"Install Git to see changes."))}
         guard let root = text(git(binary,folder,["rev-parse","--show-toplevel"])),!root.isEmpty else {
             return .failure(ChangeFailure(message:"This folder is not a Git repository, so Quindeo can’t list its changes."))
         }
-        guard let base = base(root,since) else {return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))}
-        guard let diff = git(binary,root,["diff"]+options+[base,"--"]),diff.status == 0 || diff.truncated else {
+        let range: DiffRange
+        if let branch {
+            guard let comparison = DiffRange.committed(root,to:branch,hideWhitespace:hideWhitespace) else {
+                return .failure(ChangeFailure(message:"Choose a branch that shares history with HEAD. Refresh if a branch moved."))
+            }
+            range = comparison
+        } else {
+            guard let base = base(root,since) else {return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))}
+            range = DiffRange(base:base,tip:nil,hideWhitespace:hideWhitespace)
+        }
+        guard let diff = git(binary,root,range.arguments),diff.status == 0 || diff.truncated else {
             return .failure(ChangeFailure(message:"Git could not read the changes in this folder."))
         }
-        var result = ChangeSet(files:Diff.parse(String(decoding:diff.output,as:UTF8.self)),truncated:diff.truncated)
-        let listed = git(binary,root,["ls-files","--others","--exclude-standard","-z"])
+        var result = ChangeSet(files:Diff.parse(String(decoding:diff.output,as:UTF8.self)),truncated:diff.truncated,range:range)
+        let listed = range.tip == nil ? git(binary,root,["ls-files","--others","--exclude-standard","-z"]):nil
         let names = (listed?.output ?? Data()).split(separator:0).map { String(decoding:$0,as:UTF8.self) }
         let total = result.files.count+names.count
         for name in names.prefix(max(0,maximumFiles-result.files.count)) {result.files.append(untracked(name,root:root))}
@@ -246,21 +256,71 @@ extension Store {
     }
 }
 
+/// Which files start open in a list of changes.
+enum OpenFiles {
+    /// Lines that open by themselves. The rest wait for a click, so a huge change set still appears at once.
+    static let mostLines = 4000
+    /// Lines of one file that are ever drawn.
+    static let shownLines = 500
+    private static func cost(_ file: ChangedFile) -> Int { min(file.lines.count,shownLines)+10 }
+    private static func fill(_ files: some Sequence<ChangedFile>,_ room: Int) -> [Int] {
+        var room = room, out = [Int]()
+        for (index,file) in files.enumerated() where cost(file) <= room {room -= cost(file);out.append(index)}
+        return out
+    }
+    static func start(_ files: [ChangedFile],all: Bool) -> Set<Int> {
+        Set(all ? fill(files,mostLines):Array(files.indices.prefix(files.count > 6 ? 1:6)))
+    }
+    /// After another read. What the user closed stays closed, and with `all` a file that is new here opens.
+    static func again(_ files: [ChangedFile],opened: Set<String>,known: Set<String>,all: Bool) -> Set<String> {
+        guard all else {return opened}
+        let room = mostLines-files.reduce(0) { $0+(opened.contains($1.path) ? cost($1):0) }
+        let new = files.filter { !known.contains($0.path) }
+        return opened.union(fill(new,room).map { new[$0].path })
+    }
+}
+
+/// The title line of a changed file.
+struct ChangedFileRow: View {
+    let file: ChangedFile
+    let open: Bool
+    var body: some View {
+        HStack(spacing:7) {
+            Image(systemName:open ? "chevron.down":"chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(muted).frame(width:10)
+            Text(verbatim:file.path).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.head)
+            if file.state != .modified {Text(file.state.rawValue).font(.caption).foregroundStyle(muted)}
+            Spacer(minLength:4)
+            if file.added > 0 {Text("+\(file.added)").foregroundStyle(mint)}
+            if file.removed > 0 {Text("−\(file.removed)").foregroundStyle(danger)}
+        }.font(.system(size:11)).monospacedDigit().contentShape(Rectangle())
+    }
+}
+
 struct DiffLines: View {
     let lines: [DiffLine]
     var limit = 400
     var body: some View {
+        let marks = LineMarks.marks(lines,limit:limit)
         LazyVStack(alignment:.leading,spacing:0) {
-            ForEach(lines.indices.prefix(limit),id:\.self) { DiffRow(line:lines[$0]) }
+            ForEach(lines.indices.prefix(limit),id:\.self) { DiffRow(line:lines[$0],mark:marks[$0]) }
             if lines.count > limit {Text("\(lines.count-limit) more lines").font(.caption).foregroundStyle(muted).padding(8)}
         }
     }
 }
 
-private struct DiffRow: View {
+struct DiffRow: View {
     let line: DiffLine
+    /// The characters that differ from the line's counterpart.
+    var mark: Range<Int>? = nil
     var comment: (()->Void)? = nil
     @LocalState private var hover = false
+    private func content(_ tint: Color) -> Text {
+        guard let mark,!mark.isEmpty,mark.upperBound <= line.text.count else {return Text(verbatim:line.text.isEmpty ? " ":line.text)}
+        let text = Array(line.text)
+        var middle = AttributedString(String(text[mark]))
+        middle.backgroundColor = tint.opacity(0.34)
+        return Text(AttributedString(String(text[..<mark.lowerBound]))+middle+AttributedString(String(text[mark.upperBound...])))
+    }
     var body: some View {
         if line.kind == .gap {
             Text("⋯").font(.system(size:11)).foregroundStyle(secondaryInk).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,38).frame(height:18)
@@ -269,7 +329,7 @@ private struct DiffRow: View {
             HStack(alignment:.firstTextBaseline,spacing:6) {
                 Text(line.number.map(String.init) ?? "").foregroundStyle(secondaryInk).frame(width:32,alignment:.trailing)
                 Text(line.kind == .added ? "+":line.kind == .removed ? "−":" ").foregroundStyle(tint)
-                Text(verbatim:line.text.isEmpty ? " ":line.text).foregroundStyle(line.kind == .context ? Color(white:0.72):.white)
+                content(tint).foregroundStyle(line.kind == .context ? Color(white:0.72):.white)
                     .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
                 if comment != nil {
                     Image(systemName:"plus.bubble").font(.system(size:11)).foregroundStyle(mint).opacity(hover ? 1:0).padding(.trailing,6)
@@ -291,6 +351,8 @@ enum ChangesTab { case uncommitted, session, undo, check, pull, copy }
 struct ChangesView: View {
     let store: Store
     let session: Session
+    /// The files may be different now, so counts elsewhere should be read again.
+    var reread: ()->Void = {}
     private struct Spot: Equatable { let path: String;let index: Int? }
     @LocalState private var changes = ChangeSet()
     @LocalState private var error = ""
@@ -305,13 +367,64 @@ struct ChangesView: View {
     /// Kept parts that were opened again.
     @LocalState private var shown = Set<String>()
     @FocusState private var writing: Bool
-    private static let shownLines = 500
+    private static let shownLines = OpenFiles.shownLines
+    /// The changed characters inside lines, by file.
+    @LocalState private var marks = [String:[Int:Range<Int>]]()
+    /// Shows the output of the user's own command instead of Git's changes.
+    @LocalState private var own = false
+    @LocalState private var guiding = false
 
     /// Another folder of this session, instead of its own.
     private var extra: String? { store.sessions.first { $0.id == session.id }.flatMap { $0.folder == session.folder ? nil:session.folder } }
     private var place: String { session.id+(extra ?? "") }
     private var wholeSession: Bool { store.changesTab == .session }
-    private struct Load: Equatable { let session: String;let whole: Bool;let revision: Int;let time: Date }
+    @LocalState private var branches = [ReviewBase]()
+    @LocalState private var selectedBase: ReviewBase?
+    @LocalState private var hideWhitespace = false
+    @LocalState private var loaded: Load?
+    @LocalState private var snapshot = UUID()
+    private struct Load: Equatable {
+        let session: String
+        let whole: Bool
+        let revision: Int
+        let time: Date
+        let branch: String?
+        let whitespace: Bool
+    }
+    private var load: Load {
+        Load(session:session.id,whole:wholeSession,revision:revision,
+             time:session.status == .working ? .distantPast:session.time,
+             branch:wholeSession ? nil:selectedBase?.id,whitespace:hideWhitespace)
+    }
+    private var preview: Bool { load.branch != nil || hideWhitespace }
+    private var editable: Bool { !preview && !loading && loaded == load && changes.range?.preview == false }
+    /// An agent that works above a repository also works in it.
+    private var occupied: Bool {
+        store.working(in:session.folder) != nil || extra != nil && store.sessions.contains { $0.id == session.id && $0.status == .working }
+    }
+    private var options: some View {
+        HStack(spacing:8) {
+            if !wholeSession {
+                Menu {
+                    Button("Working tree") {selectedBase = nil;own = false}
+                    Button(store.diffCommand(for:session.folder) == nil ? "Your command…":"Your command") {own = true}
+                    Divider()
+                    Text("Committed changes since branching from")
+                    if branches.isEmpty {Text("No other branches")}
+                    ForEach(branches) { branch in
+                        Button(branch.title) {selectedBase = branch;own = false}
+                    }
+                } label:{
+                    Text(own ? "Your command":selectedBase.map { "Committed vs "+$0.title } ?? "Working tree").lineLimit(1).truncationMode(.middle)
+                }.menuStyle(.borderlessButton).accessibilityLabel("Compare changes").disabled(!undoing.isEmpty)
+            } else {Text("Since session start").foregroundStyle(muted)}
+            Spacer(minLength:0)
+            if !own {
+                Toggle("Hide whitespace",isOn:$hideWhitespace).toggleStyle(.checkbox).fixedSize()
+                    .disabled(!undoing.isEmpty).help("Preview only. Indentation can affect how code runs.")
+            }
+        }.font(.system(size:12))
+    }
 
     var body: some View {
         let comments = (store.changeComments[session.id] ?? []).filter { $0.folder == extra }
@@ -334,11 +447,51 @@ struct ChangesView: View {
             case .copy: if let copy = store.workspace(for:session.folder) {WorkspaceView(store:store,session:session,workspace:copy)}
             }
         }
+        // Coming back to this page must not start the command again.
+        .onChange(of:store.changesTab) {own = false}
     }
 
     private func files(_ comments: [ChangeComment]) -> some View {
         VStack(alignment:.leading,spacing:10) {
-            if let review = store.reviews[session.id] {
+            options
+            if own {OwnDiffView(store:store,session:session,revision:revision) {own = false}} else {changed(comments)}
+        }
+        .onChange(of:revision) {reread()}
+        .onChange(of:store.reviews[session.id]?.running) { _, running in
+            // Show the files the reviewer wrote about.
+            if editable && running == false {opened.formUnion(comments.filter { !$0.author.isEmpty }.map(\.path))}
+        }
+        .task(id:revision) {
+            let folder = session.folder
+            let list = await Task.detached(priority:.utility) {ReviewBase.list(folder)}.value
+            if !Task.isCancelled {branches = list}
+        }
+        .task(id:load) {
+            let request = load
+            loading = true
+            let folder = session.folder, since = wholeSession ? session.started:nil
+            let (result,found) = await Task.detached(priority:.userInitiated) {
+                let result = GitReader.read(folder,since:since,committedTo:request.branch,hideWhitespace:request.whitespace)
+                let files = (try? result.get().files) ?? []
+                return (result,Dictionary(files.map { ($0.path,LineMarks.marks($0.lines,limit:OpenFiles.shownLines)) }) { $1 })
+            }.value
+            guard !Task.isCancelled,request == load else {return}
+            let switched = loaded?.branch != request.branch || loaded?.whole != request.whole || loaded?.whitespace != request.whitespace
+            loaded = request;loading = false;snapshot = UUID()
+            switch result {
+            case .success(let value):
+                let all = store.expandDiffs
+                if switched || changes.files.isEmpty {opened = Set(OpenFiles.start(value.files,all:all).map { value.files[$0].path })}
+                else {opened = OpenFiles.again(value.files,opened:opened,known:Set(changes.files.map(\.path)),all:all)}
+                changes = value;marks = found;error = ""
+            case .failure(let failure): error = failure.message
+            }
+        }
+    }
+
+    private func changed(_ comments: [ChangeComment]) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            if !preview,let review = store.reviews[session.id] {
                 HStack(spacing:8) {
                     if review.running {ProgressView().controlSize(.mini)}
                     Text(review.running ? "\(review.agent.short) is reviewing. It can read files but not change them.":review.message).font(.system(size:12)).foregroundStyle(mint).fixedSize(horizontal:false,vertical:true)
@@ -347,11 +500,16 @@ struct ChangesView: View {
                     else {Glyph("xmark","Hide") {store.reviews[session.id] = nil}}
                 }.padding(.horizontal,10).padding(.vertical,6).surface(11)
             }
-            if !outcome.isEmpty {Text(outcome).font(.system(size:12)).foregroundStyle(refused ? amber:mint).fixedSize(horizontal:false,vertical:true)}
-            if !error.isEmpty {
+            if !preview && !outcome.isEmpty {Text(outcome).font(.system(size:12)).foregroundStyle(refused ? amber:mint).fixedSize(horizontal:false,vertical:true)}
+            if loading || loaded != load {
+                ProgressView("Reading changes…").frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if !error.isEmpty {
                 Text(error).foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else if changes.files.isEmpty {
-                Text(loading ? "Reading changes…":"No changes in this folder.").foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
+                VStack(spacing:8) {
+                    if preview {Text(summary).font(.caption)}
+                    Text(preview ? "No differences in this preview.":"No changes in this folder.")
+                }.foregroundStyle(muted).frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment:.leading,spacing:8) {
@@ -359,32 +517,25 @@ struct ChangesView: View {
                         ForEach(changes.files) { file($0,comments:comments) }
                     }.padding(.trailing,4)
                 }
-                footer(comments)
-            }
-        }
-        .onChange(of:store.reviews[session.id]?.running) { _, running in
-            // Show the files the reviewer wrote about.
-            if running == false {opened.formUnion(comments.filter { !$0.author.isEmpty }.map(\.path))}
-        }
-        .task(id:Load(session:session.id,whole:wholeSession,revision:revision,time:session.status == .working ? .distantPast:session.time)) {
-            loading = true
-            let folder = session.folder, since = wholeSession ? session.started:nil
-            let result = await Task.detached(priority:.userInitiated) {GitReader.read(folder,since:since)}.value
-            guard !Task.isCancelled else {return}
-            loading = false
-            switch result {
-            case .success(let value):
-                if changes.files.isEmpty {opened = Set(value.files.prefix(value.files.count > 6 ? 1:6).map(\.path))}
-                changes = value;error = ""
-            case .failure(let failure): error = failure.message
+                if editable {footer(comments)}
             }
         }
     }
 
+    /// Not every file could start open.
+    private var partly: Bool { store.expandDiffs && OpenFiles.start(changes.files,all:true).count < changes.files.count }
     private var summary: String {
         let count = changes.files.count
         let added = changes.files.reduce(0) { $0+$1.added }, removed = changes.files.reduce(0) { $0+$1.removed }
-        return "\(count) file"+(count == 1 ? "":"s")+", \(added) lines added, \(removed) removed. This is everything in the folder, including your own edits. Keep or undo each part, or click a line to comment."+(changes.truncated ? " The list is cut short because it is very large.":"")
+        var description = "\(count) file"+(count == 1 ? "":"s")+", \(added) line\(added == 1 ? "":"s") added, \(removed) removed."
+        if let range = changes.range,let tip = range.tip {
+            description += " Merge base \(range.base.prefix(10)) → HEAD \(tip.prefix(10)). Committed files only."
+        } else {description += " Includes your own edits."}
+        if hideWhitespace {description += " Whitespace hidden, including indentation."}
+        description += preview ? " Read-only preview.":" Keep or undo each part, or click a line to comment."
+        if changes.truncated {description += " The list is cut short because it is very large."}
+        if partly {description += " Some files start closed because there is so much to show."}
+        return description
     }
 
     private func choice(_ title: String,_ tab: ChangesTab) -> some View {
@@ -398,36 +549,36 @@ struct ChangesView: View {
 
     private func file(_ file: ChangedFile,comments: [ChangeComment]) -> some View {
         let open = opened.contains(file.path)
-        let own = comments.filter { $0.path == file.path }
+        let own = editable ? comments.filter { $0.path == file.path }:[]
         return VStack(alignment:.leading,spacing:0) {
             HStack(spacing:7) {
                 Button {if open {opened.remove(file.path)} else {opened.insert(file.path)}} label:{
-                    HStack(spacing:7) {
-                        Image(systemName:open ? "chevron.down":"chevron.right").font(.system(size:9,weight:.semibold)).foregroundStyle(muted).frame(width:10)
-                        Text(file.path).font(.system(size:12,weight:.medium)).lineLimit(1).truncationMode(.head)
-                        if file.state != .modified {Text(file.state.rawValue).font(.caption).foregroundStyle(muted)}
-                        Spacer(minLength:4)
-                        if file.added > 0 {Text("+\(file.added)").foregroundStyle(mint)}
-                        if file.removed > 0 {Text("−\(file.removed)").foregroundStyle(danger)}
-                    }.font(.system(size:11)).monospacedDigit().contentShape(Rectangle())
+                    ChangedFileRow(file:file,open:open)
                 }.buttonStyle(.plain).accessibilityLabel(file.path+(open ? ", expanded":", collapsed"))
-                Glyph("text.bubble","Comment on this file") {begin(Spot(path:file.path,index:nil))}
+                if editable {Glyph("text.bubble","Comment on this file") {begin(Spot(path:file.path,index:nil))}}
             }.padding(.leading,9).padding(.trailing,4).frame(height:34)
-            if spot == Spot(path:file.path,index:nil) {editor(file,nil)}
+            if editable && spot == Spot(path:file.path,index:nil) {editor(file,nil)}
             ForEach(own.filter { $0.line == nil && $0.code.isEmpty }) {note($0)}
             if open {
                 if !file.note.isEmpty {Text(file.note).font(.caption).foregroundStyle(muted).padding(.horizontal,12).padding(.bottom,8)}
                 LazyVStack(alignment:.leading,spacing:0) {
                     ForEach(file.blocks.filter { $0.start < Self.shownLines }) { block in
-                        let key = block.key, kept = keptBlocks.contains(key)
-                        bar(block,key:key,kept:kept)
+                        let key = block.key, kept = editable && keptBlocks.contains(key)
+                        if let gap = DiffGap.before(block,in:file),let range = changes.range {
+                            DiffGapView(gap:gap,folder:session.folder,file:file,range:range).id(snapshot)
+                        }
+                        if editable {bar(block,key:key,kept:kept)}
                         if !kept || shown.contains(key) {
                             ForEach(block.lines.indices.prefix(Self.shownLines-block.start),id:\.self) { offset in
                                 let line = block.lines[offset], index = block.start+offset
-                                DiffRow(line:line) {begin(Spot(path:file.path,index:index))}
-                                if spot == Spot(path:file.path,index:index) {editor(file,line)}
+                                if editable {DiffRow(line:line,mark:marks[file.path]?[index]) {begin(Spot(path:file.path,index:index))}}
+                                else {DiffRow(line:line,mark:marks[file.path]?[index])}
+                                if editable && spot == Spot(path:file.path,index:index) {editor(file,line)}
                                 ForEach(own.filter { ($0.line != nil || !$0.code.isEmpty) && $0.line == line.number && $0.code == line.text }) {note($0)}
                             }
+                        }
+                        if file.lines.count <= Self.shownLines,let gap = DiffGap.after(block,in:file),let range = changes.range {
+                            DiffGapView(gap:gap,folder:session.folder,file:file,range:range).id(snapshot)
                         }
                     }
                     if file.lines.count > Self.shownLines {
@@ -453,7 +604,7 @@ struct ChangesView: View {
             if undoing == block.id {ProgressView().controlSize(.mini)}
             else {
                 small(kept ? "Not yet":"Keep",mint) {if kept {store.keptBlocks[place]?.remove(key)} else {store.keptBlocks[place,default:[]].insert(key)}}
-                if !kept && block.state != .renamed {small("Undo",danger) {undo(block)}.disabled(!undoing.isEmpty || store.working(in:session.folder) != nil).help(store.working(in:session.folder) == nil ? "Return this part to how it was":"Wait until the agent in this folder is done")}
+                if !kept && block.state != .renamed {small("Undo",danger) {undo(block)}.disabled(!undoing.isEmpty || occupied).help(occupied ? "Wait until the agent in this folder is done":"Return this part to how it was")}
             }
         }.font(.system(size:11)).padding(.leading,38).padding(.trailing,8).frame(height:24)
     }
@@ -461,6 +612,7 @@ struct ChangesView: View {
         Button(action:action) {Text(title).font(.system(size:11,weight:.semibold)).foregroundStyle(color).padding(.horizontal,8).frame(height:19).background(color.opacity(0.13),in:RoundedRectangle(cornerRadius:6)).contentShape(Rectangle())}.buttonStyle(.plain)
     }
     private func undo(_ block: ChangeBlock) {
+        guard editable else {return}
         undoing = block.id;outcome = ""
         let folder = session.folder, since = wholeSession ? session.started:nil, id = session.id, agent = session.agent.rawValue
         Task {
@@ -469,7 +621,7 @@ struct ChangesView: View {
             outcome = failure?.message ?? "Undone. Your files from just before are at the top of the Undo list."
             revision += 1
             // The agent still remembers the lines that are now gone.
-            if failure == nil,session.agent.canReply,session.resumable,store.draft.isEmpty {
+            if failure == nil,session.agent.canReply,session.resumable,store.selected == id,store.draft.isEmpty {
                 store.draft = "I undid part of your change in "+(extra.map { $0+"/" } ?? "")+block.path+". Read the file again before you edit it."
             }
         }
@@ -512,13 +664,19 @@ struct ChangesView: View {
         let comments = comments.filter(\.included)
         let reviewers = Reviewer.agents.filter { store.installed.contains($0) }
         if comments.isEmpty,!reviewers.isEmpty,store.reviews[session.id]?.running != true {
-            HStack(spacing:8) {
-                Text("Second opinion").font(.system(size:12,weight:.medium))
-                Spacer()
-                // Another provider's agent comes first.
-                ForEach(reviewers.sorted { ($0 != session.agent ? 0:1) < ($1 != session.agent ? 0:1) }) { agent in
-                    Button("Review with \(agent.short)") {store.review(session,by:agent,files:changes.files)}.buttonStyle(Press())
+            let guide = store.reviewGuide(for:session.folder)
+            VStack(alignment:.leading,spacing:8) {
+                HStack(spacing:8) {
+                    Text("Second opinion").font(.system(size:12,weight:.medium))
+                    Glyph("text.badge.checkmark",guide.isEmpty ? "Say what a reviewer should look for":"Edit what a reviewer looks for",guide.isEmpty ? muted:mint) {guiding.toggle()}
+                    Spacer()
+                    // Another provider's agent comes first.
+                    ForEach(reviewers.sorted { ($0 != session.agent ? 0:1) < ($1 != session.agent ? 0:1) }) { agent in
+                        Button("Review with \(agent.short)") {store.review(session,by:agent,files:changes.files)}.buttonStyle(Press())
+                    }
                 }
+                if guiding {ReviewGuideEditor(store:store,folder:session.folder) {guiding = false}}
+                else if !guide.isEmpty {Text(verbatim:"Looks for: "+guide.replacingOccurrences(of:"\n",with:" ")).font(.caption).foregroundStyle(muted).lineLimit(1)}
             }.padding(10).surface(12)
         }
         if !comments.isEmpty {

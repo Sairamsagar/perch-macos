@@ -1,5 +1,63 @@
 # Changelog
 
+## 2.1.0
+
+The numbers refer to the [request list](Docs/REQUESTS.md).
+
+**Strip, panel and displays**
+
+- The strip shows the four agents you use most beside a MacBook camera too, two on each side, each with its own tightest limit. It is wider than before and may cover some menu bar items. Turn the row off in Settings to get the small strip back. (101)
+- ⌥⌘U in the panel switches the strip between your plans, then back to Automatic. (65)
+- Choose a larger or smaller panel for each external display. (64, 93)
+- Show an icon in the menu bar. With it, you can hide the strip on every display. (92)
+- Open the whole panel by resting on the strip, and choose whether approvals and questions open it by themselves. (94, 95)
+- Choose how long the panel stays open after an agent finishes. (54)
+- **Session windows** follow up to four sessions in small floating windows, where you can also reply. (100)
+
+**Drafts and messages**
+
+- Quindeo keeps an unsent reply for each chat, also after a restart. (55)
+- Edit queued messages and change their order. (51)
+- Return can send a message, with Shift-Return for a new line. Spelling can be checked while you write. Both are off until you turn them on. (84, 87)
+- Save up to nine models with an effort and pick one with ⌃1 to ⌃9. (85)
+- **Ask on the side** opens a second chat for a question and changes no files. (88)
+- Copy a plan or start it in a new chat. (99)
+
+**Reading**
+
+- Jump between your own messages, bookmark any message, and keep your place while an agent writes. (59, 66, 70)
+- Choose the text size of replies, show them as raw text, and read right-to-left languages in the right direction. (67, 82, 86)
+- Comment on parts of a reply, then add all comments to one message. (83)
+- Open every step in Activity at once, see helpers of helpers as a tree, and see roughly what fills a chat's context. (68, 78, 90)
+
+**Sessions and projects**
+
+- Mark a reply unread, tag sessions, and show only recent activity. (52, 56, 63)
+- Archive sessions yourself or after 7 to 90 quiet days. Archiving only hides them. (72, 73)
+- Give a project a color, see the branch of each session, and put pinned sessions in order. (71, 76, 91)
+- Move through sessions with the arrow keys and open one with Return. (62)
+- **Find the moved folder** takes a project's settings to its new place. Quindeo asks again whether you trust it. (74)
+- Save token use for the chosen days and agent as JSON. (53)
+
+**Changes and separate copies**
+
+- Review only committed changes, show more lines around a change, hide changes in spacing, and see the changed words in a line. (58, 60, 61, 81)
+- Open every changed file at once, and see changes in several repositories. (69, 89)
+- Show the diff that a command of your own prints. It runs only when you pick it, in a folder you trust. (80)
+- Tell a second reviewer what to look for in each project. (79)
+- Start a separate copy from any local branch, start a chat in an existing worktree, and choose what new branches start with. (57, 75, 77)
+
+**Terminals and other computers**
+
+- Choose the terminal that continues a session, and go straight to a tmux pane. (96, 97)
+- Open a port of another computer on this Mac only. Nothing starts by itself. (98)
+
+**Fixes**
+
+- Reviewing a paused message, using a message again or undoing changes no longer replaces a reply you had started.
+- Phone access says when a file of the phone page is missing, instead of serving a blank page. Quindeo reads those files only from its own app.
+- The web demo picks its pictures from a fixed list.
+
 ## 2.0.0
 
 - Perch is now called **Quindeo**, after *quinde*, an Andean word for hummingbird. Entries for older versions use the new name too. The first start copies your chats, settings and provider tools from Perch and leaves the originals alone. `perch://` links and settings files saved by Perch still work. See [Moving from Perch](BUILDING.md#moving-from-perch).

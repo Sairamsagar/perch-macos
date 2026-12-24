@@ -34,6 +34,10 @@ These choices came from public issues in other notch apps, checked December 22, 
 | A companion that shows status | [Claude Code #45596](https://github.com/anthropics/claude-code/issues/45596) | Companion moods |
 | Stay quiet when only a subagent finishes | [Vibe Notch #36](https://github.com/farouqaldori/vibe-notch/issues/36), [Vibe Island #223](https://github.com/vibeislandapp/vibe-island/issues/223) | Parent session reports |
 
+## Numbered feature requests
+
+The [request tracker](REQUESTS.md) preserves the original 50 updates, and documents local prototypes 51–101 with source links.
+
 ## Candidates for the next round
 
 - Azure Boards work items as a starting point for a chat.

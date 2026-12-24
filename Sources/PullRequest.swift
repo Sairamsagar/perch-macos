@@ -330,7 +330,7 @@ struct PullRequestView: View {
                 if details.isEmpty {details = issue.closing}
             }
             if title.isEmpty {title = String(session.title.split(whereSeparator:\.isNewline).first?.prefix(72) ?? "")}
-            if branch.isEmpty {branch = "quindeo/"+Workspaces.slug(title)}
+            if branch.isEmpty {branch = store.branchPrefix+Workspaces.slug(title)}
         case .failure(let failure): message = failure.message;failed = true
         }
         pull = result.1

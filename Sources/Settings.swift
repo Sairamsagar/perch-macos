@@ -38,7 +38,20 @@ struct SettingsView:View {
                 }
                 HStack {Text("Show recent sessions from local agent logs");Spacer();Toggle("Show recent sessions from local agent logs",isOn:$store.watch).labelsHidden()}
                 HStack {Text("Expand when a session finishes");Spacer();Toggle("Expand when a session finishes",isOn:$store.alerts).labelsHidden()}
+                if store.alerts {
+                    HStack {
+                        Text("Keep the panel open")
+                        Spacer()
+                        Picker("Keep the panel open after a session finishes",selection:$store.completionDuration) {
+                            ForEach(CompletionDuration.allCases,id:\.self) { Text($0.label).tag($0) }
+                        }.labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                }
+                PanelSettings(store:store)
                 SoundSettings(store:store)
+                Divider()
+                ReadingSettings(store:store)
+                Divider()
                 HStack {
                     Text("Show plan usage in the strip")
                     Spacer()
@@ -49,14 +62,14 @@ struct SettingsView:View {
                         Button("Off") {store.stripUsage = "off"}
                     } label: {
                         HStack(spacing:6) {
-                            Text((store.stripUsage == "off" ? "Off":store.planSources.first { $0.key == store.stripUsage }?.fullTitle ?? "Automatic").shortened(28)).lineLimit(1)
+                            Text(store.stripSelectionTitle.shortened(28)).lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Plan usage in the strip")
                 }
-                HStack {Text("Show your four most used agents on external displays");Spacer();Toggle("Show your four most used agents on external displays",isOn:$store.showTopAgents).labelsHidden()}
+                HStack {Text("Show your four most used agents in the strip");Spacer();Toggle("Show your four most used agents in the strip",isOn:$store.showTopAgents).labelsHidden()}
                 HStack {Text("Usage layout, also used in the strip");Spacer();DesignMenu(store:store)}
-                Text("Automatic follows the working agent, or the limit closest to running out.").font(.caption).foregroundStyle(muted)
+                Text("Automatic shows the four agents you used most lately. With those off, it follows the working agent, or the limit closest to running out. Press ⌥⌘U in the panel to cycle available plans. Selecting one replaces the four agents until you return to Automatic.").font(.caption).foregroundStyle(muted)
                 AlertSetting(store:store)
                 HStack {Text("Continue stopped work after a limit resets");Spacer();Toggle("Continue stopped work after a limit resets",isOn:$store.autoContinue).labelsHidden()}
                 Text("Sends “Continue where you left off.” once to each session that a plan limit stopped. It uses your plan while you’re away. Requests still wait for you.")
@@ -66,6 +79,8 @@ struct SettingsView:View {
                 TrustSetting(store:store)
                 RestoreSetting(store:store)
                 WorkspaceSetting()
+                ProjectSettings(store:store)
+                TerminalSetting(store:store)
                 HStack {Text("Check plan usage every 10 minutes");Spacer();Toggle("Check plan usage every 10 minutes",isOn:$store.trackPlans).labelsHidden()}
                 HStack {Text("Keep images viewed by connected agents");Spacer();Toggle("Keep images viewed by connected agents",isOn:Binding(get:{store.local.keepImages},set:store.keepScreenshots)).labelsHidden()}
                 Text("Turning this off deletes Quindeo’s saved copies of viewed images. Photos sent directly stay in Inbox.").font(.caption).foregroundStyle(muted)
@@ -80,6 +95,7 @@ struct SettingsView:View {
                 }
                 Divider()
                 MachinesView(store:store)
+                ForwardsView(store:store)
                 Divider()
                 PhoneSettings(store:store)
                 Divider()
@@ -308,6 +324,15 @@ private struct DisplaySettings:View {
                     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
                         .accessibilityLabel(choice.label+" on "+display.name)
                 }
+            }
+            if display.movable {
+                HStack {
+                    Text("Panel size")
+                    Spacer()
+                    Picker("Panel size on "+display.name,selection:$store.displayPreferences[display.key].size) {
+                        ForEach(PanelSize.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                }.help("Larger has more room for reading and stays clear of the menu bar and Dock. Smaller covers less of what is behind it.")
             }
             if display.movable && !others.isEmpty {
                 Button("Use on every display without a notch") {

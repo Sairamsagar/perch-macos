@@ -49,7 +49,7 @@ struct NextSteps {
                 detail:turn.automatic ? Self.line(turn.session.project,"Stopped at a plan limit",turn.at.map { $0 > now ? "resets "+PlanReader.moment($0,now:now):"it has reset" } ?? ""):Self.line(turn.session.project,"“"+turn.text+"”",name.isEmpty ? "":"for “\(name)”"),action:"Review"))
         }
         let paused = Set(held.map(\.session.id))
-        let day = Calendar.current.startOfDay(for:now)
+        let day = Calendar.current.startOfDay(for:now), archived = store.archivedIDs(at:now)
         for session in store.sessions {
             // A subagent reports to its parent, which is still working.
             guard session.parent.isEmpty else {continue}
@@ -60,7 +60,8 @@ struct NextSteps {
             // A finished test or throwaway stays in Sessions. Anything that failed still shows here.
             let throwaway = Cleanup.temporary(session.folder)
             if session.phase == .finished && !throwaway && session.time >= day {finishedToday += 1}
-            guard now.timeIntervalSince(session.time) < Self.window, !paused.contains(session.id),
+            let reminded = store.notes(session).reminder
+            guard reminded || now.timeIntervalSince(session.time) < Self.window, !archived.contains(session.id), !paused.contains(session.id),
                   !blocked.contains(session.id), !store.reviewed(session) else {continue}
             if store.stoppedAtLimit(session,now:now) {
                 let opens = store.opens(session,now:now)
@@ -75,7 +76,7 @@ struct NextSteps {
             } else if session.phase == .failed {
                 steps.append(NextStep(kind:.failed,target:.session(session.id),agent:session.agent,
                     title:"Check a failed run",detail:Self.line(session.project,session.summary),action:"Open",time:session.time))
-            } else if session.phase == .finished && !throwaway {
+            } else if session.phase == .finished && (!throwaway || reminded) {
                 steps.append(NextStep(kind:.reply,target:.session(session.id),agent:session.agent,
                     title:"Read the reply in \(session.project)",detail:Self.line(session.summary),action:"Open",time:session.time))
             }
@@ -124,7 +125,14 @@ extension Store {
         // Older entries can no longer appear in Next.
         var seen = (local.reviewed ?? [:]).filter { $0.value > cutoff }
         for session in sessions {seen[session.id] = max(session.time,seen[session.id] ?? .distantPast)}
-        guard seen != local.reviewed else {return}
+        var cleared = false
+        for session in sessions where notes(session).reminder {
+            var entry = notes(session)
+            entry.reminder = false
+            local.sessionNotes?[session.id] = entry.empty ? nil:entry
+            cleared = true
+        }
+        guard cleared || seen != local.reviewed else {return}
         local.reviewed = seen
         local.save()
     }
@@ -163,18 +171,23 @@ extension Store {
 
     /// Return a paused message to the editor. Sending stays the user's step.
     func review(_ turn: Turn) {
-        if sessions.contains(where:{ $0.id == turn.session.id }) {
+        // One whose project moved may not take messages any more.
+        if sessions.contains(where:{ $0.id == turn.session.id && ($0.resumable || movedFrom[$0.id] == nil) }) {
             selected = turn.session.id
             screen = .detail
         } else {
-            // The session is gone. Keep the text in a new chat for that project.
+            // The session can't take it. Keep the text in a new chat for that project.
             startNew(turn.session.agent)
             if let remote = Remote.split(turn.session.folder) {
                 if machines.contains(where:{ $0.host == remote.host }) {choose(machine:remote.host);agent = turn.session.agent;remoteFolder = remote.path}
             } else {folder = turn.session.folder}
         }
-        draft = turn.text
-        attachment = turn.image
+        // The session may already hold a draft. Two images can't share one message, so leave the paused one in place.
+        if let image = turn.image,let attachment,image != attachment {
+            notice = "Send or clear the draft here first. The paused message is still in Inbox.";return
+        }
+        if draft != turn.text {insert(turn.text)}
+        attachment = turn.image ?? attachment
         local.queue.removeAll { $0.id == turn.id }
         local.save()
     }

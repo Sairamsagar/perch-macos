@@ -37,6 +37,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
 
 @Observable final class Store {
     var local = LocalStateFile.read()
+    // Unsaved follow-up edits survive switching views, but never go to disk.
+    var queueDrafts = [UUID:String]()
     var external = [String:Session]()
     let servers = Servers()
     let sim = Simulator()
@@ -44,7 +46,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         willSet { if page != newValue {resignEditor()} }
     }
     private func resignEditor() {
-        if let window = NSApp?.keyWindow,window.firstResponder is NSTextView {
+        if let window = NSApp?.keyWindow,window.firstResponder is NSTextView,!(window is PopOutWindow) {
             window.makeFirstResponder(nil)
         }
     }
@@ -60,6 +62,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var installed:Dictionary<Agent,String>.Keys {providerPaths.keys}
     var focusedAgent:Agent?
     var providerFilter:Agent?
+    var tagFilter: String?
+    var activityRange = ActivityRange.all
     var query = ""
     var peekEnabled = !UserDefaults.standard.bool(forKey:"disablePeek") {
         didSet {UserDefaults.standard.set(!peekEnabled,forKey:"disablePeek")}
@@ -113,7 +117,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var signIns = [String:Bool]()
     @ObservationIgnored var planTimer: Timer?
     @ObservationIgnored var limitTimer: Timer?
-    /// The agents used most lately, for the strip on displays without a camera.
+    /// The agents used most lately, for the strip.
     var topAgents = [Agent]()
     @ObservationIgnored var tracedUse = [(Agent,Date)]()
     @ObservationIgnored var tracedAt = Date.distantPast
@@ -171,8 +175,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var restorePoints = RestorePoints.enabled {didSet {RestorePoints.enabled = restorePoints}}
     /// New chats work in a copy of the project.
     var separate = UserDefaults.standard.bool(forKey:"separateChats") {
-        didSet {UserDefaults.standard.set(separate,forKey:"separateChats")}
+        didSet {if !separate {copyBranch = nil};UserDefaults.standard.set(separate,forKey:"separateChats")}
     }
+    var copyBranch: CopyBranch?
     var workspaceName = ""
     var preparing = false
     var checkRuns = [String:CheckRun]()
@@ -216,6 +221,66 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         didSet {UserDefaults.standard.set(keepAwake,forKey:"keepAwake");updateAwake()}
     }
     @ObservationIgnored let awake = Awake()
+    // Requests 66 to 100. Settings first, then what lasts only while Quindeo runs.
+    /// Points for replies and messages. The rest of the panel keeps its size.
+    var readingSize = Reading.size(UserDefaults.standard.object(forKey:"readingSize") as? Double ?? Reading.standard) {
+        didSet {UserDefaults.standard.set(readingSize,forKey:"readingSize")}
+    }
+    /// Replies as the agent wrote them, with every Markdown sign.
+    var rawReplies = UserDefaults.standard.bool(forKey:"rawReplies") {
+        didSet {UserDefaults.standard.set(rawReplies,forKey:"rawReplies")}
+    }
+    /// Every step in Activity starts open.
+    var expandSteps = UserDefaults.standard.bool(forKey:"expandSteps") {
+        didSet {UserDefaults.standard.set(expandSteps,forKey:"expandSteps")}
+    }
+    /// Every file in Changes starts open.
+    var expandDiffs = UserDefaults.standard.bool(forKey:"expandDiffs") {
+        didSet {UserDefaults.standard.set(expandDiffs,forKey:"expandDiffs")}
+    }
+    /// Conversation and Activity scroll to what is new.
+    var followReplies = !UserDefaults.standard.bool(forKey:"stayPut") {
+        didSet {UserDefaults.standard.set(!followReplies,forKey:"stayPut")}
+    }
+    /// Return sends, and Shift-Return starts a line. Off means Command-Return sends.
+    var returnSends = UserDefaults.standard.bool(forKey:"returnSends") {
+        didSet {UserDefaults.standard.set(returnSends,forKey:"returnSends")}
+    }
+    /// Red lines under misspelled words while writing.
+    var checkSpelling = UserDefaults.standard.bool(forKey:"checkSpelling") {
+        didSet {UserDefaults.standard.set(checkSpelling,forKey:"checkSpelling")}
+    }
+    /// An approval opens the panel by itself.
+    var expandForApprovals = !UserDefaults.standard.bool(forKey:"quietApprovals") {
+        didSet {UserDefaults.standard.set(!expandForApprovals,forKey:"quietApprovals")}
+    }
+    /// A question from an agent opens the panel by itself.
+    var expandForQuestions = !UserDefaults.standard.bool(forKey:"quietQuestions") {
+        didSet {UserDefaults.standard.set(!expandForQuestions,forKey:"quietQuestions")}
+    }
+    /// Resting on the strip opens the whole panel instead of the preview.
+    var hoverOpens = UserDefaults.standard.bool(forKey:"hoverOpens") {
+        didSet {UserDefaults.standard.set(hoverOpens,forKey:"hoverOpens")}
+    }
+    /// An icon in the menu bar opens Quindeo too.
+    var menuBarIcon = UserDefaults.standard.bool(forKey:"menuBarIcon") {
+        didSet {UserDefaults.standard.set(menuBarIcon,forKey:"menuBarIcon");displaysChanged()}
+    }
+    /// Days without activity before a session moves to the archive. Zero never does.
+    var archiveDays = max(0,UserDefaults.standard.integer(forKey:"archiveDays")) {
+        didSet {UserDefaults.standard.set(archiveDays,forKey:"archiveDays")}
+    }
+    /// What a new separate copy's branch starts with.
+    var branchPrefix = UserDefaults.standard.string(forKey:"branchPrefix") ?? BranchPrefix.standard {
+        didSet {UserDefaults.standard.set(branchPrefix,forKey:"branchPrefix")}
+    }
+    /// The app that opens a resume command. Empty copies it instead.
+    var resumeTerminal = UserDefaults.standard.string(forKey:"resumeTerminal") ?? "" {
+        didSet {UserDefaults.standard.set(resumeTerminal,forKey:"resumeTerminal")}
+    }
+    var showArchived = false
+    /// Notes on parts of a reply, by session, until they are added to a message.
+    var replyNotes = [String:[ReplyNote]]()
     var useCompanion = UserDefaults.standard.bool(forKey:"useCompanion") {
         didSet {UserDefaults.standard.set(useCompanion,forKey:"useCompanion")}
     }
@@ -251,6 +316,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func navigate(_ target:Page) {
         if screen != .home {goHome()}
         if providerFilter != nil {providerFilter = nil}
+        tagFilter = nil
+        if activityRange != .all {activityRange = .all}
+        if showArchived {showArchived = false}
         if !query.isEmpty {query = ""}
         if projectFilter != nil {projectFilter = nil}
         if !notice.isEmpty {notice = ""}
@@ -266,18 +334,30 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var screen = Screen.home {
         willSet { if screen != newValue {resignEditor()} }
     }
-    var sessions = [Session]()
+    var sessions = [Session]() {
+        didSet {
+            if !selected.isEmpty,let current {changeDraft(to:ReplyDraft.Key(current))}
+        }
+    }
     var requests = [Request]()
     var listeners = [Listener]()
-    var selected = "" {didSet {if selected != oldValue && !oldValue.isEmpty {detailTab = .latest}}}
+    var selected = "" {
+        didSet {
+            guard selected != oldValue else {return}
+            if !oldValue.isEmpty {detailTab = .latest}
+            changeDraft(to:current.map(ReplyDraft.Key.init))
+        }
+    }
     var detailTab = DetailTab.latest
     /// Agents that get the same new task. Empty for a normal chat.
     var rivals = [Agent]()
     var contestID: UUID?
-    var folder = ""
+    var folder = "" {didSet {if folder != oldValue {copyBranch = nil}}}
     var agent = Agent.codex
-    var draft = ""
-    var attachment: URL?
+    @ObservationIgnored var draftWrite: DispatchWorkItem?
+    var draftOwner: ReplyDraft.Key?
+    var draft = "" {didSet {if draft != oldValue {draftChanged()}}}
+    var attachment: URL? {didSet {if attachment != oldValue {draftChanged()}}}
     var pinned = false
     var notice = ""
     var scanning = true
@@ -288,6 +368,9 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var after: NSImage?
     var bird = UserDefaults.standard.integer(forKey:"bird") { didSet { UserDefaults.standard.set(bird,forKey:"bird") } }
     var alerts = !UserDefaults.standard.bool(forKey:"muted") { didSet { UserDefaults.standard.set(!alerts,forKey:"muted") } }
+    var completionDuration = CompletionDuration(rawValue: UserDefaults.standard.object(forKey:"completionDuration") as? Int ?? 7) ?? .seven {
+        didSet { UserDefaults.standard.set(completionDuration.rawValue,forKey:"completionDuration") }
+    }
     var watch = !UserDefaults.standard.bool(forKey:"hideHistory") {
         didSet {
             guard watch != oldValue else { return }
@@ -335,6 +418,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     var quitting = false
     let history = History()
     var disk = [Session]()
+    /// The folder each log names, for sessions whose project moved.
+    var movedFrom = [String:String]()
     var owned = [UUID:Session]()
     var runs = [UUID:Run]()
     let queue = DispatchQueue(label:"quindeo.history",qos:.utility)
@@ -362,6 +447,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     func monitor() {
         ready = Bridge.listenForRequests(ask:ask,expired:remove,event:receive,report:usageReport)
         monitoring = true
+        Terminals.sweep(olderThan:0)
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName:NSWorkspace.didWakeNotification, object:nil, queue:.main
         ) { [weak self] _ in
@@ -471,7 +557,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
                 let first = usageLoaded == nil
                 loadingUsage = false
                 usageLoaded = .now
-                if rows != usageRows {usageRows = rows}
+                let counted = placed(rows)
+                if counted != usageRows {usageRows = counted}
                 if subagents != subagentCosts {subagentCosts = subagents;merge()}
                 checkBudgets()
                 if first && monitoring {runDueJobs();startTasks()}
@@ -562,7 +649,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             if requests.contains(where:{$0.sessionID == s.id}) {return 0}
             switch s.status {case .working:return 1;case .finished,.failed:return 2;default:return 3}
         }
-        let ranked = all.values.map{ (rank($0),$0) }.sorted {
+        let ranked = placed(Array(all.values)).map{ (rank($0),$0) }.sorted {
             if $0.0 != $1.0 {return $0.0 < $1.0}
             if $0.1.time == $1.1.time {return $0.1.id < $1.1.id}
             return $0.1.time > $1.1.time
@@ -584,6 +671,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         merge()
         phone.asked(request)
         call(for:request)
+        guard expands(for:request) else {return}
         if screen == .home || screen == .detail && draft.isEmpty { screen = .approval }
         show(false)
     }
@@ -592,6 +680,7 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if requests.isEmpty && screen == .approval { screen = current == nil ? .home : .detail }
     }
     func goHome() {
+        copyBranch = nil
         screen = .home;selected = "";draft = "";attachment = nil;notice = ""
         pickingIssue = false;chosenIssue = nil;continuing = nil;jobDraft = nil;editingTask = nil
         also = [];planFirst = false;fork = nil;rivals = [];linked = nil;suggested = []
@@ -614,12 +703,14 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
         if folder.isEmpty { folder = UserDefaults.standard.string(forKey:"project") ?? "" }
     }
     func send() {
+        guard !missingDraftImage else {notice = "Remove or replace the missing image.";return}
         let old = screen == .detail ? current : nil
         let project = old?.folder ?? folder, kind = old?.agent ?? agent
         let text = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !text.isEmpty else {return}
         if old == nil,let machine {startRemote(kind,machine,remoteFolder,text);return}
         guard !project.isEmpty else {return}
+        if let old,let place = untrusted(old) {trusting(place) { [weak self] in self?.send() };return}
         guard kind.images || attachment == nil else {notice = "Remove the image for this CLI.";return}
         if let old,old.phase == .working {
             local.queue.append(Turn(session:old,text:text,image:attachment))
@@ -631,14 +722,14 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
             launch(kind,project,text,attachment,nil,foreground:true,options:composed,fork:fork);return
         }
         if old == nil && rivals.count > 1 {startContest(text);return}
-        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,options:composed);return}
+        if old == nil && separate && continuing == nil {startSeparate(kind,project,text,attachment,name:workspaceName.trimmingCharacters(in:.whitespaces).isEmpty ? text:workspaceName,from:copyBranch,options:composed);return}
         launch(kind,project,text,attachment,old,foreground:true,options:old.map(nextOptions) ?? composed)
     }
     @discardableResult func launch(_ kind:Agent,_ project:String,_ text:String,_ image:URL?,_ old:Session?,foreground:Bool,correction:Bool = false,options:ChatOptions? = nil,fork:Fork? = nil) -> Run? {
         let host = Remote.split(project)?.host
         guard host != nil || FileManager.default.fileExists(atPath: project) else { notice = "This folder is no longer available."; return nil }
-        // Every way in asks before this. A follow-up continues a chat that already ran here.
-        guard old != nil || trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
+        // Every way in asks before this. A follow-up continues a chat that already ran here, unless its project moved.
+        guard old.map({ untrusted($0) == nil }) ?? trusts(project) else {notice = "Trust this folder before you start a chat in it.";return nil}
         let options = options ?? old.map { self.options(for:$0.id) } ?? usualOptions(kind) ?? ChatOptions()
         let more = host == nil ? options.also ?? []:[]
         guard old != nil || more.allSatisfy(trusts) else {notice = "Trust every folder before you start a chat in it.";return nil}
@@ -712,6 +803,8 @@ enum Screen { case home, settings, composer, detail, approval, provider, changes
     }
     var active: Run? { runs.values.first { $0.session.id == selected } }
     func stopAll() {
+        flushDraft()
+        stopForwards()
         quitting = true
         awake.set(false)
         historyEvents = nil

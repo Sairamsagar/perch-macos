@@ -73,6 +73,17 @@ enum AgentWindow {
         /// An editor that focuses the window of an open folder.
         case editor(app: URL,folder: String)
         case app(URL)
+        /// A tmux pane, and the terminal that shows its session. Nil when none does.
+        indirect case tmux(Tmux.Place,shown: Target?)
+
+        /// The app to open when the exact window isn't clear.
+        var app: URL? {
+            switch self {
+            case .link: return nil
+            case .terminal(_,let app,_),.editor(let app,_),.app(let app): return app
+            case .tmux(_,let shown): return shown?.app
+            }
+        }
     }
     struct Host: Equatable {
         let bundle: String
@@ -99,19 +110,14 @@ enum AgentWindow {
     static func find(_ session: Session,base: String = home) -> Target? {
         var found = [Target]()
         for pid in processes(session,base:base) {
-            guard let process = RunningProcess(pid),let host = host(of:process) else {continue}
-            let target = target(for:session,host:host,tty:process.tty)
+            guard let process = RunningProcess(pid),
+                  let target = host(of:process).map({ target(for:session,host:$0,tty:process.tty) }) ?? Tmux.target(session,process) else {continue}
             if !found.contains(target) {found.append(target)}
         }
         if found.count == 1 {return found[0]}
         if found.count > 1 {
             // Several agents share this folder. Go as far as they agree.
-            let apps = Set(found.map { target -> URL? in
-                switch target {
-                case .link: return nil
-                case .terminal(_,let app,_),.editor(let app,_),.app(let app): return app
-                }
-            })
+            let apps = Set(found.map(\.app))
             if apps.count == 1,let app = apps.first ?? nil {return .app(app)}
             return nil
         }
@@ -276,6 +282,8 @@ extension Store {
                 self.jumping = false
                 guard let target else {
                     if session.resumable && session.agent.canReply && !session.handoff.isEmpty {
+                        // An agent that still works somewhere must not be started twice.
+                        if !self.resumeTerminal.isEmpty,session.phase != .working {return self.resumeInTerminal(session)}
                         self.copy(session.handoff)
                         self.notice = "No open window found. Copied the resume command."
                     } else {self.notice = "No open window found for this session"}
@@ -287,6 +295,12 @@ extension Store {
     }
 
     private func focus(_ target: AgentWindow.Target) {
+        if case .tmux(let place,nil) = target {
+            DispatchQueue.global(qos:.userInitiated).async {Tmux.select(place)}
+            copy(place.attach)
+            notice = "No terminal shows its tmux session “\(place.pane.name.shortened(30))”. Copied the command to attach."
+            return
+        }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         if !pinned {hide()}
@@ -295,6 +309,11 @@ extension Store {
         case .editor(let app,let folder):
             NSWorkspace.shared.open([URL(fileURLWithPath:folder)],withApplicationAt:app,configuration:configuration)
         case .app(let app): NSWorkspace.shared.openApplication(at:app,configuration:configuration)
+        case .tmux(let place,let shown):
+            DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                Tmux.select(place)
+                DispatchQueue.main.async {if let shown {self?.focus(shown)}}
+            }
         case .terminal(let bundle,let app,let tty):
             DispatchQueue.global(qos:.userInitiated).async {
                 if !AgentWindow.selectTab(bundle,tty) {

@@ -8,7 +8,7 @@ struct PeekLayout {
     let radius:CGFloat = 22
     var wing:CGFloat {(frame.width-gap)/2 - shoulder}
     init(_ compact:NotchLayout) {
-        let s = compact.screen
+        let s = compact.usable
         crown = compact.crown
         gap = compact.gap
         shoulder = compact.attached ? 11:0
@@ -189,6 +189,6 @@ struct Peek:View {
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .accessibilityElement(children:.ignore)
         .accessibilityLabel("\(summary.title), \(summary.detail). Open Quindeo")
-        .accessibilityAddTraits(.isButton).accessibilityAction {store.show(true)}
+        .accessibilityAddTraits(.isButton).accessibilityAction {store.raiseRequest();store.show(true)}
     }
 }

@@ -92,6 +92,8 @@ final class PanelMotion {
     var settled:Bool {current == .open}
     /// Called when the panel has finished shrinking back to the strip.
     var collapsed:()->Void = {}
+    /// Opens the whole panel after a hover, if the user wants that. False shows the preview.
+    var hovered:()->Bool = {false}
 
     private let window:NSPanel
     private let reduceMotion:()->Bool
@@ -147,6 +149,7 @@ final class PanelMotion {
         hover.enterDelay = { [weak store] in store?.hoverDelay ?? 0.5 }
         hover.changed = { [weak self] show in
             guard let self,self.destination != .open else {return}
+            if show,self.hovered() {return}
             self.transition(show ? .peek:.compact,animated:true)
         }
         viewport.track = { [weak self] in

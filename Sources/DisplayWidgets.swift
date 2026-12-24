@@ -25,10 +25,10 @@ struct DisplayPlacement: Equatable {
         return CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay ? id:nil
     }
 
-    init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: CGFloat = 0) {
+    init?(screen: NSScreen, key: String = "", preference: DisplayPreference = DisplayPreference(), wide: Bool = false, row: StripRow = .none) {
         guard let id = Self.identifier(screen) else {return nil}
-        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row),
-                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row),
+        self.init(id:id,compact:NotchLayout(on:screen,expanded:false,anchor:preference.anchor,wide:wide,row:row,size:preference.size),
+                  expanded:NotchLayout(on:screen,expanded:true,anchor:preference.anchor,wide:wide,row:row,size:preference.size),
                   key:key,visibility:preference.visibility)
     }
 
@@ -36,6 +36,29 @@ struct DisplayPlacement: Equatable {
         displays.first { $0.compact.screen.contains(point) } ??
         displays.first { $0.compact.attached } ??
         displays.first
+    }
+
+    /// The displays that need a widget. With the menu bar icon, even a hidden one can open the panel.
+    /// Without it one strip always stays, so unplugging a display never leaves Quindeo unreachable.
+    static func kept(_ displays: [Self], icon: Bool) -> [Self] {
+        let shown = displays.filter { $0.visibility != .hidden }
+        return icon ? displays:shown.isEmpty ? Array(displays.prefix(1)):shown
+    }
+
+    /// Whether the strip is on screen while its panel is closed.
+    func resting(icon: Bool, activity: Bool) -> Bool {
+        switch visibility {
+        case .always: return true
+        case .active: return activity
+        case .hidden: return !icon
+        }
+    }
+
+    /// Where the panel opens. A hidden strip gives way to a visible one, unless the user clicked the icon
+    /// on that display or every strip is hidden.
+    static func target(in displays: [Self], at point: CGPoint, clicked: Bool = false) -> Self? {
+        let shown = displays.filter { $0.visibility != .hidden }
+        return preferred(in:clicked || shown.isEmpty ? displays:shown,at:point)
     }
 }
 
@@ -70,7 +93,7 @@ final class DisplayWidget {
     /// Move the strip with the pointer, kept inside its own display. It catches
     /// on the original spot so that a user can put it back exactly.
     func drag(to origin: CGPoint) {
-        let layout = placement.compact, room = NotchLayout.roaming(layout.screen), size = layout.frame.size
+        let layout = placement.compact, room = NotchLayout.roaming(layout.usable), size = layout.frame.size
         var target = CGPoint(x:max(room.minX,min(room.maxX-size.width,origin.x)).rounded(),
                              y:max(room.minY,min(room.maxY-size.height,origin.y)).rounded())
         if hypot(target.x-layout.home.minX,target.y-layout.home.minY) < 14 {target = layout.home.origin}
@@ -79,7 +102,7 @@ final class DisplayWidget {
 
     var draggedAnchor: StripAnchor? {
         window.frame.origin == placement.compact.home.origin ? nil :
-            NotchLayout.anchor(for:window.frame,in:placement.compact.screen)
+            NotchLayout.anchor(for:window.frame,in:placement.compact.usable)
     }
 
     func relinquishFocus() {

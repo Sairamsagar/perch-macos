@@ -157,6 +157,9 @@ struct Panel:View {
                 }
                 Heading(title:title)
                 if !store.notice.isEmpty {Text(store.notice).lineLimit(2).foregroundStyle(mint).font(.caption).help(store.notice)}
+                if store.screen == .detail,let session = store.current {
+                    Glyph("macwindow.on.rectangle","Follow this session in its own window") {PopOuts.shared.open(session,store)}
+                }
                 if store.screen == .settings {
                     Button("Quit Quindeo"){NSApp.terminate(nil)}.buttonStyle(Press())
                 }

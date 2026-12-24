@@ -91,11 +91,11 @@ struct Crown:View {
         switch mood {
         case .waiting:
             Image(systemName:"bell.fill").foregroundStyle(amber)
-            Text("\(min(99,store.requests.count))").fontWeight(.bold)
+            Text("\(min(99,store.requests.count))").fontWeight(.bold).fixedSize()
         case .finished: Image(systemName:"checkmark").fontWeight(.bold).foregroundStyle(mint)
         case .working:
             ActivityBars()
-            Text("\(min(99,store.busy))").fontWeight(.semibold)
+            Text("\(min(99,store.busy))").fontWeight(.semibold).fixedSize()
         case .failed: Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(danger)
         case .idle,.resting: Image(systemName:"chevron.down").fontWeight(.semibold).foregroundStyle(muted)
         }
@@ -109,12 +109,29 @@ struct Crown:View {
                 else if !layout.expanded, let agent = store.requests.first?.agent ?? store.sessions.first(where:{$0.status == .working})?.agent {
                     AgentIcon(agent:agent,size:min(19,layout.crown-7),tile:false)
                 } else {Mark(size:min(layout.crown-5,layout.expanded ? 24:22))}
-                if !layout.expanded && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
+                if !layout.expanded && layout.split == 0 && (limit != nil || layout.row > 0) && mood != .idle {HStack(spacing:3) {status}}
                 if layout.expanded {
-                    Text("Quindeo").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2)
+                    Text("Quindeo").font(.system(size:15,weight:.semibold,design:.rounded)).tracking(-0.2).fixedSize()
+                    if store.canCycleStrip {
+                        Button {store.cycleStrip()} label:{
+                            HStack(spacing:4) {
+                                Image(systemName:"arrow.triangle.2.circlepath")
+                                if layout.wing >= 178 {
+                                    Text(store.stripUsage == "auto" ? "Auto":store.stripSelectionTitle)
+                                        .lineLimit(1).truncationMode(.middle)
+                                }
+                            }.font(.system(size:11,weight:.medium)).foregroundStyle(mint)
+                                .padding(.horizontal,5).frame(height:23).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel("Cycle strip usage provider")
+                            .accessibilityValue(store.stripSelectionTitle)
+                            .help("Strip usage · "+store.stripSelectionTitle+" · Next provider (⌥⌘U)")
+                    }
                     Spacer(minLength:0)
+                } else if layout.split > 0 {
+                    Spacer(minLength:0)
+                    AgentRow(store:store,agents:store.topAgents.prefix(layout.split))
                 }
-            }.font(layout.expanded ? nil:.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
+            }.padding(.leading,layout.split > 0 ? 7:0).font(layout.expanded ? nil:.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing)
             Color.clear.frame(width:layout.gap).allowsHitTesting(false)
             HStack(spacing:3) {
                 if layout.expanded {
@@ -126,12 +143,16 @@ struct Crown:View {
                     Glyph(store.pinned ? "pin.fill":"pin","Keep open",store.pinned ? mint:muted){store.pinned.toggle()}
                     Glyph("xmark","Collapse"){store.hide()}
                     Spacer().frame(width:11)
+                } else if layout.split > 0 {
+                    AgentRow(store:store,agents:store.topAgents.dropFirst(layout.split))
+                    Spacer(minLength:0)
+                    if mood != .idle {status}
                 } else if layout.row > 0 {
-                    AgentRow(store:store)
+                    AgentRow(store:store,agents:store.topAgents[...])
                 } else if let limit {
                     StripUsage(store:store,source:limit.source,window:limit.window)
                 } else {status}
-            }.font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing+layout.row)
+            }.padding(.trailing,layout.split > 0 ? 7:0).font(.system(size:11,weight:.medium)).monospacedDigit().frame(width:layout.wing+layout.row)
         }.frame(height:layout.crown).background(Color.black)
     }
 }
