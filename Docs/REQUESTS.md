@@ -69,7 +69,7 @@ These ideas come from public requests in comparable tools, checked against the Q
 
 ### First four prototypes
 
-Requests 51–101 are built in the feature lab. None has been pushed, installed or released. The first two address mistakes during parallel work. The next two extend existing usage and alert controls.
+Requests 51–101 are built and have automated checks. None has been released. The first two address mistakes during parallel work. The next two extend existing usage and alert controls.
 
 | ID | User need and proposed behavior | Evidence | Effort | Status |
 |---:|---|---|---|---|
@@ -110,7 +110,7 @@ A user switching between agents can lose a draft or forget a reply that still ne
 
 ## New requests 66–101
 
-The same method found these on December 23. Each linked issue was open on that day. All 35 are local prototypes with automated checks. [What still needs a person](#checks-by-hand-for-55100) lists the parts no test here covers.
+The same method found these on December 23. Each linked issue was open on that day. All 35, and 101, are prototypes with automated checks. [What still needs a person](#checks-by-hand-for-55101) lists the parts no test here covers.
 
 ### Reading
 
