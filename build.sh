@@ -7,7 +7,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/Quindeo.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources" Site
 export MACOSX_DEPLOYMENT_TARGET=14.0
-swiftc -j 4 -swift-version 5 -module-cache-path /tmp/quindeo-swift-cache -O Sources/*.swift -o "$app/MacOS/Quindeo"
+swiftc -j "${QUINDEO_JOBS:-$(sysctl -n hw.ncpu)}" -swift-version 5 -module-cache-path /tmp/quindeo-swift-cache -O Sources/*.swift -o "$app/MacOS/Quindeo"
 cp -X Info.plist "$app/"
 ditto --noextattr Assets "$app/Resources/Assets"
 cp -X Quindeo.icns "$app/Resources/"

@@ -289,7 +289,6 @@ private struct DisplaySettings:View {
         }
     }
     private func row(_ display:ConnectedDisplay)->some View {
-        let preference = store.displayPreferences[display.key]
         let others = store.displays.filter { $0.movable && $0.key != display.key }
         return VStack(alignment:.leading,spacing:8) {
             HStack(spacing:8) {
@@ -303,7 +302,7 @@ private struct DisplaySettings:View {
                         }
                     } label: {
                         HStack(spacing:6) {
-                            Text(StripAnchor.name(preference.anchor)).lineLimit(1)
+                            Text(StripAnchor.name(store.displayPreferences[display.key].anchor)).lineLimit(1)
                             Image(systemName:"chevron.up.chevron.down").font(.caption2).foregroundStyle(muted)
                         }.contentShape(Rectangle())
                     }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -313,17 +312,7 @@ private struct DisplaySettings:View {
                 }
             }
             HStack(spacing:6) {
-                ForEach(StripVisibility.allCases,id:\.self) { choice in
-                    let selected = preference.visibility == choice
-                    Button {store.displayPreferences[display.key].visibility = choice} label:{
-                        Text(choice.label).font(.system(size:11.5,weight:selected ? .semibold:.medium)).lineLimit(1).minimumScaleFactor(0.85)
-                            .foregroundStyle(selected ? mint:Color.white).frame(maxWidth:.infinity).frame(height:26)
-                            .background(selected ? mint.opacity(0.15):Color.white.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
-                            .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(selected ? mint.opacity(0.4):.clear,lineWidth:0.8))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
-                        .accessibilityLabel(choice.label+" on "+display.name)
-                }
+                ForEach(StripVisibility.allCases,id:\.self) { choice in visibility(choice,display) }
             }
             if display.movable {
                 HStack {
@@ -342,5 +331,20 @@ private struct DisplaySettings:View {
                 }.buttonStyle(.plain).font(.caption).foregroundStyle(muted)
             }
         }.padding(.horizontal,10).padding(.vertical,9).surface(11)
+    }
+    /// On its own with typed colors, because the compiler took 4 seconds to check it inside `row`.
+    private func visibility(_ choice:StripVisibility,_ display:ConnectedDisplay)->some View {
+        let selected = store.displayPreferences[display.key].visibility == choice
+        let text:Color = selected ? mint:.white
+        let fill:Color = selected ? mint.opacity(0.15):.white.opacity(0.06)
+        let border:Color = selected ? mint.opacity(0.4):.clear
+        return Button {store.displayPreferences[display.key].visibility = choice} label:{
+            Text(choice.label).font(.system(size:11.5,weight:selected ? .semibold:.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                .foregroundStyle(text).frame(maxWidth:.infinity).frame(height:26)
+                .background(fill,in:RoundedRectangle(cornerRadius:8))
+                .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(border,lineWidth:0.8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
+            .accessibilityLabel(choice.label+" on "+display.name)
     }
 }
