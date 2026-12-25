@@ -395,18 +395,17 @@ final class History {
             roots.contains { path == $0.url.path || path.hasPrefix($0.url.path+"/") } && !path.hasSuffix(".jsonl")
         } ?? true
         if rescan {
-            var found = Set<URL>()
+            var found = Set<URL>(), logs = [Log]()
             for (root, agent, account) in roots {
                 guard let walker = FileManager.default.enumerator(at:root, includingPropertiesForKeys:Array(keys), options:[.skipsHiddenFiles]) else {continue}
                 for case let url as URL in walker {
                     if url.lastPathComponent == "subagents" { walker.skipDescendants(); continue }
                     guard url.pathExtension == "jsonl" else {continue}
                     let file = URL(fileURLWithPath:url.path)
-                    found.insert(file)
-                    autoreleasepool { update(file, agent, account, keys) }
+                    if found.insert(file).inserted {logs.append((file,agent,account))}
                 }
             }
-            cache = cache.filter { found.contains($0.key) }
+            cache = refreshed(logs,keys,cache)
         } else if let changes {
             for path in changes where path.hasSuffix(".jsonl") {
                 guard let (_, agent, account) = roots.first(where: { path.hasPrefix($0.url.path+"/") }) else {continue}
@@ -423,17 +422,16 @@ final class History {
     /// Tokens by day since a date. Call after `poll`, on the same queue.
     func usage(since: Date,calendar: Calendar = .current) -> [UsageRow] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey,.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey]
-        var found = Set<URL>()
+        var found = Set<URL>(), logs = [Log]()
         for root in roots where root.agent == .claude {
             guard let walker = FileManager.default.enumerator(at:root.url,includingPropertiesForKeys:Array(keys),options:.skipsHiddenFiles) else {continue}
             for case let url as URL in walker where url.pathExtension == "jsonl" && url.path.contains("/subagents/") {
                 guard let date = (try? url.resourceValues(forKeys:keys))?.contentModificationDate,date >= since else {continue}
                 let file = URL(fileURLWithPath:url.path)
-                found.insert(file)
-                autoreleasepool {helpers[file] = refreshed(file,.claude,root.account,keys,helpers.removeValue(forKey:file))}
+                if found.insert(file).inserted {logs.append((file,.claude,root.account))}
             }
         }
-        helpers = helpers.filter { found.contains($0.key) }
+        helpers = refreshed(logs,keys,helpers)
         var utc = Calendar(identifier:.gregorian);utc.timeZone = TimeZone(identifier:"UTC")!
         var known = [String:Date?](), seen = Set<String>(), rows = [String:UsageRow]()
         func day(_ hour: String) -> Date? {
@@ -469,6 +467,19 @@ final class History {
         return rows.values.sorted { ($0.day,$0.session,$0.model) < ($1.day,$1.session,$1.model) }
     }
 
+    private typealias Log = (url: URL,agent: Agent,account: String?)
+    /// Reads several logs at once, since none depends on another. Logs missing from the list are dropped.
+    private func refreshed(_ logs: [Log],_ keys: Set<URLResourceKey>,_ cached: [URL:Transcript]) -> [URL:Transcript] {
+        var read = [URL:Transcript](minimumCapacity:logs.count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations:logs.count) { index in
+            autoreleasepool {
+                let log = logs[index], transcript = refreshed(log.url,log.agent,log.account,keys,cached[log.url])
+                lock.withLock {read[log.url] = transcript}
+            }
+        }
+        return read
+    }
     private func update(_ url: URL, _ agent: Agent, _ account: String?, _ keys: Set<URLResourceKey>) {
         cache[url] = refreshed(url,agent,account,keys,cache.removeValue(forKey:url))
     }
