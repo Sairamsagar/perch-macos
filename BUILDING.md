@@ -103,6 +103,8 @@ python3 Tests/assets.py
 node --check Site/demo.js
 ```
 
+`test.sh` keeps compiled files in your temporary folder, so a repeat run only compiles what changed. The build scripts use every processor core. Set `QUINDEO_JOBS`, for example `QUINDEO_JOBS=4 ./build.sh`, to use fewer cores and less memory.
+
 Run them from a clone in your home folder. The file-event check can fail inside temporary folders such as `/tmp`.
 
 ### Full local checks

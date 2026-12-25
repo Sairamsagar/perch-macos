@@ -183,6 +183,8 @@ func testRemote() throws {
     try save(copy,"kept");try files.removeItem(atPath:there+"/.claude/projects/app/s1.jsonl")
     let again = try mirror.read().get()
     check(read(copy) == "kept" && !again.contains{$0.id == "s1"} && !files.fileExists(atPath:base+"/Remote/devbox/.claude/projects/app/s1.jsonl"),"fetch only what changed and drop what is gone")
+    // The chats above started a read of their own, and a second one is ignored until it ends.
+    _ = waitUntil {store.readingRemote.isEmpty}
     try save(there+"/.claude/projects/app/s4.jsonl",log("s4","from the terminal"));store.refreshRemote(store.machines[0])
     check(waitUntil {store.sessions.contains{$0.id == "s4" && $0.host == "devbox"}} && !store.usageRows.contains{$0.session == "s4"},"list its sessions beside local ones")
     store.removeMachine(store.machines[0])

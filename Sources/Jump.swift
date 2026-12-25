@@ -258,6 +258,8 @@ enum Command {
             try? FileManager.default.removeItem(at:url)
             process.standardInput = file
         }
+        let ended = DispatchSemaphore(value:0)
+        process.terminationHandler = { _ in ended.signal() }
         do {try process.run()} catch {return nil}
         let deadline = Date(timeIntervalSinceNow:seconds), fd = pipe.fileHandleForReading.fileDescriptor
         var data = Data(), buffer = [UInt8](repeating:0,count:65536), truncated = false, finished = false
@@ -278,7 +280,8 @@ enum Command {
                 if process.isRunning {kill(process.processIdentifier,SIGKILL)}
             }
         }
-        process.waitUntilExit()
+        // On the main thread, waitUntilExit notices the end about 70 ms late.
+        ended.wait()
         return Output(output:data.count > limit ? Data(data.prefix(limit)):data,status:process.terminationStatus,truncated:truncated)
     }
 }
