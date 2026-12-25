@@ -19,7 +19,8 @@ permissions:
 jobs:
   swift:
     name: CodeQL for Swift
-    runs-on: macos-26
+    # CodeQL for Swift is Intel software. On Apple silicon it runs translated.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -32,9 +33,6 @@ jobs:
         with:
           languages: swift
           build-mode: manual
-      # CodeQL reads the source as the compiler checks it, so it needs no optimized app.
-      # One compiler process checks every file once. build.sh starts several, and CodeQL repeats work in each.
-      - name: Compile Quindeo for analysis
-        run: |
-          MACOSX_DEPLOYMENT_TARGET=14.0 swiftc -typecheck -swift-version 5 Sources/*.swift
+      - name: Build Quindeo for analysis
+        run: ./build.sh
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
