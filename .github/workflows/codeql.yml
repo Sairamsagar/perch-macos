@@ -1,8 +1,9 @@
 name: Swift security scan
 
 on:
+  # A release pull request has the commit that the push to develop already scans.
   pull_request:
-    branches: [main, develop]
+    branches: [develop]
   push:
     branches: [develop]
   schedule:
